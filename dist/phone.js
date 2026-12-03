@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.9.1';
+  var VERSION = '1.9.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -394,7 +394,24 @@
     return bqbToText(m.text || '');
   }
   // 小游戏里的一句（带 g，§4f）和旁白行：留在手机聊天里，不写进正文、不回灌主线（太碎；结果那一行另由 gamesInjectionText 报）
-  function storyMsg(m) { return !!m && !m.g && m.sender !== 'system'; }
+  function storyMsg(m) { return !!m && !m.g && (m.sender !== 'system' || m.kind === 'gnote'); }
+  // 群改名 / 加人 / 移人（12-03 Fan：「中途改名字这件事情要让正文知道」）：群里已经聊过才记一行旁白；
+  // 刚建好、还没人说过话的群改来改去不记（那是在配手机，不是剧情里的事）。手机里显示「你…」，给正文和 AI 看的换成玩家的名字。
+  function gnoteStory(m, me) { return String(m.text || '').replace(/^你/, me); }
+  function groupChangeNote(gid, old, now) {
+    try {
+      if (!old || !now || !getHistory('g_' + gid).length) return Promise.resolve();
+      var nm = function (id) { var c = findContact(id); return c ? c.name : ''; }, bits = [];
+      if (old.name !== now.name) bits.push('把群名从「' + old.name + '」改成了「' + now.name + '」');
+      var add = now.members.filter(function (id) { return old.members.indexOf(id) === -1; }).map(nm).filter(Boolean);
+      var del = old.members.filter(function (id) { return now.members.indexOf(id) === -1; }).map(nm).filter(Boolean);
+      if (add.length) bits.push('把' + add.join('、') + '拉进了群');
+      if (del.length) bits.push('把' + del.join('、') + '移出了群');
+      if (!bits.length) return Promise.resolve();
+      var ms = bits.map(function (b) { return { sender: 'system', kind: 'gnote', text: '你' + b, time: hhmm(), d: stampD() }; });
+      return histAppend('g_' + gid, ms).then(function () { try { refreshInjection(); } catch (e) {} }, function (e) { console.log('[狸猫机] 群的改动没记进聊天', e); });
+    } catch (e) { console.log('[狸猫机] 群的改动没记进聊天', e); return Promise.resolve(); }
+  }
   function voiceSecs(t) { return Math.max(1, Math.min(60, Math.round((t || '').replace(/\s/g, '').length / 3.5))); }
   // 玩家预设（Horae/Mortal 系）会命令模型在一切输出末尾追加状态栏字段，副轨也逃不掉（SB 发卡日验尸过）。
   // 解析侧是唯一可靠的防线：认出第一条字段行，从它开始整段砍掉；字段词表尽量全。
@@ -908,7 +925,7 @@
     GROUPS.forEach(function (g) {
       var h = getHistory('g_' + g.id); if (!h.length) return;
       var names = g.members.map(function (id) { var c = findContact(id); return c ? c.name : id; });
-      var lines = h.slice(-8).map(function (m) { return (m.sender === 'user' ? '{{user}}' : (m.senderName || '?')) + '：' + msgToText(m); });
+      var lines = h.slice(-8).map(function (m) { return m.kind === 'gnote' ? '（' + gnoteStory(m, '{{user}}') + '）' : (m.sender === 'user' ? '{{user}}' : (m.senderName || '?')) + '：' + msgToText(m); });
       out += '【群聊「' + g.name + '」（成员：' + names.join('、') + '、{{user}}）近期聊天 — 仅群成员知晓】\n' + lines.join('\n') + '\n\n';
     });
     try { var fl = typeof foodInjectionText === 'function' ? foodInjectionText() : ''; if (fl) out += fl + '\n\n'; } catch (e) {}
@@ -1035,6 +1052,7 @@
     seg.forEach(function (m) {
       if (m.fl != null) return;              // 正文来信本来就出自正文，不再写回去
       if (!storyMsg(m)) return;              // 小游戏里一步一步的话和旁白行只留在手机里
+      if (m.kind === 'gnote') { rows.push('\xB7 ' + fenceSafe(gnoteStory(m, me))); return; }
       if (m.kind === 'claim') { rows.push('\xB7 ' + (m.sender === 'user' ? me : (m.senderName || '对方')) + ' 领取了红包'); return; }
       var who = m.sender === 'user' ? me : (m.senderName || '?');
       var t = msgToText(m);
@@ -2698,7 +2716,7 @@
       var obj = { id: id || slugId('grp_', name, function (x) { return !!findGroup(x); }), name: name, icon: cleanText($('ge-icon').value, 4) || '\u{1F4AC}', members: mem, open: open, desc: g.desc || '' };
       var next = id ? GROUPS.map(function (x) { return x.id === id ? obj : x; }) : GROUPS.concat([obj]);
       var btn = $('ge-save'); btn.disabled = true; btn.textContent = '正在存…';
-      savePlayerCfg({ groups: next }).then(function () { phoneToast('success', (id ? '改好了：' : '建好了：') + name, phoneName()); editBack(); },
+      savePlayerCfg({ groups: next }).then(function () { return id ? groupChangeNote(id, g, obj) : null; }).then(function () { phoneToast('success', (id ? '改好了：' : '建好了：') + name, phoneName()); editBack(); },
         function (e) { btn.disabled = false; btn.textContent = '保存'; note('没存上：' + ((e && e.message) || e), 'bad'); });
     });
     var del = $('ge-del');
@@ -2950,7 +2968,7 @@
       if (GROUPS.some(function (x) { return x.name === name && x.id !== gid; })) { note('已经有一个叫「' + name + '」的群了', 'bad'); return; }
       var obj = Object.assign({}, g, { name: name, icon: cleanText($('ge-icon').value, 4) || '\u{1F4AC}', members: mem, open: !!ob.querySelector('.tk-pill.on[data-v="1"]') });
       var btn = $('ge-save'); btn.disabled = true; btn.textContent = '正在存…';
-      savePlayerCfg({ groups: GROUPS.map(function (x) { return x.id === gid ? obj : x; }) }).then(function () { redraw(); var n2 = $('ge-note'); if (n2) { n2.textContent = '存好了'; n2.className = 'tk-note ok'; } },
+      savePlayerCfg({ groups: GROUPS.map(function (x) { return x.id === gid ? obj : x; }) }).then(function () { return groupChangeNote(gid, g, obj); }).then(function () { redraw(); var n2 = $('ge-note'); if (n2) { n2.textContent = '存好了'; n2.className = 'tk-note ok'; } },
         function (e) { btn.disabled = false; btn.textContent = '保存'; note('没存上：' + ((e && e.message) || e), 'bad'); });
     });
     $('ge-del').addEventListener('click', function () {
@@ -13874,6 +13892,7 @@
   // ─── 材料 ───
   // 酒馆的「提示词模板」扩展（ST-Prompt-Template）在的话，用它文档里导出的 EjsTemplate.prepareContext / evalTemplate 按现在的变量把条目渲染一遍，
   // 小卡就照现在这个阶段写；它不在 / 渲染出错，就给原文 + 现在的变量值，让模型自己挑现在成立的那一支。
+  var EJS_WRITES = /\b(?:set|inc|dec|del|patch|insert|add|remove|update|replace)[A-Za-z]*(?:var|Var|Variables?|Data)\s*\(|\bactiv(?:e|ate)[A-Za-z]*\s*\(|\b(?:execute|trigger)[A-Za-z]*\s*\(|\bvariables\.[\w.\[\]'"]+\s*(?:[+\-*\/]?=(?!=)|\+\+|--)/;
   function ejsApi() {
     var E = null;
     try { E = (VIEW && VIEW.EjsTemplate) || window.EjsTemplate || null; } catch (e) { E = null; }
@@ -13919,7 +13938,8 @@
     var sub = function (s) { try { return typeof substitudeMacros === 'function' ? substitudeMacros(String(s || '')) : String(s || ''); } catch (e) { return String(s || ''); } };
     async function render(t) {
       if (!hasEjs(t)) return t;
-      if (E) {
+      // 条目里的模板会改变量（setvar / incvar…）的，不替它跑：我们只是为了读人设，跑一遍会把正文那边的计数和变量改掉。给模型原文加现在的变量值
+      if (E && !EJS_WRITES.test(t)) {
         try { if (!env) env = await E.prepareContext(); var r = await E.evalTemplate(t, env); if (typeof r === 'string') { ejsUsed = true; return r; } }
         catch (er) { console.log('[狸猫机] 提示词模板渲染失败，给模型原文', er); }
       }
@@ -14586,7 +14606,7 @@
   if (phElect('刚加载') !== INST) { var _w = phLive(); console.log('[狸猫机] ' + phLabel(INST) + ' 先歇着：' + (_w ? phLabel(_w) + ' 已经在跑了' : '另一份在跑')); }
   // 测试台用：页面上事先放了 __phoneTestHook 才把几个内部函数递出去；真酒馆里没有这个钩子，这一行什么都不做
   try {
-    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
+    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
       catUrl: catUrl, safeUrl: safeUrl, cleanAvatar: cleanAvatar, cleanName: cleanName, cleanPeople: cleanPeople, cleanGroups: cleanGroups, slugId: slugId,
       baseCfg: baseCfg, authorCfg: function () { _author = null; return authorCfg(); }, cardKey: cardKey, scriptMode: scriptMode, fpMaterial: fpMaterial, fpPrompt: fpPrompt,
       contacts: function () { return CONTACTS; }, groups: function () { return GROUPS; }, extras: function () { return EXTRAS; },
