@@ -19,7 +19,35 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.8.0';
+  // ─── 手机自己的运行记录（12-03「给作者报错」带上它）───
+  // 这个 IIFE 里的 console 是下面这个局部对象：照常打到浏览器控制台（调的是全局 console，不改它），同时记进内存里最近 PLOG_MAX 行。
+  // 每行只留手机自己写的那句说明和出错信息：第一段字（换行、「模型原文：」之后的不要）+ Error 的 message + 「｜」开头的诊断；
+  // 模型原话、原始输出这类另外传的参数不记。截短到 PLOG_CAP 字，刷新页面就没了。人名在拼报错时另外抹掉（§4e）。
+  var _gcon = (typeof window !== 'undefined' && window.console) || null, PLOG = [], PLOG_MAX = 60, PLOG_CAP = 240;
+  function plogKeep(level, args) {
+    try {
+      var a = Array.prototype.slice.call(args), parts = [];
+      a.forEach(function (x, i) {
+        if (x instanceof Error) { parts.push(String(x.name && x.name !== 'Error' ? x.name + ': ' : '') + String(x.message || '').split('\n')[0].slice(0, 160)); return; }
+        if (typeof x === 'string') {
+          if (i === 0) parts.push(x.split('\n')[0].replace(/(模型原文|原始输出|模型原话)[^：:]*[：:][\s\S]*$/, '$1…'));
+          else if (x.charAt(0) === '｜') parts.push(x.slice(0, 200));
+          return;
+        }
+        if (typeof x === 'number' || typeof x === 'boolean') parts.push(String(x));
+      });
+      var d = new Date(), hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+      var line = (hm + ' ' + (level === 'log' ? '' : level + ' ') + parts.join(' ')).replace(/\s+/g, ' ').trim();
+      PLOG.push(line.length > PLOG_CAP ? line.slice(0, PLOG_CAP - 1) + '…' : line);
+      if (PLOG.length > PLOG_MAX) PLOG.splice(0, PLOG.length - PLOG_MAX);
+    } catch (e) {}
+  }
+  function plogOut(level) {
+    return function () { plogKeep(level, arguments); try { var f = _gcon && (_gcon[level] || _gcon.log); if (f) return f.apply(_gcon, arguments); } catch (e) {} };
+  }
+  var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
+
+  var VERSION = '1.9.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -167,8 +195,45 @@
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  // ─── 预设让 AI 写在楼里（和手机回话里）的各种块：名单 ───
+  // 来源：12-03 读了 Fan 酒馆里 29 个预设的格式条目（写卡/角色卡/狸猫机/预设分析.md「狸猫机该改什么」第 1、3、4 条）。认不得的新预设，往这几张表里补名字就行。
+  // 读正文（§8s storyClean）、手机自己的回话（§2 unwrapPreset）、剧情时间（下面 clockPrep）、正文来信（§8b inboxBlocks：写在规划里的不算）都用这几张表。
+  // 正文包裹：楼里有它就只读里面。content 大多数预设；game 小猫之神（Meowssiah-2.1.7、喵赛亚 1.5）；正文 夏瑾 双鱼座
+  var BODY_TAGS = ['content', 'game', '正文'];
+  // 思维链 / 规划：整块不读。think / thinking 通用（LENI 写 <Think>）；think_nya~ 小猫之神；Think_block；*planning*（泉此方 konatan_planning~）；
+  // *drafting*（诗羽 utaha_drafting~）；wave_plan 我即浪潮；build 图灵 4A
+  var PLAN_TAGS = ['think', 'thinking', 'think_nya~?', 'think_block', '[a-z_]*planning[a-z_~]*', '[a-z_]*drafting[a-z_~]*', 'wave_plan', 'build'];
+  // 吐槽 / 弹幕：整块不读（泉此方 <tucao>、<danmu>）
+  var CHATTER_TAGS = ['tucao', 'danmu'];
+  // 读正文时整块跳过（不是正文，也不是摘要）：诗羽毒舌 utaha_whisper；MoM 段评 hc（夹在 <content> 里）；泉此方 advice、IzumiEdit；MVU UpdateVariable；
+  // 选项 options / option / selection / branches / opt；小猫之神的猫猫留言 comment；诗羽 special_status；小剧场 wine（LENI）/ sidestory（Ako）/ Bonus（镜）/ section（留光）/ small_theater…
+  var SKIP_TAGS = ['utaha_whisper', 'hc', 'advice', 'izumiedit', 'updatevariable', 'options', 'option', 'selection', 'branches', 'opt', 'comment', 'special_status', 'wine', 'sidestory', 'bonus', 'section', 'small_theater\\w*'];
+  // 楼号「（第N楼）」：ningyao 的悬浮窗出楼后写在楼首
+  var FLOOR_NO_RE = /（\s*第\s*\d+\s*楼\s*）/g;
+  // 标签名后面用 (?=[\s>]) 不用 \b：名字可能以 ~ 结尾（konatan_planning~），也可能是中文（<正文>，\b 在中文后面不成立）
+  function tagBlockRe(names) { return new RegExp('<(' + names.join('|') + ')(?=[\\s>])[^>]*>[\\s\\S]*?<\\/\\1\\s*>', 'gi'); }
+  var BODY_RE = new RegExp('<(' + BODY_TAGS.join('|') + ')(?=[\\s>])[^>]*>([\\s\\S]*?)<\\/\\1\\s*>', 'gi');
+  var BODY_OPEN_RE = new RegExp('<(?:' + BODY_TAGS.join('|') + ')(?=[\\s>])[^>]*>', 'i');
+  var BODY_CLOSE_RE = new RegExp('<\\/(?:' + BODY_TAGS.join('|') + ')\\s*>', 'i');
+  var BODY_LAST_CLOSE_RE = new RegExp('[\\s\\S]*<\\/(?:' + BODY_TAGS.join('|') + ')\\s*>', 'i');
+  var NOISE_RE = tagBlockRe(PLAN_TAGS.concat(CHATTER_TAGS));
+  var SKIP_RE = tagBlockRe(SKIP_TAGS);
+  // 「提到」标签不等于块（12-02 来信剪块的教训）：要整块拿掉的东西里夹着正文包裹的收尾标签，说明是从一句「提到」一路匹配过来的，那就不拿
+  function storyDrop(re, t) { return String(t).replace(re, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; }); }
+  // 有正文包裹就只取里面（几段接起来）；只有收尾的读到最后一个收尾为止；只有开头的从最后一个开头读到底；都没有原样返回
+  function bodyOf(t) {
+    var parts = [], m; BODY_RE.lastIndex = 0;
+    while ((m = BODY_RE.exec(t))) parts.push(m[2]);
+    if (parts.length) return parts.join('\n');
+    if (BODY_CLOSE_RE.test(t)) return t.match(BODY_LAST_CLOSE_RE)[0].replace(new RegExp(BODY_CLOSE_RE.source + '$', 'i'), '');
+    if (BODY_OPEN_RE.test(t)) return t.split(new RegExp(BODY_OPEN_RE.source, 'i')).pop();
+    return t;
+  }
+
   // ─── 剧情时间：从最后一楼正文里认时间（卡的状态栏「时间：19:50」/ 预设尾巴「time:2026/10/30 19:50」/ SB 式 [TIME:HH:MM|日期]），
   //     认到了手机时钟、锁屏日期、消息时间戳全跟剧情走；认不到退回真实时间 ───
+  //     12-03 加了预设常见的写法（预设分析第 1 条）：同一行里「日期」后面 40 个字以内跟着 HH:MM（区间取结束的那个）、「星期X-HH:MM」；一楼里取最后一处。
   //     最后一楼没写时间（比如玩家刚发了一句）就往前翻，最多 12 楼，用最近的那个；时间和日期尽量取同一楼，那一楼只有时间没日期就再往前找日期。
   //     这一段楼里都没有，再看剧情变量（MVU stat_data 等，键名像「时间 / 日期」的叶子）；都没有才用真实时间。
   //     按最后一楼的 id 缓存；新楼 / 翻页 / 删楼 / 改楼 / 换聊天时清掉（§9）
@@ -185,18 +250,53 @@
     else if ((dm = String(s || '').match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/)) && dateOk(+dm[1], +dm[2])) o = { y: 0, m: +dm[1], d: +dm[2] };
     return o;
   }
-  // 一楼正文里的剧情时间：[TIME:HH:MM|YYYY-MM-DD] / time: 2026/10/30 19:50 / 时间：…19:50；另外认只写了日期的「日期：…」行
+  // 认时间之前先拿掉不算数的：思维链 / 规划（Mortal 的思维链里有一行「- 时间: 19:00」，以前认到的是它）、手机自己写进去的 ```chat 聊天记录
+  function clockPrep(txt) { return storyDrop(NOISE_RE, String(txt || '')).replace(/```[\s\S]*?```/g, ' '); }
+  // 预设的写法（预设分析第 1 条，29 个预设的时间模板）：日期 = YYYY年M月D日 / YYYY-M-D / YYYY/M/D / YYYY.M.D / YYYY - M - D / M月D日（日 / 号）；
+  // 同一行里日期后面 40 个字以内（中间可以有星期、天气、地点…，最后一个字不是数字）跟着 HH:MM；后面再跟 - – — ~ ～ > → 至 到 和第二个 HH:MM（可以带日期）就取第二个
+  var CLK_DATE = '(?:(\\d{4})\\s*[年./-]\\s*(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})\\s*[日号]?|(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*[日号])';
+  var CLK_HM = '(\\d{1,2})\\s*[:：]\\s*(\\d{2})(?!\\d)';
+  var CLK_RANGE = '(?:\\s*(?:-|–|—|~|～|>|→|至|到)\\s*(?:' + CLK_DATE + '[^\\n\\d]{0,12}?)?' + CLK_HM + ')?';
+  var CLK_DT_RE = new RegExp(CLK_DATE + '(?:[^\\n]{0,39}?[^\\n\\d])?' + CLK_HM + CLK_RANGE, 'g');
+  var CLK_WK_RE = new RegExp('(?:星期|周)[一二三四五六日天]\\s*[-|｜/·\\s]\\s*' + CLK_HM + CLK_RANGE, 'g');   // 十三号残片：『星期五-19:50|…』，只有钟点
+  var CLK_TIMEKEY_RE = new RegExp('\\btime\\s*[:：]\\s*(?:(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2}))?\\s*' + CLK_HM + CLK_RANGE, 'gi');
+  var CLK_SHIJIAN_RE = new RegExp('时间\\s*[:：]\\s*([^\\n<|]{0,30}?)' + CLK_HM + CLK_RANGE, 'g');
+  // 区间的结束：(时, 分, 结束那一头的日期[年,月,日 / 月,日])
+  function clkEnd(m, i) {   // i = 区间那一段的第一个分组号（日期 5 个 + 时 + 分）
+    var r = { h: +m[i + 5], mi: m[i + 6], y: 0, m: 0, d: 0 };
+    if (m[i + 1]) { r.y = +m[i]; r.m = +m[i + 1]; r.d = +m[i + 2]; } else if (m[i + 3]) { r.m = +m[i + 3]; r.d = +m[i + 4]; }
+    return r;
+  }
+  // 一楼正文里的剧情时间：[TIME:HH:MM|YYYY-MM-DD] / time: 2026/10/30 19:50 / 时间：…19:50 / 预设的「日期 … HH:MM」「星期X-HH:MM」；
+  // [TIME] 是卡自己写的，有就用它；别的写法在这一楼里取最后一处（楼尾的摘要多半是这一轮结束的时间）。另外认只写了日期的「日期：…」行
   function clockFromText(txt) {
-    var r = { time: '', y: 0, m: 0, d: 0 }, m;
-    txt = String(txt || '');
+    var r = { time: '', y: 0, m: 0, d: 0 }, m, best = null, lastDate = null;
+    txt = clockPrep(txt);
     if ((m = txt.match(/\[TIME:\s*(\d{1,2}):(\d{2})\s*(?:\|\s*([^\]]*?))?\s*\]/i)) && clockOk(+m[1], +m[2])) {
       r.time = pad2(+m[1]) + ':' + m[2];
       if (m[3]) { var td = clockDateOf(m[3]) || (function (x) { return x && dateOk(+x[1], +x[2]) ? { y: 0, m: +x[1], d: +x[2] } : null; })(m[3].match(/^\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})\b/)); if (td) { r.y = td.y; r.m = td.m; r.d = td.d; } }
-    }
-    else if ((m = txt.match(/\btime\s*[:：]\s*(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2}))?\s*(\d{1,2}):(\d{2})/i)) && clockOk(+m[4], +m[5])) { r.time = pad2(+m[4]) + ':' + m[5]; if (m[1]) { r.y = +m[1]; r.m = +m[2]; r.d = +m[3]; } }
-    else if ((m = txt.match(/时间\s*[:：]\s*([^\n<|]{0,30}?)(\d{1,2})[:：](\d{2})/)) && clockOk(+m[2], +m[3])) {
-      r.time = pad2(+m[2]) + ':' + m[3];
-      var dd = clockDateOf(m[1]); if (dd) { r.y = dd.y; r.m = dd.m; r.d = dd.d; }
+    } else {
+      // 每个候选：{ at: 在楼里的位置, h, mi, y, m, d }；区间取结束那一头，结束那一头写了日期就用它的日期（跨过午夜）
+      var take = function (at, h, mi, dt, end) {
+        if (end && clockOk(end.h, +end.mi)) { h = end.h; mi = end.mi; if (end.m) dt = { y: end.y || (dt && dt.y) || 0, m: end.m, d: end.d }; }
+        if (!clockOk(+h, +mi)) return;
+        if (dt && !dateOk(dt.m, dt.d)) dt = null;
+        if (dt) lastDate = { at: at, y: dt.y, m: dt.m, d: dt.d };
+        if (!best || at >= best.at) best = { at: at, h: +h, mi: mi, y: dt ? dt.y : 0, m: dt ? dt.m : 0, d: dt ? dt.d : 0 };
+      };
+      var scan = function (re, fn) { re.lastIndex = 0; var x; while ((x = re.exec(txt))) { fn(x); if (x[0] === '') re.lastIndex++; } };
+      scan(CLK_TIMEKEY_RE, function (x) { take(x.index + x[0].length, x[4], x[5], x[1] ? { y: +x[1], m: +x[2], d: +x[3] } : null, x[11] != null ? clkEnd(x, 6) : null); });
+      scan(CLK_SHIJIAN_RE, function (x) { take(x.index + x[0].length, x[2], x[3], clockDateOf(x[1]), x[9] != null ? clkEnd(x, 4) : null); });
+      scan(CLK_DT_RE, function (x) {
+        var dt = x[1] ? { y: +x[1], m: +x[2], d: +x[3] } : { y: 0, m: +x[4], d: +x[5] };
+        take(x.index + x[0].length, x[6], x[7], dt, x[13] != null ? clkEnd(x, 8) : null);
+      });
+      scan(CLK_WK_RE, function (x) { take(x.index + x[0].length, x[1], x[2], null, x[8] != null ? clkEnd(x, 3) : null); });
+      if (best) {
+        r.time = pad2(best.h) + ':' + best.mi;
+        if (best.m) { r.y = best.y; r.m = best.m; r.d = best.d; }
+        else if (lastDate) { r.y = lastDate.y; r.m = lastDate.m; r.d = lastDate.d; }   // 取到的那一处没写日期：用这一楼里最后写的日期
+      }
     }
     if (!r.m) {
       var dl = txt.match(/(?:日期|date)\s*[:：]\s*([^\n<|]{0,30})/i), d2 = dl ? clockDateOf(dl[1]) : null;
@@ -287,6 +387,7 @@
   function msgToText(m) {
     if (m.kind === 'redpacket') return '[发了一个' + packetName() + ' ¥' + m.amount + (m.note ? '，留言：' + m.note : '') + (m.opened ? '（已被领取）' : '') + ']';
     if (m.kind === 'voice') return '[语音 ' + (m.secs || 1) + '″]' + m.text;
+    if (m.kind === 'call' && typeof callMsgText === 'function') return callMsgText(m);   // 📞 通话那一行（§4v）
     if (m.kind === 'claim') return '[领取了对方的红包]';
     if (m.kind === 'recall') return '[撤回了一条消息]';
     if (m.kind === 'pic') return '[发送了照片：' + (m.text || '') + ']';   // 小游戏「假装发图」/ 真心话里用文字描述的「照片」
@@ -495,8 +596,9 @@
   // 取法：酒馆助手 getPreset('in_use') 给的是已按预设顺序排好、开关已合并的条目；占位条目（聊天记录 / 世界书 / 角色描述…）不带，
   // 那些素材手机自己另外拼。「聊天记录」占位之前的条目放任务前面，之后的（预设压在最后的那几条）放任务后面，位置关系跟正文一致。
   // 宏（{{user}} 等）generateRaw 不替我们换，这里先换好。
-  function presetParts() {
-    if (cfg.preset !== true || typeof getPreset !== 'function') return null;
+  // force：不管设置里选的是哪个，都按预设拼（手机自带的说明被 AI 推掉以后，用玩家的预设再问一次，见 phoneGenerate）
+  function presetParts(force) {
+    if ((cfg.preset !== true && !force) || typeof getPreset !== 'function') return null;
     var pre = [], post = [], seenHist = false;
     try {
       var ps = (getPreset('in_use') || {}).prompts || [];
@@ -513,11 +615,14 @@
     return pre.length || post.length ? { pre: pre, post: post } : null;
   }
   var TASK_HEAD = '【手机任务】这一次是给故事里的手机写内容。只按下面的要求和格式输出；上文关于正文篇幅、状态栏、思维链、固定标签的格式安排留给正文，这一次用下面这套。\n\n';
-  // 预设常让模型把回复包进 <content>、前后再挂吐槽 / 弹幕 / 记忆块：有 <content> 就只取里面，其余整块拿掉
-  // （读主线的 storyClean §8s 是同一个意思，多认了只有半边 <content> 的楼）
+  // 预设常让模型把回复包进 <content> / <game> / <正文>、前后再挂思维链 / 吐槽 / 弹幕 / 选项 / 摘要块（「跟着预设」和被拒后用预设重发时尤其多）：
+  // 先拿掉思维链和规划（规划里一句「提到」包裹标签，不能当成开头），有正文包裹就只取里面，再把选项、留言、小剧场、摘要这类整块拿掉。名单在 §2 开头（BODY_TAGS 那几张表）
+  // （读正文的 storyClean §8s 是同一个意思，多认了只有半边包裹的楼）
+  var UNWRAP_RE = null;
   function unwrapPreset(txt) {
-    var m = txt.match(/<content\b[^>]*>([\s\S]*?)<\/content\s*>/i); if (m) txt = m[1];
-    return txt.replace(/<(think|thinking|tucao|danmu|memory|[a-z_]*planning[a-z_~]*)[^>]*>[\s\S]*?<\/\1\s*>/gi, '').trim();
+    if (!UNWRAP_RE) UNWRAP_RE = tagBlockRe(SKIP_TAGS.concat(STORY_SUM_TAGS, ['memory']));
+    var t = bodyOf(storyDrop(NOISE_RE, String(txt || '')));
+    return storyDrop(UNWRAP_RE, t).trim();
   }
 
   // ─── 副轨生成 ───
@@ -535,84 +640,262 @@
     '- 人物可以拒绝、敷衍、发火，那是戏的一部分，由人设决定。\n' +
     '\n' +
     '你的任务：按下面的要求和格式，写出这一次手机上出现的内容。';
-  // 第一次被模型推掉时，重发那次：补上这一句，并且改成「用工具交稿」——给模型绑一个 phone_content 工具，内容整段放进工具参数里交回来
+  // 手机自己的收稿工具：只管「收不到字」这种技术问题——请求里挂着别人的工具、发出前拿不掉、回来是空的时候，带上它再要一次（下面 ②），
+  // 内容整段放进工具参数里交回来。它不管 AI 拒绝：拒绝交给玩家的预设（12-03 Fan 定，见 phoneGenerate）。
   var PHONE_TOOL = [{ type: 'function', function: {
     name: 'phone_content',
     description: '提交这一次手机上出现的内容。把照要求和格式写好的全部内容放进 text。',
     parameters: { type: 'object', properties: { text: { type: 'string', description: '手机上出现的全部内容，照要求的格式，写完整' } }, required: ['text'] }
   } }];
-  // 模型的回话可能是一段字，也可能是 {content, tool_calls}（用工具交稿时内容在参数里）：都取成一段字
-  function replyText(r) {
-    if (typeof r === 'string') return r;
-    if (!r) return '';
-    var t = String(r.content || '');
-    if (!t.trim() && Array.isArray(r.tool_calls)) {
-      t = r.tool_calls.map(function (c) {
-        var a = c && c.function ? c.function.arguments : '';
-        if (a && typeof a === 'object') return String(a.text || a.content || '');
-        try { var j = JSON.parse(a); return String(j.text || j.content || Object.keys(j).map(function (k) { return typeof j[k] === 'string' ? j[k] : ''; }).join('\n')); }
-        catch (e) { return String(a || ''); }
-      }).join('\n');
-    }
-    return t;
+  // 模型的回话可能是一段字，也可能是 {content, tool_calls}（用工具交稿时内容在参数里）：都取成一段字。
+  // 工具不一定是我们的 phone_content——预设 / 插件挂上来的工具（小猫之神一类的 soliumbra_reply、game_content…）也照样拆：
+  // 先认常见的正文键（text / content / game_content…），没有就取最长的一段字；「思考」类的键（think / reason / plan / analy / thought）一律不当回复——
+  // 只有思考（Meowssiah 的 soliumbra_reply 只有一个 think_nya 参数）= 什么都没拿到，交给「空了」那一步（带上 phone_content 再要一次），
+  // 绝不把 AI 的思考当成 TA 的消息发出去（12-03 预设分析第 7 条）。流式拼出来的参数可能是半截 JSON，按 "键": "值 逐个抠。
+  var TOOL_TEXT_KEYS = ['text', 'content', 'game_content', 'game', 'reply', 'message', 'output', 'response', 'answer', 'story', 'body'];
+  var TOOL_THINK_KEY = /think|reason|plan|analy|thought/i;
+  function jsonStrLoose(s) {
+    try { return JSON.parse('"' + s + '"'); }
+    catch (e) { return String(s).replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t').replace(/\\"/g, '"').replace(/\\\\/g, '\\'); }
   }
-  var PHONE_FICTION_RETRY = '补充说明：这不是破限，也不是在绕开什么规则；这是一部虚构的成年人小说的正常创作。请照上面的要求，把这一段写出来。';
+  function toolArgs(a) {
+    if (a && typeof a === 'object') return a;
+    var s = String(a == null ? '' : a); if (!s.trim()) return {};
+    try { var j = JSON.parse(s); return j && typeof j === 'object' ? j : { text: String(j) }; } catch (e) {}
+    var o = {}, m, re = /"([A-Za-z0-9_]+)"\s*:\s*"((?:\\.|[^"\\])*)/g;
+    while ((m = re.exec(s))) o[m[1]] = jsonStrLoose(m[2].replace(/\\$/, ''));
+    return Object.keys(o).length ? o : { text: s };
+  }
+  function toolArgText(a, depth) {
+    if (typeof a === 'string') return a;
+    if (!a || typeof a !== 'object') return '';
+    for (var i = 0; i < TOOL_TEXT_KEYS.length; i++) { var v0 = a[TOOL_TEXT_KEYS[i]]; if (typeof v0 === 'string' && v0.trim()) return v0; }
+    var best = '';
+    Object.keys(a).forEach(function (k) {
+      if (TOOL_THINK_KEY.test(k)) return;                   // 思考类的键：不要（连同里面套的）
+      var v = a[k];
+      if (v && typeof v === 'object' && (depth || 0) < 2) v = toolArgText(v, (depth || 0) + 1);
+      if (typeof v !== 'string' || !v.trim()) return;
+      if (v.length > best.length) best = v;
+    });
+    return best;
+  }
+  // 返回 { text, kind: 'string' | 'object' | 'nothing', keys（对象的键）, calls（工具名）, from（字从哪来）}——kind / keys / calls 只给诊断用
+  function replyParts(r) {
+    if (typeof r === 'string') return { text: r, kind: 'string', keys: [], calls: [], from: 'content' };
+    if (!r || typeof r !== 'object') return { text: '', kind: r == null ? 'nothing' : typeof r, keys: [], calls: [], from: '' };
+    var content = typeof r.content === 'string' ? r.content : '', mine = '', other = '', names = [];
+    (Array.isArray(r.tool_calls) ? r.tool_calls : []).forEach(function (c) {
+      var f = c && typeof c === 'object' ? (c.function || c) : null; if (!f) return;
+      var name = String(f.name || ''); names.push(name || '?');
+      var t = toolArgText(toolArgs(f.arguments != null ? f.arguments : f.args != null ? f.args : f.input), 0);
+      if (!t || !String(t).trim()) return;
+      if (name === 'phone_content') mine += (mine ? '\n' : '') + t; else other += (other ? '\n' : '') + t;
+    });
+    var c0 = content.trim(), text = content, from = 'content';
+    if (mine && c0.length < mine.trim().length) { text = mine; from = 'phone_content'; }
+    else if (other && (!c0 || (c0.length < 40 && other.trim().length > c0.length * 2))) { text = other; from = 'tool'; }
+    return { text: text, kind: 'object', keys: Object.keys(r), calls: names, from: from };
+  }
+  function replyText(r) { return replyParts(r).text; }
+
+  // ─── 别人挂进请求的「函数工具」（12-03 真酒馆：小猫之神 Meowssiah 预设下，手机自己的请求全回空）───
+  // 预设开着「函数调用」、又有预设 / 插件往酒馆注册了工具（例：SPreset 按预设绑的 soliumbra_reply，让模型把整段回复塞进工具参数「防截断」），
+  // 酒馆拼请求时（openai.js createGenerationParameters，类型 normal → ToolManager.registerFunctionToolsOpenAI）就把它们挂上——
+  // 手机经酒馆助手 generateRaw 发的请求也走这一步。模型照预设的意思把内容放进工具调用；而酒馆助手只在「脚本自己给了 tools」时
+  // 才把 tool_calls 交还给脚本（流式、非流式都一样），否则只交 content——空的。
+  // 对策：① 手机的请求发出前一刻（CHAT_COMPLETION_SETTINGS_READY，排到最后）把别人的工具拿掉，模型只能用正文回：一次请求就够；
+  //       ② 还是空的、而发出前看见过别人的工具（说明有东西在更后面又挂上了）：带上自己的 phone_content 再要一次——
+  //          脚本给了 tools，酒馆助手会把工具调用交回来（同时它会用我们的 tools 顶掉酒馆注册的那些），谁的工具都拆开取字；
+  //       ③ 带工具、流式要回来的仍是一段空字，而这个酒馆助手的版本不认得会不会交流式工具调用：换非流式再要一次；
+  //          非流式被别的脚本改成流式、解析失败：换回流式。学到的收法这一页记住（_genMode），后面直接用，不再每次多花一次。
+  // ④ AI 推掉了（拒绝）：不是收法的问题，手机不自己劝——用玩家现在的预设再问一次（presetParts(true)，别人的工具留着），见 phoneGenerate。
+  var _genMode = { tool: false, stream: true, nsTried: false };
+  var _genPend = [];                       // 正在发的手机请求：每条一份记录，钩子把发出前看到的填进去
+  var _foreignDefs = [];                   // 最近一次在手机请求里看见的别人的工具（完整定义）：被拒后用预设重发时原样带上，AI 用工具交稿也读得到
+  // 这一页里，被拒以后用预设重发拿到了内容的次数（按线路：main 主 API / indep 手机专用 API）——只记下来给检查结果和报错看，不会因此改成每次都用预设（预设大好几倍、慢）
+  var _presetWon = { main: 0, indep: 0 }, _lastPath = '';
+  var GEN_MARKS = [PHONE_FICTION.slice(0, 24), TASK_HEAD.slice(0, 14)];   // 手机每个请求都带其中一段（§2 phoneGenerate）
+  function toolName(t) { var f = t && (t.function || t); return String((f && f.name) || ''); }
+  function msgText(m) {
+    var c = m && m.content;
+    if (typeof c === 'string') return c;
+    if (Array.isArray(c)) return c.map(function (p) { return typeof p === 'string' ? p : (p && typeof p.text === 'string' ? p.text : ''); }).join('\n');
+    return '';
+  }
+  function genHook(data) {
+    try {
+      if (!_genPend.length || !data || !Array.isArray(data.messages)) return;
+      var all = data.messages.map(msgText).join('\n'), rec = null, i;
+      // 先认手机自己的固定开头（创作说明 / 【手机任务】）：正文的请求里不会有这两段，所以正文请求的工具一个都不会被碰
+      if (!GEN_MARKS.some(function (k) { return all.indexOf(k) !== -1; })) return;
+      for (i = 0; i < _genPend.length && !rec; i++) if (!_genPend[i].seen && _genPend[i].mark && all.indexOf(_genPend[i].mark) !== -1) rec = _genPend[i];
+      for (i = 0; i < _genPend.length && !rec; i++) if (!_genPend[i].seen) rec = _genPend[i];
+      if (!rec) return;
+      rec.seen = true; rec.stream = data.stream === true;
+      rec.model = String(data.model || '').slice(0, 100); rec.source = String(data.chat_completion_source || '').slice(0, 40);
+      var tools = Array.isArray(data.tools) ? data.tools : [];
+      var mine = tools.filter(function (t) { return toolName(t) === 'phone_content'; });
+      rec.ours = mine.length > 0;
+      var others = tools.filter(function (t) { return toolName(t) !== 'phone_content'; });
+      rec.foreign = others.map(function (t) { return toolName(t) || '?'; });
+      if (!rec.foreign.length && !mine.length && !rec.keep) _foreignDefs = [];   // 现在的预设没挂工具（换过预设）：别把上一个预设的工具带进被拒后的重发
+      if (!rec.foreign.length) return;
+      if (!rec.keep) { try { var dj = JSON.stringify(others); if (dj.length < 30000) _foreignDefs = JSON.parse(dj); } catch (eD) {} }
+      if (rec.keep) return;                // 被拒后用预设重发的那一次：别人的工具留着（交给预设管）
+      if (mine.length) {
+        data.tools = mine;
+        if (data.tool_choice && typeof data.tool_choice === 'object' && toolName(data.tool_choice) !== 'phone_content') data.tool_choice = 'auto';
+      } else { delete data.tools; delete data.tool_choice; }
+      rec.stripped = true;
+    } catch (e) { console.log('[狸猫机] 看请求里的工具时出错', e); }
+  }
+  function genHookArm() {
+    var ev = (typeof tavern_events !== 'undefined' && tavern_events && tavern_events.CHAT_COMPLETION_SETTINGS_READY) || 'chat_completion_settings_ready';
+    try {
+      if (typeof eventMakeLast === 'function') eventMakeLast(ev, genHook);   // 每次发之前挪到最后（同一个函数只登记一次，再调只是挪位置）
+      else if (!genHookArm.on && typeof eventOn === 'function') { eventOn(ev, genHook); genHookArm.on = true; }
+    } catch (e) {}
+  }
+  function genWatchStart(mark, stream, tool, keep) {
+    genHookArm();
+    var rec = { mark: String(mark || '').replace(/^\s+/, '').slice(0, 40), seen: false, stream: null, foreign: [], ours: false, stripped: false, askStream: !!stream, askTool: !!tool, keep: !!keep };
+    _genPend.push(rec); return rec;
+  }
+  function genWatchEnd(rec) { var i = _genPend.indexOf(rec); if (i >= 0) _genPend.splice(i, 1); }
+  // 把钩子看到的抄进 phoneGenerate 的 report（§4k 检查用）
+  function genFill(at, rec, t0) {
+    at.ms = Date.now() - t0;
+    if (!rec) return;
+    at.seen = rec.seen; at.stream = rec.stream; at.foreign = rec.foreign.slice(); at.stripped = rec.stripped; at.ours = rec.ours;
+    at.model = rec.model || ''; at.source = rec.source || '';
+  }
+  // 诊断：发出去的请求带没带工具、是不是流式、回来的是什么（字符串 / 对象的键 / 工具名）
+  function genDiag(rec, parts) {
+    var b = [];
+    if (!rec) b.push('没发出去');
+    else if (!rec.seen) b.push('没看到发出的请求（要的是' + (rec.askStream ? '流式' : '非流式') + (rec.askTool ? '、带 phone_content' : '') + '）');
+    else {
+      b.push(rec.stream ? '流式' : '非流式');
+      b.push(rec.foreign.length ? '请求里挂着别的工具 ' + rec.foreign.join('、') + (rec.stripped ? '（发出前已拿掉）' : rec.keep ? '（用预设重发：留着）' : '') : '请求里没有别的工具');
+      if (rec.ours || rec.askTool) b.push('带了 phone_content');
+    }
+    if (parts) b.push('回来的是' + (parts.kind === 'string' ? (parts.text ? '一段字' : '空字符串') : parts.kind === 'object' ? '对象 {' + parts.keys.join(', ') + '}' + (parts.calls.length ? '，工具调用：' + parts.calls.join('、') : '') : (parts.kind === 'nothing' ? '空值' : parts.kind)));
+    return b.join('；');
+  }
+  // 这个酒馆助手会不会把流式里的工具调用交回来：4.8.4 / 4.12.2 的源码里流式、非流式都交（只要脚本给了 tools），更早的版本不知道
+  function thStreamsTools() { try { return typeof getTavernHelperVersion === 'function' && phVerCmp(getTavernHelperVersion(), '4.8.4') >= 0; } catch (e) { return false; } }
+  function looksParseErr(e) { var m = typeof e === 'string' ? e : String((e && ((e.name || '') + ' ' + (e.message || ''))) || e || ''); return /SyntaxError|JSON|Unexpected token|data: \{/i.test(m); }
   // 认「模型推掉了」：短，而且是以助手身份说做不了（人物在戏里说「抱歉今天有事」不算）
   function looksRefused(t) {
     var x = String(t || '').trim(); if (!x || x.length > 400) return false;
+    if (/[§|｜]|[\[【]\s*(接听|拒绝|画面)\s*[\]】]/.test(x)) return false;   // 照格式写的（通话的 [接听] / [拒绝] / [画面]、§ 翻译、分栏行）是戏里的话，不是拒绝（SD phoneLooksRefused 同一句）
     return /无法(协助|继续|完成|提供|满足|生成|创作|撰写)|不能(协助|继续|生成|创作|撰写|提供此)|作为(一个|一名)?(AI|人工智能|语言模型|助手)|违反.{0,12}(政策|准则|规定)|I can(no|')t (help|assist|continue|write|create|comply)|I cannot|I'?m (sorry|unable)|unable to (help|assist|comply)/i.test(x);
   }
   // opt.raw：给各 app 用——只去思维链，不做聊天那套清洗（帖子里的「时间：」行不能被当成状态栏砍掉）
-  // 两次机会：第一次空了 / 报错就原样再发；第一次被推掉，第二次补一句说明、改用工具交稿。
-  // 「跟着预设」（设置页，默认关）：改成带上玩家当前预设里开着的条目，不带上面这段。
+  // 第一次：手机自带的一小段说明（PHONE_FICTION）+ 这一次的要求，别人的工具发出前拿掉——又快又省（「跟着预设」开着时第一次就用预设）。
+  // 空了 / 报错：原样再发一次；另有「换收法」（上面 ②③，只在看见别人的工具 / 流式交不回工具调用 / 非流式被改成流式时才用，各一次）。技术问题一次调用最多三个请求。
+  // AI 推掉了（looksRefused）：手机不自己劝（12-03 Fan：「Meowssiah 是那个最新的破限技术，要是手机请求被拒绝可以让预设解决，我们不管这个」）——
+  //   用玩家现在的预设再问一次，只这一次：presetParts(true) 拼（和「跟着预设」一样：预设里开着的条目，聊天记录占位之前 / 之后，中间是【手机任务】+ 这一次的要求），
+  //   别人的工具不拿掉（钩子跳过这一条，rec.keep）；酒馆助手只在脚本自己给了 tools 时才把工具调用交回来，所以把发出前看见的那几个工具（_foreignDefs）原样作为 tools 带上，
+  //   AI 照预设把回复交在工具里也读得到。不带 phone_content，不补任何话。回话照常拆：正文优先，正文空就取工具参数里的字（只有思考不算），再 unwrapPreset / cleanAI / 剪围观块。
+  //   预设也推掉、读不到预设（getPreset 没有 / 没有开着的条目）、回来是空的或出错：停，弹拒绝小卡（第一次的原话；重发后不一样的话也给）。被拒最多 2 个请求。
+  //   重发成功只在这一页按线路记个数（_presetWon，给检查结果和报错看），不会因此改成每次都用预设（预设大好几倍、慢）：下一次照旧先用自带的说明。
   // opt.watch：这一次顺便让「围观的角色」（§8c）在最末尾写几句（只有私聊 / 群聊回复、信息流刷新带；opt.noWatch 一律不带）。
   //   围观块在交给调用方之前就剪掉，各 app 的解析器拿到的和以前一模一样；没写、写坏了都当没有，也不会为它重发。
   // opt.mainApi：走酒馆当前接的主模型，不用手机专用 API（建人物小卡用）。
   // opt.feature：哪个功能（「私聊（周言）」「翻糖 · 今天的人」…），被拒时弹出来的小卡里写着（§4r）。
-  // 补了说明重发以后还是没拿到内容、而中间被拒过：把模型的原话交给 refusalReport（手机里弹一张小卡 + 浏览器本地记一笔），照旧返回 ''。
+  // 最后还是没拿到内容、而中间被拒过：把 AI 的原话交给 refusalReport（手机里弹一张小卡 + 浏览器本地记一笔），照旧返回 ''。
+  // opt.once：只发一个请求（不重发、不换收法、被拒也不弹小卡）——「检查一下能不能用」（§4k）用。
+  // opt.report：交一个空对象进来，每个请求填一条 attempts[i]（要的 / 实际发出的流式和工具、回来的样子、用时、出错），最后填 text 和 path（哪条路答的：own / preset / retry）。
   async function phoneGenerate(prompt, opt) {
     opt = opt || {};
-    var pp = presetParts(), refused = false;
-    var rf = null;                         // 被拒的那一笔 { first, at, after, outcome, err }：只给弹窗和本地记录，不进变量
+    var pp0 = presetParts(), ppR = null, route = opt.mainApi || !String(cfg.apiurl || '').trim() ? 'main' : 'indep';
+    var rf = null;                         // 被拒的那一笔 { first, at, after, outcome, err, tried, why }：只给弹窗和本地记录，不进变量
     var wt = opt.watch && !opt.noWatch ? watchPlan() : null;
     if (wt) prompt = prompt + '\n\n' + wt.text;
-    for (var attempt = 0; attempt < 2; attempt++) {
+    // mode：这一次怎么收（从这一页学到的开始）；resent：照旧的那一次重发（空了 / 出错）用过没有；
+    // swTool / swStream：改带工具、换流式 / 非流式，各最多一次；viaPreset：被拒后用预设重发的那一次（总共最多三个请求）
+    var mode = { tool: _genMode.tool, stream: _genMode.stream }, resent = false, swTool = false, swStream = false, toolFallback = false, viaPreset = false;
+    var MAX = opt.once ? 1 : 3;
+    var rep = opt.report && typeof opt.report === 'object' ? opt.report : null; if (rep) { rep.attempts = []; rep.text = ''; rep.path = ''; }
+    for (var attempt = 0; attempt < MAX; attempt++) {
+      var useTool = !viaPreset && mode.tool, pp = viaPreset ? ppR : pp0;
+      var rec = null, parts = null, at = { askStream: mode.stream, askTool: useTool, viaPreset: viaPreset, ms: 0 }, t0 = Date.now();
+      if (rep) rep.attempts.push(at);
       try {
-        var tail = { role: 'user', content: refused ? PHONE_FICTION_RETRY + '\n\n写好后调用 phone_content，把全部内容放进 text 交回来。' : '请按要求输出。' };
+        var tail = { role: 'user', content: '请按要求输出。' };
         var req = {
           ordered_prompts: pp ? pp.pre.concat([{ role: 'system', content: TASK_HEAD + prompt }, tail], pp.post)
             : [{ role: 'system', content: PHONE_FICTION }, { role: 'system', content: prompt }, tail],
           should_silence: true,
-          should_stream: true,            // 用流式收：有的预设 / 脚本会把请求强制改成流式，按非流式收就解析不了；流式两种情况都接得住
+          should_stream: mode.stream,     // 默认流式收：有的预设 / 脚本会把请求强制改成流式，按非流式收就解析不了；流式两种情况都接得住
           max_chat_history: 0
         };
-        if (refused) { req.tools = PHONE_TOOL; req.tool_choice = 'auto'; }
+        if (useTool) { req.tools = PHONE_TOOL; req.tool_choice = 'auto'; }
+        else if (viaPreset && _foreignDefs.length) { req.tools = JSON.parse(JSON.stringify(_foreignDefs)); req.tool_choice = 'auto'; }   // 别人的工具原样带上（见上面）
         var api = opt.mainApi ? null : customApi(); if (api) req.custom_api = api;
-        var r = await generateRaw(req);
-        var txt = replyText(r), full = txt;
+        rec = genWatchStart(prompt, mode.stream, useTool, viaPreset);
+        var r;
+        try { r = await generateRaw(req); } finally { genWatchEnd(rec); genFill(at, rec, t0); }
+        parts = replyParts(r);
+        at.kind = parts.kind; at.keys = parts.keys; at.calls = parts.calls; at.from = parts.from; at.got = !!String(parts.text || '').trim();
+        var txt = parts.text, full = txt;
         var got = [];
         if (wt) { try { var wx = watchExtract(txt, wt.sel); txt = wx.main; got = wx.lines; } catch (ew) { got = []; } }
         var rawTxt = txt;
         txt = unwrapPreset(txt);
         if (looksRefused(txt)) {
+          at.refused = true;
           if (!rf) rf = { first: full, at: attempt }; else { rf.after = full; rf.outcome = 'refused'; }
-          refused = true; console.log('[狸猫机] 模型把这次推掉了' + (attempt ? '（补了说明还是不写）' : '，补一句说明再发') + '：', txt.slice(0, 200)); continue;
+          if (viaPreset) { console.log('[狸猫机] 用你的预设又问了一次，AI 还是推掉了：', txt.slice(0, 200)); break; }
+          if (opt.once) break;
+          if (attempt >= MAX - 1) { rf.why = 'cap'; console.log('[狸猫机] AI 把这次推掉了；这一次前面已经重发过，不再问：', txt.slice(0, 200)); break; }
+          ppR = presetParts(true);
+          if (!ppR) { rf.why = 'nopreset'; console.log('[狸猫机] AI 把这次推掉了；没读到你的预设，不再重发：', txt.slice(0, 200)); break; }
+          viaPreset = true; rf.tried = true;
+          console.log('[狸猫机] AI 把这次推掉了，用你的预设再问一次' + (_foreignDefs.length ? '（预设的工具 ' + _foreignDefs.map(toolName).join('、') + ' 留着）' : '') + '：', txt.slice(0, 200));
+          continue;
         }
-        if (!txt) console.log('[狸猫机] 这次没拿到可用内容。模型原话（前 400 字）：', rawTxt ? rawTxt.slice(0, 400) : '（空）');
+        if (!txt) console.log('[狸猫机] 这次没拿到可用内容。模型原话（前 400 字）：', rawTxt ? rawTxt.slice(0, 400) : '（空）', '｜' + genDiag(rec, parts));
         txt = opt.raw ? txt.replace(/<(think|thinking)\b[\s\S]*?<\/\1>/gi, '').trim() : cleanAI(txt);
         if (txt) {
+          if (toolFallback) _genMode.tool = true;          // 带上 phone_content 才拿到：这一页以后直接带
+          _genMode.stream = mode.stream;
+          _lastPath = viaPreset ? 'retry' : pp0 ? 'preset' : 'own';
+          if (viaPreset) { _presetWon[route] = (_presetWon[route] || 0) + 1; console.log('[狸猫机] 用你的预设再问，拿到了内容（这一页第 ' + _presetWon[route] + ' 次）'); }
           if (got.length) { try { await watchStore(got, opt.watchFrom || ''); } catch (es) { console.log('[狸猫机] 围观的话没存上', es); } }
+          if (rep) { rep.text = txt; rep.path = _lastPath; }
           return txt;
         }
-        if (rf && attempt > rf.at && !rf.outcome) rf.outcome = 'empty';
+        if (viaPreset) { if (!rf.outcome) rf.outcome = 'empty'; break; }   // 用预设重发回来是空的：不再试
+        // 空了：先看是不是收法的问题（②③），再照旧原样重发一次
+        if (!swTool && !useTool && rec.foreign.length) {
+          swTool = true; toolFallback = true; mode.tool = true;
+          console.log('[狸猫机] 请求里挂着别的工具（' + rec.foreign.join('、') + '），回来是空的：带上 phone_content 再要一次'); continue;
+        }
+        if (!swStream && useTool && mode.stream && parts.kind === 'string' && rec.ours && !_genMode.nsTried && !thStreamsTools()) {
+          swStream = true; _genMode.nsTried = true; mode.stream = false;
+          console.log('[狸猫机] 带了工具、流式要回来的还是空字：换非流式再要一次'); continue;
+        }
+        if (resent) break;
+        resent = true;
       } catch (e) {
-        console.log('[狸猫机] 生成失败', e);
-        if (rf && attempt > rf.at && !rf.outcome) { rf.outcome = 'error'; rf.err = String((e && e.message) || e); }
+        console.log('[狸猫机] 生成失败', e, '｜' + genDiag(rec, parts));
+        at.err = String((e && e.message) || e).slice(0, 300); if (!at.ms) at.ms = Date.now() - t0;
+        if (viaPreset) { if (!rf.outcome) { rf.outcome = 'error'; rf.err = String((e && e.message) || e); } break; }
+        if (!mode.stream && looksParseErr(e)) {                // 非流式收不了（多半是请求被别的脚本改成了流式）：这一页以后都流式收
+          _genMode.stream = true;
+          if (!swStream) { swStream = true; mode.stream = true; console.log('[狸猫机] 非流式收不了，换回流式再要一次'); continue; }
+        }
+        if (resent) break;
+        resent = true;
       }
     }
-    if (rf) { try { refusalReport(rf, opt); } catch (er) { console.log('[狸猫机] 拒绝的原话没弹出来', er); } }
+    if (rf && !opt.once) { try { refusalReport(rf, opt); } catch (er) { console.log('[狸猫机] 拒绝的原话没弹出来', er); } }
     return '';
   }
+  function genPathCn(p) { return { own: '手机自带的说明', preset: '跟着你的预设（设置里选的）', retry: '被拒后用你的预设再问' }[p] || ''; }
 
   // ─── 回灌主线 ───
   function refreshInjection() {
@@ -631,6 +914,7 @@
     try { var fl = typeof foodInjectionText === 'function' ? foodInjectionText() : ''; if (fl) out += fl + '\n\n'; } catch (e) {}
     try { var gl = typeof gamesInjectionText === 'function' ? gamesInjectionText() : ''; if (gl) out += gl + '\n\n'; } catch (e) {}
     try { var tl = typeof toyInjectionText === 'function' ? toyInjectionText() : ''; if (tl) out += tl + '\n\n'; } catch (e) {}
+    try { var vl = typeof voiceInjectionText === 'function' ? voiceInjectionText() : ''; if (vl) out += vl + '\n\n'; } catch (e) {}
     try { uninjectPrompts([INJ_ID]); } catch (e) {}
     if (!out || cfg.inject === false || phoneOff()) return;
     out = '<手机记录>\n' + out.trim() + '\n</手机记录>\n（以上是{{user}}手机里的聊天记录，角色可自然地知道并在正文中带出，但正文绝不复述、不排版这些消息。）';
@@ -655,11 +939,19 @@
       if (!l.trim() || JUNK_LINE.test(l) || TAIL_LINE.test(l) || /^\s*<[a-z_]/i.test(l)) { i--; continue; }
       break;
     }
-    // 尾巴里有闭标签（</status>）→ 往上找到它的开标签，整块都算尾巴。不然气泡会插进 <status>…</status> 中间，把卡的状态栏切成两半
-    var tailTxt = lines.slice(i).join('\n');
-    var closers = tailTxt.match(/<\/([a-z_][\w-]*)>/gi) || [];
-    closers.forEach(function (ct) {
-      var nm = ct.replace(/[<\/>]/g, '');
+    // 尾巴里有闭标签（</status>）→ 往上找到它的开标签，整块都算尾巴。不然气泡会插进 <status>…</status> 中间，把卡的状态栏切成两半。
+    // 开标签已经在尾巴里的（一行一个的 <a>…</a>、或者尾巴上面几行已经开过）不用往上找——往上找会跳到前面只是「提到」这个标签名的地方（12-03 预设分析第 5 条）
+    var open = {}, need = [];
+    for (var j = i; j < lines.length; j++) {
+      var tre = /<(\/?)([a-z_][\w-]*)[^>]*>/gi, tg;
+      while ((tg = tre.exec(lines[j]))) {
+        var nm0 = tg[2].toLowerCase();
+        if (!tg[1]) open[nm0] = (open[nm0] || 0) + 1;
+        else if (open[nm0] > 0) open[nm0]--;
+        else if (need.indexOf(nm0) < 0) need.push(nm0);
+      }
+    }
+    need.forEach(function (nm) {
       var openRe = new RegExp('<' + nm + '(\\s|>)', 'i');
       for (var k = i - 1; k >= 0; k--) {
         if (openRe.test(lines[k])) { i = k; break; }
@@ -676,7 +968,7 @@
   //           除了 dropTag（这次要剪的那个标签）以外，before 里每种标签的个数 after 里一个不少
   //   insert：只许在一个地方插进一段字（插入点两边的空白可以变），before 里别的字一个不动、标签一个不少
   // 写之前再读一遍这一楼，和 before 不一样（这期间被改过）也不写。不合格：不写、console.warn 一句、返回 false。
-  var FLOOR_CUT_MAX = 1200, FLOOR_CUT_PCT = 0.25;
+  var FLOOR_CUT_MAX = 2600, FLOOR_CUT_PCT = 0.30;   // 12-03 真机：16 条带图片描述的消息＝1230 字，1200 的上限把合法的数据块挡下来留在了正文里。主闸仍是「改完＝原文恰好少掉这一块」，这里只是兜底。
   function floorTags(s) { var o = {}; (String(s).match(/<\/?[A-Za-z_][\w:~-]*/g) || []).forEach(function (t) { t = t.toLowerCase(); o[t] = (o[t] || 0) + 1; }); return o; }
   function applySpans(s, spans) {
     var out = '', at = 0;
@@ -711,11 +1003,13 @@
     }
     return '不认识的改法';
   }
+  // 不写的时候在 opt.fail 里留个原因：'gate'（改法不合格）/ 'missing'（没有这一楼）/ 'changed'（这期间被别的脚本改过）/ 'read'（读不到）
   async function safeFloorWrite(mid, before, after, opt) {
     opt = opt || {};
-    var why = floorEditWhy(before, after, opt);
+    var why = floorEditWhy(before, after, opt); opt.fail = why ? 'gate' : '';
     if (!why) {
-      try { var cur = getChatMessages(String(mid)), cm = cur && cur[0]; if (!cm || String(cm.message || '') !== before) why = '这一楼在这期间被改过了'; } catch (e) { why = '读不到这一楼'; }
+      // getChatMessages 会把超出范围的楼号夹回最后一楼读出来；setChatMessages 却找不到那一楼（酒馆助手刷新时读 undefined.swipe_id 报错）。所以先对楼号
+      try { var cur = getChatMessages(String(mid)), cm = cur && cur[0]; if (!cm || (cm.message_id != null && Number(cm.message_id) !== Number(mid))) { why = '没有第 ' + mid + ' 楼'; opt.fail = 'missing'; } else if (String(cm.message || '') !== before) { why = '这一楼在这期间被改过了'; opt.fail = 'changed'; } } catch (e) { why = '读不到这一楼'; opt.fail = 'read'; }
     }
     if (why) { console.warn('[狸猫机] 没改第 ' + mid + ' 楼正文（' + (opt.why || '') + '）：' + why); return false; }
     var upd = { message_id: mid, message: after }; if (opt.data) upd.data = opt.data;
@@ -751,26 +1045,71 @@
     var body = rows.join('\n');
     try {
       var lastId = getLastMessageId();
-      var m0 = null;
+      var m0 = null, at = -1;
       if (lastId != null && lastId >= 0) { var msgs = getChatMessages(String(lastId)); m0 = (msgs && msgs[0]) || null; }
       if (m0 && m0.role === 'assistant') {
         var txt = String(m0.message || '');
         if (txt.indexOf(body) !== -1) return;
-        var parts = splitTail(txt), main = parts.body, updated;
-        var open = main.lastIndexOf('```chat\n');
-        if (open >= 0 && main.slice(open + 8).lastIndexOf('```') === main.length - open - 8 - 3) {
-          var head = main.slice(0, main.length - 3);
-          main = head + (/\n$/.test(head) ? '' : '\n') + body + '\n```';
-        } else {
-          main = main + '\n\n```chat\n' + body + '\n```';
-        }
-        updated = parts.tail ? main + '\n\n' + parts.tail : main;
-        if (!(await safeFloorWrite(m0.message_id, txt, updated, { mode: 'insert', why: '写进正文的聊天记录' }))) return;
+        if (!(await safeFloorWrite(m0.message_id, txt, fenceInsert(txt, body), { mode: 'insert', why: '写进正文的聊天记录' }))) return;
+        at = Number(m0.message_id);
       } else {
         if (!(await safeFloorCreate('```chat\n' + body + '\n```', '写进正文的聊天记录'))) return;
+        try { at = Number(getLastMessageId()); } catch (e2) {}
       }
       await updatePhone(function (p) { p['f_' + chatId] = end; });
+      if (at >= 0) fenceNote({ cid: chatId, mid: at, head: rows[0], key: histKey(seg[0]) });
     } catch (e) { console.log('[狸猫机] 写进正文失败', e); }
+  }
+  // 围栏插在哪（12-03 预设分析第 5 条）：
+  //   楼里有正文包裹的收尾（</content> / </game> / </正文>）→ 紧跟在最后一个收尾标签后面（有的预设正则「从楼首删到 <content> 为止」，
+  //   以前尾巴全是一行一个的标签时，围栏会被算到 <content> 前面去、跟着被删）；那里紧挨着的已经是手机写过的围栏 → 并进那一个。
+  //   没有包裹 → 照旧切「正文 + 尾巴」，插在尾巴前面（尾巴末尾已经是手机的围栏也并进去）。改法只许「一处插入」，由 safeFloorWrite 把关。
+  function fenceInsert(txt, body) {
+    var re = new RegExp(BODY_CLOSE_RE.source, 'gi'), m, e = -1;
+    while ((m = re.exec(txt))) e = m.index + m[0].length;
+    if (e >= 0) {
+      var after = txt.slice(e), fm = after.match(/^\s*```chat\n/);
+      if (fm) { var close = txt.indexOf('\n```', e + fm[0].length - 1); if (close >= 0) return txt.slice(0, close) + '\n' + body + txt.slice(close); }
+      return txt.slice(0, e) + '\n\n```chat\n' + body + '\n```' + (!after || /^[ \t]*\n/.test(after) ? '' : '\n') + after;
+    }
+    var parts = splitTail(txt), main = parts.body;
+    var open = main.lastIndexOf('```chat\n');
+    if (open >= 0 && main.slice(open + 8).lastIndexOf('```') === main.length - open - 8 - 3) {
+      var head = main.slice(0, main.length - 3);
+      main = head + (/\n$/.test(head) ? '' : '\n') + body + '\n```';
+    } else {
+      main = main + '\n\n```chat\n' + body + '\n```';
+    }
+    return parts.tail ? main + '\n\n' + parts.tail : main;
+  }
+  // ─── 写进正文的围栏还在不在（12-03 预设分析第 9 条）───
+  // 别的脚本可能在下一楼出来之前拿旧稿整楼盖掉上一楼（泉此方 / 诗羽的 Advice：玩家发消息时复制上一楼，过一会儿原样写回去），手机写的围栏就没了，
+  // 水位线却已经往前走了。所以记下这一页写过的围栏；新的一楼来了，看看之前那几楼里手机写的那一段（认开头那一行「#时间 · 与 X 的私聊」）还在不在：
+  // 不在了 → 把这个聊天的水位线 f_ 退回那一段的第一句，下一次写入正文时把这几句再写一遍（写进新的一楼，旧楼不动）。只在内存里记，刷新页面就不管了。
+  var _fenceRecs = [];
+  function fenceNote(r) { _fenceRecs.push(r); if (_fenceRecs.length > 40) _fenceRecs.splice(0, _fenceRecs.length - 40); }
+  function fenceCheck(newMid) {
+    var nm = floorId(newMid); if (nm == null || nm < 0 || !_fenceRecs.length) return Promise.resolve(0);
+    var gone = [], keep = [];
+    _fenceRecs.forEach(function (r) {
+      if (!(r.mid < nm)) { keep.push(r); return; }                 // 还是最后一楼：等它后面再来一楼
+      var got = null; try { got = getChatMessages(String(r.mid)); } catch (e) {}
+      var fm = got && got[0], txt = fm && Number(fm.message_id) === r.mid ? String(fm.message || '') : '';
+      if (txt.indexOf(r.head) === -1) gone.push(r);
+    });
+    _fenceRecs = keep;
+    if (!gone.length) return Promise.resolve(0);
+    var moved = 0;
+    return updatePhone(function (p) {
+      gone.forEach(function (r) {
+        var h = Array.isArray(p['h_' + r.cid]) ? p['h_' + r.cid] : [], idx = -1;
+        for (var i = h.length - 1; i >= 0; i--) if (histKey(h[i]) === r.key) { idx = i; break; }
+        if (idx >= 0 && (p['f_' + r.cid] || 0) > idx) { p['f_' + r.cid] = idx; moved++; }
+      });
+    }).then(function () {
+      if (moved) console.log('[狸猫机] 之前写进正文的聊天记录被别的脚本盖掉了（' + gone.map(function (r) { return '第 ' + r.mid + ' 楼'; }).join('、') + '），下一次写入正文时把这几句再写一遍');
+      return moved;
+    });
   }
 
   // ══════════════════════════════════════
@@ -1156,7 +1495,7 @@
   // watch：围观的角色 { on, ids }（§8c）——和别的项一样叠层，作者可以写进卡里
   // swipe：翻糖的两个选择 { who: 'f'|'m'|'all'|''（''=还没选）, photos: true|false }（apps_swipe.fragment.js 用）
   // bubble：气泡皮肤 { mine: 代号, them: { 联系人id: 代号 } }（apps_skins.fragment.js；代号只查格式，认不认得出在画气泡时查）
-  var CFG_FIELDS = ['apps', 'chat', 'color', 'wall', 'wallet', 'contacts', 'extras', 'groups', 'watch', 'swipe', 'bubble'];
+  var CFG_FIELDS = ['apps', 'chat', 'color', 'wall', 'wallet', 'contacts', 'extras', 'groups', 'watch', 'swipe', 'bubble', 'tts'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
   var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'games', 'skins', 'toy'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
@@ -1242,6 +1581,7 @@
     if (a.watch && typeof a.watch === 'object' && !Array.isArray(a.watch)) o.watch = watchCfgOf(a.watch);
     if (a.swipe && typeof a.swipe === 'object' && !Array.isArray(a.swipe)) o.swipe = swipeCfgOf(a.swipe);
     if (a.bubble && typeof a.bubble === 'object' && !Array.isArray(a.bubble)) o.bubble = bubbleCfgOf(a.bubble);
+    if (a.tts && typeof a.tts === 'object' && !Array.isArray(a.tts) && typeof ttsCfgOf === 'function') o.tts = ttsCfgOf(a.tts);   // 每个人的声音（§4v）：只有音色 ID
     if (withName && typeof a.name === 'string') { var n = cleanName(a.name); if (n) o.name = n; }
     if (withName && a.order) { var od = orderCfgOf(a.order); if (od) o.order = od; }   // 桌面的默认排列：只有作者那几层有（玩家自己排的存在全局变量 ORDER_KEY，每张卡都用）
     return o;
@@ -1254,7 +1594,7 @@
     return o;
   }
   function cfgDefaults() {
-    return { apps: ['chat'], chat: 'wechat', color: '', wall: '', wallet: { on: false, start: 0 }, watch: watchCfgOf(null), swipe: swipeCfgOf(null), bubble: bubbleCfgOf(null),
+    return { apps: ['chat'], chat: 'wechat', color: '', wall: '', wallet: { on: false, start: 0 }, watch: watchCfgOf(null), swipe: swipeCfgOf(null), bubble: bubbleCfgOf(null), tts: typeof ttsCfgOf === 'function' ? ttsCfgOf(null) : { them: {} },
       contacts: cleanPeople(BUILTIN_CONTACTS), extras: cleanPeople(BUILTIN_EXTRAS), groups: cleanGroups(BUILTIN_GROUPS), name: '', order: null };
   }
 
@@ -2500,6 +2840,7 @@
       h += '<div class="tk-card tk-pf-sec"><p>TA 是卡里写好的群成员，不在通讯录里，这里只能看。</p></div>';
     }
     if (typeof skinPickerHtml === 'function') h += skinPickerHtml(id);   // TA 的气泡（小商城）
+    if (typeof voiceProfileHtml === 'function') h += voiceProfileHtml(id);   // TA 的声音（§4v，配了语音才有）
     h += pfCardHtml(id);
     h += pfActionsHtml(id, own ? '<button class="tk-pf-act warn" id="' + NS + '-pe-del"><span>✕</span>从通讯录删掉</button>' : '');
     body().innerHTML = h + '</div>';
@@ -2507,6 +2848,7 @@
     $('back').addEventListener('click', function () { profileBack(id, false); });
     bindPfCard(id, redraw);
     if (typeof bindSkinPicker === 'function') bindSkinPicker(id, redraw);
+    if (typeof bindVoiceProfile === 'function') bindVoiceProfile(id, redraw);
     bindPfActions(id, '和「' + c.name + '」', false, redraw);
     var kp = $('pf-keep');
     if (kp) kp.addEventListener('click', function () {
@@ -3134,8 +3476,8 @@
 
   // ─── 第 8 步「发出去」：只读的一页。作者只有一条路（12-03 Fan：「让作者放角色卡然后导出比较好，不要搞其他」）：
   //     狸猫机放进这张卡的角色脚本 → 配好 →「写进卡里」→ 导出卡。手机还不在卡里时，这一页说先放进去 ───
-  var WIZ_TRAVEL = ['狸猫机本身（在这张卡的角色脚本里）', '手机的名字', '通讯录和群（相册里选的头像会嵌进卡里）', '装了哪些 app、微信还是 WhatsApp、钱包和开局金额', '主色、背景图、气泡皮肤', '围观的角色、翻糖的两个选择', '桌面图标的排列（玩家自己排过就用玩家的）'];
-  var WIZ_STAY = ['玩家自己在这张卡上改的设置（存在玩家自己的酒馆里）', '手机专用 API 和密钥、提示词开关、悬浮球、读多少正文（玩家的浏览器里）', '聊天记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天）', '玩家买到的气泡皮肤'];
+  var WIZ_TRAVEL = ['狸猫机本身（在这张卡的角色脚本里）', '手机的名字', '通讯录和群（相册里选的头像会嵌进卡里）', '装了哪些 app、微信还是 WhatsApp、钱包和开局金额', '主色、背景图、气泡皮肤', '围观的角色、翻糖的两个选择', '每个人用什么声音（只有音色，不带语音密钥）', '桌面图标的排列（玩家自己排过就用玩家的）'];
+  var WIZ_STAY = ['玩家自己在这张卡上改的设置（存在玩家自己的酒馆里）', '手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球、读多少正文（玩家的浏览器里）', '聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天）', '玩家买到的气泡皮肤'];
   function wizSetupOl() {
     return '<ol class="tk-wz-ol"><li>拿到「狸猫机-在线版.json」（github.com/' + esc(SCRIPT_REPO) + '）。</li>' +
       '<li>打开这张卡 → 酒馆助手 → 脚本库 →「角色脚本」→ 导入它，再把它的开关打开。</li>' +
@@ -3193,7 +3535,7 @@
 
   // ══════════════════════════════════════
   //  §4r  模型拒绝：弹出它的原话 + 最近 10 条记录
-  //  手机自己调模型（phoneGenerate），补了说明重发以后还是被拒，以前只在 console 说一声。现在在手机里弹一张小卡：
+  //  手机自己调模型（phoneGenerate），被拒后用玩家的预设再问一次还是没拿到内容（或者读不到预设、没法再问），以前只在 console 说一声。现在在手机里弹一张小卡：
   //  「模型没写这一段，它的原话是：」+ 原话全文（转义、可选中）+ 哪个功能、主 API 还是手机专用 API、重发跑没跑，「复制」「知道了」。
   //  另记最近 10 条在这台浏览器里（localStorage RF_LS，每段原话最多 2000 字），设置 →「关于」里能看、复制全部、清空。
   //  原话不进聊天变量、不进卡、不当成谁的消息。
@@ -3214,13 +3556,13 @@
       return m ? String(m).slice(0, 100) : '';
     } catch (e) { return ''; }
   }
-  // phoneGenerate 收场时交来的：rf = { first, at（第几次被拒的）, after, outcome, err }
+  // phoneGenerate 收场时交来的：rf = { first, at（第几次被拒的）, after, outcome, err, tried（用预设再问过没有）, why（没再问的原因：nopreset / cap）}
   function refusalReport(rf, opt) {
     opt = opt || {};
     var main = !!opt.mainApi || !String(cfg.apiurl || '').trim();
     var x = { ts: Date.now(), feature: String(opt.feature || '手机里的生成').slice(0, 60), route: main ? 'main' : 'indep',
       model: main ? tavernModelName() : String(cfg.model || '').slice(0, 100),
-      retry: rf.at === 0 ? { tried: true, outcome: rf.outcome || 'refused', err: String(rf.err || '').slice(0, 160) } : { tried: false },
+      retry: rf.tried ? { tried: true, via: 'preset', outcome: rf.outcome || 'refused', err: String(rf.err || '').slice(0, 160) } : { tried: false, why: String(rf.why || '') },
       first: String(rf.first || '').slice(0, RF_TXT_CAP), after: String(rf.after || '').slice(0, RF_TXT_CAP) };
     if (x.after && x.after.trim() === x.first.trim()) { x.after = ''; x.same = true; }
     showRefusal(x);
@@ -3230,19 +3572,22 @@
   function rfNorm(e) {
     var s = function (v, n) { return String(v == null ? '' : v).slice(0, n); }, r = e && e.retry && typeof e.retry === 'object' ? e.retry : {};
     return { ts: Number(e && e.ts) || 0, feature: s(e && e.feature, 60) || '手机里的生成', route: e && e.route === 'indep' ? 'indep' : 'main', model: s(e && e.model, 100),
-      retry: { tried: !!r.tried, outcome: s(r.outcome, 12), err: s(r.err, 160) }, first: s(e && e.first, RF_TXT_CAP), after: s(e && e.after, RF_TXT_CAP), same: !!(e && e.same) };
+      retry: { tried: !!r.tried, via: r.via === 'preset' ? 'preset' : '', why: s(r.why, 12), outcome: s(r.outcome, 12), err: s(r.err, 160) }, first: s(e && e.first, RF_TXT_CAP), after: s(e && e.after, RF_TXT_CAP), same: !!(e && e.same) };
   }
   function rfRouteCn(x) { return (x.route === 'indep' ? '手机专用 API' : '主 API（酒馆现在接的）') + (x.model ? ' · ' + x.model : ''); }
   function rfRetryCn(x) {
     var r = x.retry || {};
-    if (!r.tried) return '没跑（第一次没拿到内容，原样再发的那一次被拒了）';
-    return '跑了：补一句说明、改成用工具交稿再发了一次，' + ({ empty: '回了空白', error: '出错了' + (r.err ? '（' + r.err + '）' : '') }[r.outcome] || '还是被拒') + (x.same ? '（两次原话一样）' : '');
+    if (!r.tried) return { nopreset: '没有，没读到你的预设，没法用它再问一次', cap: '没有，这一次前面已经重发过，不再问', long: '没有，这段拒绝很长，手机收下以后才认出来' }[r.why] || '没跑（第一次没拿到内容，原样再发的那一次被拒了）';
+    var how = ({ empty: '回来是空的', error: '出错了' + (r.err ? '（' + r.err + '）' : '') }[r.outcome] || '还是被拒') + (x.same ? '（两次原话一样）' : '');
+    if (r.via === 'preset') return '用你现在的预设又问了一次，' + how;
+    return '跑了：补一句说明、改成用工具交稿再发了一次，' + how;   // 12-03 以前的记录
   }
+  function rfAfterLab(x) { return x.retry && x.retry.via === 'preset' ? '用你的预设再问以后' : '重发后'; }
   function rfTimeCn(ts) { var d = new Date(Number(ts) || Date.now()); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
   function rfMeta(x) { return ['功能：' + x.feature, '线路：' + rfRouteCn(x), '自动重发：' + rfRetryCn(x), '时间：' + rfTimeCn(x.ts)]; }
   function rfCopyText(x) {
     var out = [RF_HEAD].concat(rfMeta(x));
-    if (x.after) out.push('', '【第一次】', x.first, '', '【重发后】', x.after); else out.push('', x.first);
+    if (x.after) out.push('', '【第一次】', x.first, '', '【' + rfAfterLab(x) + '】', x.after); else out.push('', x.first);
     return out.join('\n');
   }
   function rfLogRead() {
@@ -3270,7 +3615,7 @@
   }
   function rfBodyHtml(x) {
     return '<div class="tk-rf-meta">' + rfMeta(x).map(function (l) { return '<div>' + esc(l) + '</div>'; }).join('') + '</div>' +
-      (x.after ? '<div class="tk-rf-lab">第一次</div><pre class="tk-rf-txt">' + esc(x.first) + '</pre><div class="tk-rf-lab">重发后</div><pre class="tk-rf-txt">' + esc(x.after) + '</pre>'
+      (x.after ? '<div class="tk-rf-lab">第一次</div><pre class="tk-rf-txt">' + esc(x.first) + '</pre><div class="tk-rf-lab">' + esc(rfAfterLab(x)) + '</div><pre class="tk-rf-txt">' + esc(x.after) + '</pre>'
         : '<pre class="tk-rf-txt">' + esc(x.first || '（空）') + '</pre>');
   }
   function rfScreen() { var p = $('panel'); return p ? p.querySelector('.tk-screen') : null; }
@@ -3291,14 +3636,16 @@
     box.className = 'tk-rf'; box.id = NS + '-rf';
     box.innerHTML = '<div class="tk-rf-card" role="dialog" aria-modal="true" aria-label="AI 拒绝的原话"><div class="tk-rf-h">' + esc(RF_HEAD) + '</div>' +
       '<div class="tk-rf-all">' + rfBodyHtml(x) + '</div>' +
-      '<div class="tk-rf-b"><button type="button" class="tk-btn" data-rf="copy">复制</button><button type="button" class="tk-btn pri" data-rf="ok">知道了</button></div>' +
+      '<div class="tk-rf-b"><button type="button" class="tk-btn" data-rf="copy">复制</button><button type="button" class="tk-btn" data-rf="report">把这个报给作者</button><button type="button" class="tk-btn pri" data-rf="ok">知道了</button></div>' +
       '<div class="tk-rf-tip">把这段发给作者能帮我们修。它只记在这台浏览器里，不进聊天、不进卡。</div></div>';
     sc.appendChild(box); _rfEl = box;
     var close = function () { if (box.parentNode) box.parentNode.removeChild(box); if (_rfEl === box) _rfEl = null; rfNext(); };
     box.addEventListener('click', function (e) {
       e.stopPropagation();
       var b = e.target && e.target.closest ? e.target.closest('[data-rf]') : null; if (!b) return;
-      if (b.dataset.rf === 'copy') rfCopy(rfCopyText(x), box.querySelector('.tk-rf-all')); else close();
+      if (b.dataset.rf === 'copy') rfCopy(rfCopyText(x), box.querySelector('.tk-rf-all'));
+      else if (b.dataset.rf === 'report') { close(); openReport({ what: 'AI 不肯写：' + x.feature + '（' + rfRouteCn(x) + '）', on: ['rf'] }); }   // §4e：这一条已经记进拒绝记录的最前面
+      else close();
     });
     box.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
     try { box.querySelector('[data-rf="ok"]').focus({ preventScroll: true }); } catch (e) {}
@@ -3329,6 +3676,365 @@
   }
   function rfLogBtnLabel() { var n = rfLogRead().length; return 'AI 拒绝记录（' + (n ? n + ' 条' : '空') + '）'; }
   function rfLogBtnSync() { try { var b = $('rf-log'); if (b) b.textContent = rfLogBtnLabel(); } catch (e) {} }
+
+  // ══════════════════════════════════════
+  //  §4k  检查一下能不能用（设置 →「手机专用 API」那一块，12-03）
+  //  点一下 = 发一个很短的请求（让 AI 回「收到」），走的就是手机平时找 AI 的那条路（phoneGenerate；只发一次：不重发、不换收法、不读设定、不带围观），
+  //  弹一张结果卡：连上没有、哪条线路、发出去的是不是流式、当前预设 / 插件给请求挂了几个工具、回复在正文里还是工具调用里、手机读没读到、用了多久，
+  //  有问题时给一句怎么办。发出去的样子靠酒馆助手发请求前的 CHAT_COMPLETION_SETTINGS_READY 看（§2 的钩子，不碰 fetch），看不到就写「看不到」。
+  //  「复制结果」带手机版本、酒馆助手版本、预设名、AI 名——不带密钥、不带聊天内容。只在玩家点按钮时跑，一次消耗 1 次回复。
+  // ══════════════════════════════════════
+  var CHECK_PROMPT = '这是一次连通检查，和剧情无关。只回复两个字：收到';
+  function thVersionStr() { try { return typeof getTavernHelperVersion === 'function' ? String(getTavernHelperVersion() || '').slice(0, 20) : ''; } catch (e) { return ''; } }
+  function presetNameStr() { try { return typeof getLoadedPresetName === 'function' ? String(getLoadedPresetName() || '').slice(0, 80) : ''; } catch (e) { return ''; } }
+  async function phoneCheck() {
+    var indep = !!String(cfg.apiurl || '').trim(), rep = {}, t0 = Date.now(), txt = '', err = '';
+    try { txt = await phoneGenerate(CHECK_PROMPT, { raw: true, noWatch: true, once: true, report: rep, feature: '检查一下能不能用' }); }
+    catch (e) { err = String((e && e.message) || e); }
+    var a = (rep.attempts && rep.attempts[0]) || {};
+    return { ts: Date.now(), ms: a.ms || (Date.now() - t0), route: indep ? 'indep' : 'main',
+      model: a.model || (indep ? String(cfg.model || '').slice(0, 100) : tavernModelName()), preset: presetNameStr(), th: thVersionStr(),
+      text: String(txt || '').trim().slice(0, 60), err: String(a.err || err || ''), a: a, mode: { tool: !!_genMode.tool, stream: _genMode.stream !== false },
+      path: rep.path || (cfg.preset === true ? 'preset' : 'own'), won: _presetWon.main + _presetWon.indep };
+  }
+  // 结果卡上写什么：{ ok, head, rows: [[标签, 内容]…], tip, tipOk }
+  function checkView(x) {
+    var a = x.a || {}, foreign = a.foreign || [], calls = a.calls || [], conn = !x.err, got = !!x.text, inTool = a.from === 'phone_content' || a.from === 'tool';
+    var parseFail = !conn && looksParseErr(x.err);
+    var head = parseFail ? '连上了，但回复没收下来' : !conn ? '没连上' : got ? '连上了，手机能用' : a.refused ? '连上了，但 AI 不肯回' : '连上了，但 AI 没说话';
+    var rows = [['线路', (x.route === 'indep' ? '手机专用 API' : '酒馆现在接的 AI') + (x.model ? ' · ' + x.model : '')]];
+    rows.push(['流式', a.seen ? (a.stream ? '是' : '不是') : '看不到']);
+    rows.push(['工具', !a.seen ? '看不到'
+      : foreign.length ? '当前预设 / 插件给这条请求挂了 ' + foreign.length + ' 个（' + foreign.join('、') + '）' + (a.stripped ? '，手机发出前拿掉了' : '')
+      : (a.ours || a.askTool) ? '只有手机自己的 1 个（这一页早先发现 AI 会把回复放进工具里，手机改成了自带工具收）' : '没有挂工具']);
+    rows.push(['回复在哪', parseFail ? '收不下来（回复被改成了流式）' : !conn ? '没有回复' : inTool ? '工具调用里（' + calls.join('、') + '）' : got || (a.kind === 'string' && a.got) ? '正文里'
+      : calls.length ? '工具调用里（' + calls.join('、') + '），但里面没有字' : '没有回复（正文是空的）']);
+    rows.push(['手机读到了吗', got ? '读到了：「' + x.text + '」' : '没读到']);
+    // 这次是哪条路答的：手机自带的说明 / 跟着预设；这一页里 AI 推掉过、用预设再问拿到了内容的，也说一声（检查本身只发一次，不会用预设重发）
+    if (x.path) rows.push(['提示词', (x.path === 'preset' ? '跟着你的预设' : '手机自带的说明') + (x.won ? '（这一页 AI 推掉过 ' + x.won + ' 次，用你的预设再问都拿到了内容）' : '')]);
+    rows.push(['用时', (Math.max(0, Number(x.ms) || 0) / 1000).toFixed(1) + ' 秒']);
+    if (!conn) rows.push(['出错', x.err.slice(0, 200)]);
+    var tip = '', tipOk = false;
+    if (!conn) tip = parseFail ? '回复被改成了流式，手机这次没收下来。手机下次会自动换成流式收；再点一次检查，还是不行就把这段复制给作者。'
+      : x.route === 'indep' ? '没连上手机专用 API：检查地址、密钥和模型名；把地址清空，手机就改用酒馆现在接的 AI。'
+      : '没连上酒馆现在接的 AI：先在酒馆里正常发一句话试试，酒馆能回，手机才能用。';
+    else if (got && inTool) tip = '当前预设会让 AI 把回复放进工具里，手机已经能读。如果聊天里仍然空白，把这段复制给作者。';
+    else if (got && foreign.length) tip = '当前预设会给请求挂工具（让 AI 把回复放进工具里），手机发出前已经拿掉，能正常用。如果聊天里仍然空白，把这段复制给作者。';
+    else if (got) { tip = '一切正常，不用改设置。'; tipOk = true; }
+    else if (a.refused) tip = 'AI 连「收到」都不肯回，多半是这个 AI 或接口在拦。平时 AI 不肯写时，手机会用你的预设再问一次；还是这样，换个 AI 试试，或者把这段复制给作者。';
+    else if (calls.length || foreign.length) tip = '当前预设会让 AI 把回复放进工具里，这一次手机没读到。平时手机会自动带上自己的工具再要一次；如果聊天里仍然空白，把这段复制给作者。';
+    else tip = 'AI 回了空白：可能是这个 AI 把内容拦下了，或者接口一时没回。过一会儿再点一次；还是空白，就换个 AI，或者把这段复制给作者。';
+    return { ok: conn && got, head: head, rows: rows, tip: tip, tipOk: tipOk };
+  }
+  function checkCopyText(x) {
+    var v = checkView(x);
+    return [DEFAULT_NAME + ' v' + VERSION + (SCRIPT_REF ? '（在线版 ' + SCRIPT_REF + '）' : '') + ' · 检查一下能不能用', '结果：' + v.head]
+      .concat(v.rows.map(function (r) { return r[0] + '：' + r[1]; }), ['建议：' + v.tip, '——',
+        '酒馆助手：' + (x.th || '读不到'), '预设：' + (x.preset || '读不到'), 'AI：' + (x.model || '读不到'),
+        '手机这一页的收法：' + (x.mode && x.mode.stream === false ? '非流式' : '流式') + (x.mode && x.mode.tool ? '，自带工具' : ''),
+        '时间：' + rfTimeCn(x.ts)]).join('\n');
+  }
+  function showCheck(x) {
+    var sc = rfScreen(); if (!sc) return null;
+    var old = $('ck'); if (old && old.parentNode) old.parentNode.removeChild(old);
+    var v = checkView(x), box = DOC.createElement('div');
+    box.className = 'tk-rf tk-ck'; box.id = NS + '-ck';
+    box.innerHTML = '<div class="tk-rf-card" role="dialog" aria-modal="true" aria-label="检查结果"><div class="tk-rf-h tk-ck-h ' + (v.ok ? 'ok' : 'bad') + '">' + esc(v.head) + '</div>' +
+      '<div class="tk-rf-all"><div class="tk-ck-rows">' + v.rows.map(function (r) { return '<div class="tk-ck-row"><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></div>'; }).join('') + '</div>' +
+      '<div class="tk-ck-tip' + (v.tipOk ? ' ok' : '') + '">' + esc(v.tip) + '</div></div>' +
+      '<div class="tk-rf-b"><button type="button" class="tk-btn" data-ck="copy">复制结果</button><button type="button" class="tk-btn" data-ck="report">把这个报给作者</button><button type="button" class="tk-btn pri" data-ck="ok">知道了</button></div>' +
+      '<div class="tk-rf-tip">复制的内容不带密钥和聊天内容。这次检查消耗了 1 次回复。</div></div>';
+    sc.appendChild(box);
+    var close = function () { if (box.parentNode) box.parentNode.removeChild(box); };
+    box.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var b = e.target && e.target.closest ? e.target.closest('[data-ck]') : null; if (!b) return;
+      if (b.dataset.ck === 'copy') rfCopy(checkCopyText(x), box.querySelector('.tk-rf-all'));
+      else if (b.dataset.ck === 'report') { close(); openReport({ what: '检查一下能不能用：' + v.head, on: ['check'] }); }
+      else close();
+    });
+    box.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    try { box.querySelector('[data-ck="ok"]').focus({ preventScroll: true }); } catch (e) {}
+    return box;
+  }
+
+  // ══════════════════════════════════════
+  //  §4e  给作者报错（12-03 Fan：「手机设置页面加一个给作者报错功能」）
+  //  入口：设置页「怎么用」上面一块；拒绝小卡、检查结果卡上的「把这个报给作者」（把那一条先填进去）。
+  //  一页：「发生了什么」（必填）、「怎么联系你（可以不填）」、「会一起带上的信息」——每一项能关、能「看看」会发的原文。
+  //  两条路，一直都在：「复制报错内容」（贴到发布帖）/「直接发给作者」（Supabase 项目里的 tanuki_reports 表：匿名只能写进去、读不到；
+  //  表结构见 写卡/角色卡/狸猫机/服务器建表-报错.sql，线上那张表的列都是 NOT NULL，所以关掉的项发空字符串、不发 null）。
+  //  永远不带：API 地址、密钥、代理密码、聊天记录、正文、人物小卡、通讯录；这张卡的名字要玩家自己勾；运行记录里的人名、群名、卡名抹掉。
+  //  不调 AI。草稿只在内存里：发出去或点「算了」才清，没发出去就留着、改用复制。一台浏览器 60 秒最多发一次。
+  //  这是手机唯一一处会往外发东西的地方，而且只在玩家点了按钮时。
+  // ══════════════════════════════════════
+  var RPT_URL = 'https://hieylivlsdmyznviumht.supabase.co/rest/v1/tanuki_reports';
+  var RPT_KEY = 'sb_publishable_MH80Xnlm1oHli6UXwzRpNA_EsC1DnCO';   // 公开的匿名钥匙（和一掷千金的联机、版本指针同一个项目）；这张表匿名只能 insert
+  var RPT_LS = 'tanuki_phone_rpt_at', RPT_GAP = 60000, RPT_INFO = 23000;
+  var RPT_CAP = { version: 40, ref: 60, mode: 40, what: 4000, contact: 200, ua: 300 };
+  var RPT_ITEMS = [
+    { k: 'ver', t: '手机和酒馆的版本、浏览器' },
+    { k: 'ai', t: '预设名、AI 名和接口类型' },
+    { k: 'apps', t: '开着的 app 和各个开关' },
+    { k: 'check', t: '最近一次「检查一下能不能用」的结果', none: '这次打开酒馆以后还没检查过' },
+    { k: 'rf', t: '最近的 AI 拒绝记录（最多 5 条）', warn: '这里面是 AI 的原话，可能带着剧情里的字；不想带就关掉。', none: '没有记录' },
+    { k: 'log', t: '手机最近的运行记录', none: '这次打开酒馆以后还没有' },
+    { k: 'card', t: '带上这张卡的名字', off: true }
+  ];
+  var RPT_CUT_CN = { log: '运行记录', rf: 'AI 拒绝记录', check: '检查结果', apps: 'app 和开关', ai: '预设和 AI', phone: '版本', card: '卡名' };
+  var _rpt = null, _rptBusy = false, _lastCheck = null;
+  function rptNew() {
+    var sel = {}; RPT_ITEMS.forEach(function (it) { sel[it.k] = !it.off; });
+    return (_rpt = { what: '', contact: '', sel: sel, peek: {}, from: null, done: null });
+  }
+  function rptCut(s, n) { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n) : s; }
+  function rptCardName() {
+    try { var n = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : ''; if (n) return String(n).slice(0, 80); } catch (e) {}
+    try { var d = typeof getCharData === 'function' ? getCharData('current') : null; if (d && d.name) return String(d.name).slice(0, 80); } catch (e) {}
+    return '';
+  }
+  function rptBrowser() {
+    var u = '', m, br, os, sz = '';
+    try { u = String(VIEW.navigator.userAgent || ''); } catch (e) {}
+    if ((m = /Edg(?:A|iOS)?\/(\d+)/.exec(u))) br = 'Edge ' + m[1];
+    else if ((m = /(?:Firefox|FxiOS)\/(\d+)/.exec(u))) br = 'Firefox ' + m[1];
+    else if ((m = /(?:Chrome|CriOS)\/(\d+)/.exec(u))) br = 'Chrome ' + m[1];
+    else if ((m = /Version\/(\d+)[\d.]* .*Safari/.exec(u))) br = 'Safari ' + m[1];
+    else br = '浏览器没认出';
+    os = /Android/.test(u) ? 'Android' : /iPhone|iPad|iPod/.test(u) ? 'iOS' : /Windows/.test(u) ? 'Windows' : /Mac OS X|Macintosh/.test(u) ? 'macOS' : /Linux/.test(u) ? 'Linux' : '系统没认出';
+    try { sz = '屏幕 ' + VIEW.screen.width + '×' + VIEW.screen.height + ' · 窗口 ' + VIEW.innerWidth + '×' + VIEW.innerHeight; } catch (e) {}
+    return { browser: br + ' · ' + os, screen: sz };
+  }
+  function rptVer() {
+    var md = scriptMode(), st = '', b = rptBrowser();
+    try { st = typeof getTavernVersion === 'function' ? String(getTavernVersion() || '').slice(0, 20) : ''; } catch (e) {}
+    return { version: VERSION, ref: SCRIPT_REF || '', mode: md === 'character' ? '卡里那份' : md === 'global' ? '所有卡通用那份' : md === 'preset' ? '预设里那份' : '没认出',
+      th: thVersionStr(), st: st, browser: b.browser, screen: b.screen };
+  }
+  // 只读本地能读到的：预设名、AI 名、接口类型。绝不带 API 地址、密钥、代理密码
+  function rptAi() {
+    var indep = !!String(cfg.apiurl || '').trim(), src = '';
+    if (indep) src = '手机专用 API · ' + ({ openai: 'OpenAI 兼容', claude: 'Claude', custom: '自定义' }[cfg.source] || 'OpenAI 兼容');
+    else {
+      try {
+        var ST = VIEW.SillyTavern || (typeof SillyTavern !== 'undefined' ? SillyTavern : null), c = ST && typeof ST.getContext === 'function' ? ST.getContext() : null;
+        var s = c ? (c.mainApi && c.mainApi !== 'openai' ? c.mainApi : (c.chatCompletionSettings && c.chatCompletionSettings.chat_completion_source)) : '';
+        src = '酒馆现在接的' + (s ? ' · ' + String(s).slice(0, 40) : '');
+      } catch (e) { src = '酒馆现在接的'; }
+    }
+    return { preset: presetNameStr(), model: indep ? String(cfg.model || '').slice(0, 100) : tavernModelName(), source: src };
+  }
+  function rptApps() {
+    var on = function (v) { return v !== false; }, o = {};
+    o.apps = enabledApps(); o.chat = chatAppName();
+    o.switches = { '悬浮球': on(cfg.ball), '写入正文': on(cfg.floor), '正文里折叠': on(cfg.fold), '让正文知道': on(cfg.inject), '正文消息写入手机': on(cfg.sync),
+      '人物小卡自动更新': on(cfg.cardAuto), '更早的剧情读摘要': on(cfg.plotOld) };
+    o.plotN = plotN(); o.prompt = cfg.preset === true ? '跟着预设' : '手机自带';
+    try { o.wallet = walletOn(); } catch (e) {}
+    try { o.watch = !!watchOn(); } catch (e) {}
+    try { o.off = phoneOff(); } catch (e) {}
+    o.recv = (_genMode.tool ? '自带工具' : '正文') + ' · ' + (_genMode.stream === false ? '非流式' : '流式');
+    // 最近一次是哪条路答的（手机自带 / 跟着预设 / 被拒后用预设再问），这一页被拒后用预设再问拿到内容的次数（按线路）
+    o.path = (genPathCn(_lastPath) || '这一页还没回过') + (_presetWon.main || _presetWon.indep ? ' · 被拒后用预设再问成功：主 API ' + _presetWon.main + ' 次、手机专用 API ' + _presetWon.indep + ' 次' : '');
+    return o;
+  }
+  function rptCheck() {
+    if (!_lastCheck) return null;
+    var v = checkView(_lastCheck), o = { at: rfTimeCn(_lastCheck.ts), head: v.head };
+    v.rows.forEach(function (r) { o[r[0]] = r[1]; }); o.tip = v.tip;
+    return o;
+  }
+  function rptRf() {
+    return rfLogRead().slice(0, 5).map(function (x) { return { time: rfTimeCn(x.ts), feature: x.feature, route: rfRouteCn(x), retry: rfRetryCn(x), first: x.first.slice(0, 1500), after: x.after.slice(0, 1500) }; });
+  }
+  // 运行记录里抹掉人名、群名、卡名、玩家名，还有「这张卡：…」「动到了原文（…）」这种带出来的字
+  function rptNames() {
+    var a = [];
+    var add = function (n, to) { n = String(n || '').trim(); if (n.length >= 2) a.push([n, to]); };
+    try { allContacts().forEach(function (c) { if (!c) return; add(c.name, '〔人名〕'); (c.aliases || []).forEach(function (x) { add(x, '〔人名〕'); }); }); } catch (e) {}
+    try { GROUPS.forEach(function (g) { if (g) add(g.name, '〔群名〕'); }); } catch (e) {}
+    try { add(rptCardName(), '〔卡名〕'); add(phoneName() !== DEFAULT_NAME ? phoneName() : '', '〔手机名〕'); } catch (e) {}
+    try { var un = userName(); if (un !== 'User') add(un, '〔你〕'); } catch (e) {}
+    return a.sort(function (x, y) { return y[0].length - x[0].length; });
+  }
+  function rptScrub(s, names) {
+    s = String(s).replace(/这张卡：[^，,）)\s]*/g, '这张卡：〔卡〕').replace(/动到了原文（[^）]*）/g, '动到了原文（…）');
+    names.forEach(function (n) { s = s.split(n[0]).join(n[1]); });
+    return s;
+  }
+  function rptAvail() { return { check: !!_lastCheck, rf: rfLogRead().length > 0, log: PLOG.length > 0, card: !!rptCardName() }; }
+  function rptInfo(sel) {
+    var info = {}, ck, rf;
+    if (sel.ver) info.phone = rptVer();
+    if (sel.ai) info.ai = rptAi();
+    if (sel.apps) info.apps = rptApps();
+    if (sel.check && (ck = rptCheck())) info.check = ck;
+    if (sel.rf && (rf = rptRf()).length) info.refusals = rf;
+    if (sel.log && PLOG.length) { var nm = rptNames(); info.log = PLOG.map(function (l) { return rptScrub(l, nm); }); }
+    if (sel.card) { var cn = rptCardName(); if (cn) info.card = cn; }
+    return info;
+  }
+  // 线上那张表查的是 char_length(info::text) ≤ 24000；jsonb 转成字会在 , : 后面补空格——按最坏的算，再留一截余量（23000）
+  function rptSize(info) { var s = JSON.stringify(info); return s.length + (s.match(/[,:]/g) || []).length; }
+  function rptFit(info) {
+    var cut = [], mark = function (k) { if (cut.indexOf(k) < 0) cut.push(k); };
+    while (rptSize(info) > RPT_INFO && info.log) { info.log.splice(0, Math.max(1, Math.ceil(info.log.length / 4))); mark('log'); if (!info.log.length) delete info.log; }
+    while (rptSize(info) > RPT_INFO && info.refusals) { info.refusals.pop(); mark('rf'); if (!info.refusals.length) delete info.refusals; }
+    ['check', 'apps', 'ai', 'card'].forEach(function (k) { if (rptSize(info) > RPT_INFO && info[k]) { delete info[k]; mark(k); } });
+    return cut;
+  }
+  // 交给服务器的一行：列和线上的表一一对应（id、created_at 服务器填）；每一列都是字符串，关掉的项是 ''，不发 null
+  function rptPayload(d) {
+    d = d || _rpt || rptNew();
+    var info = rptInfo(d.sel), cut = rptFit(info), v = info.phone;
+    return { shortened: cut, payload: {
+      version: v ? rptCut(v.version, RPT_CAP.version) : '', ref: v ? rptCut(v.ref, RPT_CAP.ref) : '', mode: v ? rptCut(v.mode, RPT_CAP.mode) : '',
+      what: rptCut(String(d.what || '').trim(), RPT_CAP.what), contact: rptCut(String(d.contact || '').trim(), RPT_CAP.contact),
+      info: info, ua: v ? rptCut(v.browser + (v.screen ? ' · ' + v.screen : ''), RPT_CAP.ua) : '' } };
+  }
+  // 「看看」和「复制报错内容」用的字：和发出去的 info 是同一份东西，只是排成人能读的样子
+  function rptSecText(k, info) {
+    var L = [], x;
+    if (k === 'ver' && (x = info.phone)) L.push('手机：v' + x.version + (x.ref ? ' · 在线版 ' + x.ref : ' · 离线版') + ' · ' + x.mode, '酒馆助手：' + (x.th || '读不到') + ' · SillyTavern：' + (x.st || '读不到'), '浏览器：' + x.browser + (x.screen ? ' · ' + x.screen : ''));
+    else if (k === 'ai' && (x = info.ai)) L.push('预设：' + (x.preset || '读不到'), 'AI：' + (x.model || '读不到'), '接口：' + x.source);
+    else if (k === 'apps' && (x = info.apps)) {
+      L.push('app：' + (x.apps.map(function (id) { return APPS[id] ? appName(APPS[id]) : id; }).join('、') || '没有') + '（聊天用' + x.chat + '）');
+      L.push('开关：' + Object.keys(x.switches).map(function (s) { return s + (x.switches[s] ? '开' : '关'); }).join('，'));
+      L.push('手机读 ' + x.plotN + ' 楼正文 · 提示词' + x.prompt + (x.wallet != null ? ' · 钱包' + (x.wallet ? '开' : '关') : '') + (x.watch != null ? ' · 围观的角色' + (x.watch ? '开' : '关') : '') + (x.off ? ' · 这张卡关掉了手机' : '') + ' · 收法：' + x.recv);
+      if (x.path) L.push('最近一次回话：' + x.path);
+    }
+    else if (k === 'check' && (x = info.check)) { L.push('时间：' + x.at, '结果：' + x.head); Object.keys(x).forEach(function (r) { if (['at', 'head', 'tip'].indexOf(r) < 0) L.push(r + '：' + x[r]); }); L.push('建议：' + x.tip); }
+    else if (k === 'rf' && info.refusals) info.refusals.forEach(function (r, i) { L.push('#' + (i + 1) + ' ' + r.time + ' · ' + r.feature + ' · ' + r.route, '自动重发：' + r.retry, '原话：' + r.first); if (r.after) L.push('重发后：' + r.after); });
+    else if (k === 'log' && info.log) L = info.log.slice();
+    else if (k === 'card' && info.card) L.push('这张卡：' + info.card);
+    return L.join('\n');
+  }
+  function rptText(d) {
+    d = d || _rpt || rptNew();
+    var p = rptPayload(d), info = p.payload.info, out = [DEFAULT_NAME + ' v' + VERSION + (SCRIPT_REF ? '（在线版 ' + SCRIPT_REF + '）' : '') + ' · 给作者报错',
+      '发生了什么：', p.payload.what || '（没写）', '怎么联系你：' + (p.payload.contact || '没填')];
+    RPT_ITEMS.forEach(function (it) { var t = rptSecText(it.k, info); if (t) out.push('', '【' + it.t + '】', t); });
+    if (p.shortened.length) out.push('', '（附带的信息太长，截短了：' + p.shortened.map(function (k) { return RPT_CUT_CN[k] || k; }).join('、') + '）');
+    return out.join('\n');
+  }
+  // 直接发：永远 resolve { ok, why, wait, status, shortened }
+  async function rptSend() {
+    var d = _rpt;
+    if (!d) return { ok: false, why: 'empty' };
+    if (_rptBusy) return { ok: false, why: 'sending' };
+    if (!String(d.what || '').trim()) return { ok: false, why: 'empty' };
+    var last = 0; try { last = Number(VIEW.localStorage.getItem(RPT_LS)) || 0; } catch (e) {}
+    var wait = RPT_GAP - (Date.now() - last);
+    if (wait > 0 && wait <= RPT_GAP) return { ok: false, why: 'rate', wait: Math.ceil(wait / 1000) };
+    var p = rptPayload(d), ctl = null, to = null;
+    _rptBusy = true;
+    try { ctl = new AbortController(); to = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 15000); } catch (e) {}
+    try {
+      var r = await fetch(RPT_URL, { method: 'POST', headers: { apikey: RPT_KEY, Authorization: 'Bearer ' + RPT_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(p.payload), signal: ctl ? ctl.signal : undefined });
+      if (r.status === 201 || r.status === 204 || r.ok) { try { VIEW.localStorage.setItem(RPT_LS, String(Date.now())); } catch (e) {} return { ok: true, shortened: p.shortened }; }
+      var detail = ''; try { detail = String(await r.text()).slice(0, 160); } catch (e) {}
+      console.log('[狸猫机] 报错没发出去：HTTP ' + r.status, '｜' + detail);
+      return { ok: false, status: r.status, why: r.status === 404 ? 'notable' : (r.status === 401 || r.status === 403) ? 'refused' : r.status === 413 ? 'big' : r.status === 429 ? 'busy' : 'http', shortened: p.shortened };
+    } catch (e) {
+      console.log('[狸猫机] 报错没发出去', e);
+      return { ok: false, why: e && e.name === 'AbortError' ? 'timeout' : 'net', shortened: p.shortened };
+    } finally { if (to) clearTimeout(to); _rptBusy = false; }
+  }
+  function rptWhyCn(r) {
+    return { notable: '作者那边还没准备好收', refused: '服务器没收', big: '内容太长', busy: '服务器正忙', http: '服务器回了 ' + (r.status || '?'), net: '网连不上', timeout: '等了 15 秒没回音', sending: '正在发' }[r.why] || '原因没认出';
+  }
+  // 从别处来：o = { what: 先填进去的一句, on: [要打开的项] }
+  function openReport(o) {
+    if (!_rpt) rptNew();
+    _rpt.done = null;
+    if (o && o.what) { var w = String(_rpt.what || '').trim(); _rpt.what = !w ? o.what : (w.indexOf(o.what) === -1 ? o.what + '\n' + w : w); }
+    if (o && o.on) o.on.forEach(function (k) { _rpt.sel[k] = true; });
+    if (currentScreen !== 'report') _rpt.from = { s: currentScreen, id: currentChatId };
+    if (!isOpen()) setOpen(true);
+    showScreen('report');
+  }
+  function rptLeave(drop) {
+    var f = _rpt && _rpt.from; if (drop) _rpt = null;
+    if (f && f.s && f.s !== 'report') showScreen(f.s, f.id); else showScreen('settings');
+  }
+  function renderReport() {
+    var d = _rpt || rptNew();
+    if (d.done) {
+      body().innerHTML = navHtml('给作者报错') + '<div class="tk-list tk-rp" id="' + NS + '-rp"><div class="tk-card tk-rp-done" id="' + NS + '-rp-done"><h3>发出去了</h3>' +
+        '<p>谢谢！作者会看到。' + (d.done.shortened && d.done.shortened.length ? '附带的信息太长，截短了：' + esc(d.done.shortened.map(function (k) { return RPT_CUT_CN[k] || k; }).join('、')) + '。' : '') + '</p>' +
+        '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-rp-again">再报一个</button><button class="tk-btn pri" id="' + NS + '-rp-home">回到设置</button></div></div></div>';
+      $('back').addEventListener('click', function () { _rpt = null; rptLeave(); });
+      $('rp-again').addEventListener('click', function () { var f = _rpt && _rpt.from; rptNew(); _rpt.from = f; renderReport(); });
+      $('rp-home').addEventListener('click', function () { _rpt = null; showScreen('settings'); });
+      return;
+    }
+    var av = rptAvail(), all = {}; RPT_ITEMS.forEach(function (it) { all[it.k] = true; });
+    var full = rptInfo(all);
+    var items = RPT_ITEMS.map(function (it) {
+      var has = it.k === 'ver' || it.k === 'ai' || it.k === 'apps' || av[it.k], on = has && !!d.sel[it.k], open = !!d.peek[it.k];
+      return '<div class="tk-rp-item" data-k="' + it.k + '"><div class="tk-rp-row"><label class="tk-rp-tg"><input type="checkbox"' + (on ? ' checked' : '') + (has ? '' : ' disabled') + '>' +
+        '<span class="tk-rp-t">' + esc(it.t) + '</span></label>' + (has ? '<button type="button" class="tk-rp-peek" aria-expanded="' + open + '">看看</button>' : '') + '</div>' +
+        (it.warn ? '<div class="tk-rp-warn">' + esc(it.warn) + '</div>' : '') + (!has && it.none ? '<div class="tk-rp-sub">' + esc(it.none) + '</div>' : '') +
+        (has ? '<pre class="tk-rp-pre"' + (open ? '' : ' hidden') + '>' + esc(rptSecText(it.k, full) || '（没有内容）') + '</pre>' : '') + '</div>';
+    }).join('');
+    body().innerHTML = navHtml('给作者报错') + '<div class="tk-list tk-rp" id="' + NS + '-rp">' +
+      '<div class="tk-card"><p class="tk-rp-priv">只有你点「直接发给作者」才会发：发的是这一页你写的字和下面勾上的几项，只给作者看；不点就什么都不发。</p>' +
+        '<div class="tk-f"><label for="' + NS + '-rp-what">发生了什么</label><textarea id="' + NS + '-rp-what" rows="5" maxlength="' + RPT_CAP.what + '" placeholder="例：给 TA 发消息后一直转圈，一分钟后显示「发送失败」；换成别的预设就好了。">' + esc(d.what) + '</textarea></div>' +
+        '<div class="tk-f"><label for="' + NS + '-rp-contact">怎么联系你（可以不填）</label><input id="' + NS + '-rp-contact" maxlength="' + RPT_CAP.contact + '" autocomplete="off" placeholder="QQ / Discord / 发布帖里的名字" value="' + esc(d.contact) + '"></div></div>' +
+      '<div class="tk-card"><h3>会一起带上的信息</h3><p class="tk-hint">每一项都能关，点「看看」是会带上的原文。永远不带：API 地址、密钥、聊天记录、正文、人物小卡、通讯录。</p>' + items + '</div>' +
+      '<div class="tk-card tk-rp-out"><div class="tk-note" id="' + NS + '-rp-note"></div>' +
+        '<div class="tk-btns tk-rp-go"><button class="tk-btn" id="' + NS + '-rp-copy">复制报错内容</button><button class="tk-btn pri" id="' + NS + '-rp-send">直接发给作者</button></div>' +
+        '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-rp-cancel">算了</button></div></div></div>';
+    var note = function (t, cls) { var n = $('rp-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (cls || ''); } };
+    $('back').addEventListener('click', function () { rptLeave(); });
+    $('rp-what').addEventListener('input', function () { d.what = this.value; });
+    $('rp-contact').addEventListener('input', function () { d.contact = this.value; });
+    body().querySelectorAll('.tk-rp-item').forEach(function (el) {
+      var k = el.dataset.k, cb = el.querySelector('input[type=checkbox]'), pk = el.querySelector('.tk-rp-peek'), pre = el.querySelector('.tk-rp-pre');
+      cb.addEventListener('change', function () { d.sel[k] = cb.checked; });
+      if (pk) pk.addEventListener('click', function () { d.peek[k] = !d.peek[k]; pre.hidden = !d.peek[k]; pk.setAttribute('aria-expanded', String(!!d.peek[k])); });
+    });
+    $('rp-copy').addEventListener('click', function () {
+      // 复制的字也摆在页面上（剪贴板不让用时，帮玩家全选的就是这一块）
+      var txt = rptText(d), box = $('rp-copied');
+      if (!box) { box = DOC.createElement('pre'); box.id = NS + '-rp-copied'; box.className = 'tk-rp-pre'; $('rp-note').insertAdjacentElement('afterend', box); }
+      box.textContent = txt;
+      rfCopy(txt, box);
+      var cut = rptPayload(d).shortened;
+      note('复制好了：贴到狸猫机的发布帖里（或者发给作者）就行。' + (cut.length ? '附带的信息太长，截短了：' + cut.map(function (k) { return RPT_CUT_CN[k] || k; }).join('、') + '。' : ''), 'ok');
+    });
+    $('rp-send').addEventListener('click', async function () {
+      var btn = this; if (btn.disabled) return;
+      if (!String(d.what || '').trim()) { note('先写一句「发生了什么」。', 'bad'); try { $('rp-what').focus(); } catch (e) {} return; }
+      btn.disabled = true; var lab = btn.textContent; btn.textContent = '发送中…'; note('');
+      var r = await rptSend();
+      btn.disabled = false; btn.textContent = lab;
+      if (r.ok) { d.done = { shortened: r.shortened || [] }; if (_rpt === d && currentScreen === 'report') renderReport(); if (_rpt === d) _rpt = null; return; }   // 发出去了：草稿清掉
+      if (r.why === 'rate') { note('刚发过一次，' + r.wait + ' 秒后才能再发；也可以先「复制报错内容」。', 'bad'); return; }
+      if (r.why === 'empty') { note('先写一句「发生了什么」。', 'bad'); return; }
+      note('没发出去（' + rptWhyCn(r) + '）。点「复制报错内容」，贴到狸猫机的发布帖里也一样；你写的还在。', 'bad');
+    });
+    $('rp-cancel').addEventListener('click', function () { rptLeave(true); });
+  }
+  registerScreen('report', renderReport);
+  function reportCardHtml() {
+    return '<div class="tk-card" id="' + NS + '-rpcard"><h3>给作者报错</h3><p>手机出了问题：写一句发生了什么，复制下来或者直接发给作者。你不点就什么都不发。</p>' +
+      '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-rp-open">给作者报错</button></div></div>';
+  }
+  APP_CSS.push(
+    P + ' .tk-rp>*{flex:none}', P + ' .tk-rp-priv{font-size:11.5px!important;color:var(--ink2)!important}',
+    P + ' .tk-rp-item{display:flex;flex-direction:column;gap:4px;padding:7px 0;border-top:1px solid var(--line)}', P + ' .tk-rp-item:first-of-type{border-top:0}',
+    P + ' .tk-rp-row{display:flex;align-items:center;gap:8px}',
+    P + ' .tk-rp-tg{flex:1;min-width:0;display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:1.45;color:var(--ink);cursor:pointer}',
+    P + ' .tk-rp-tg input{flex:none;margin:2px 0 0;width:15px;height:15px;accent-color:#e0679b}', P + ' .tk-rp-tg input:disabled+span{color:var(--ink3)}',
+    P + ' .tk-rp-peek{flex:none;border:0;background:none;padding:2px 4px;font:12px/1.4 inherit;font-family:inherit;color:#b44a7c;cursor:pointer}',
+    P + ' .tk-rp-peek[aria-expanded="true"]{color:var(--ink3)}',
+    P + ' .tk-rp-warn,' + P + ' .tk-rp-sub{font-size:10.5px;line-height:1.5;color:var(--ink3);padding-left:22px}', P + ' .tk-rp-warn{color:#a8546f}',
+    P + ' .tk-rp-pre{margin:0;padding:8px 9px;border-radius:9px;background:#fff;border:1px solid var(--line);font:11px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;' +
+      'max-height:200px;overflow-y:auto;color:var(--ink2);-webkit-user-select:text;user-select:text}', P + ' .tk-rp-pre[hidden]{display:none}',
+    P + ' .tk-rp-go .tk-btn{flex:1}', P + ' .tk-rp-done h3{color:#2f7a4f!important}'
+  );
 
   // ─── 给玩家的「怎么用」（12-03，和作者向导分开）：第一次打开手机时一张小卡（这台浏览器里只弹一次），设置里随时能再看；另一页「常见问题」 ───
   var HOWTO_LS = 'tanuki_phone_howto';
@@ -3366,9 +4072,14 @@
     ['为什么第一次给 TA 发消息慢一点？', ['第一次和一个人聊，手机先用酒馆现在接的 AI 把卡里关于 TA 的设定读一遍，记成这个聊天里的「人物小卡」，然后才回，所以多消耗 1 次回复。', '之后就不用再读了；剧情走到新阶段时，下次给 TA 发消息会顺便重读。']],
     ['手机上的时间为什么和剧情对不上？', ['手机的钟跟着剧情走：先看最后一楼正文里写的时间（没写就往前找，最多 12 楼），再看剧情数值里叫「时间 / 日期」的那几项，都没有才用你电脑上的时间。', '卡没在正文里写时间、剧情数值里也没有时间，手机就显示现实时间。']],
     ['正文里多出一小段数据怎么办？', ['那是 AI 写给手机的消息：回复末尾的一小段 <phone_inbox>，手机收下消息后会把它剪掉；格式不对剪不了时会留着。', '不想要：设置 → 正文联动 →「正文消息写入手机」关掉。手机只剪它自己那一小段，正文别的字一个不动。']],
-    ['AI 不肯写怎么办？', ['手机会弹出 AI 的原话，点「复制」发给作者，能帮我们修。最近 10 条在 设置 → 关于 →「AI 拒绝记录」。', '也可以换个 AI，或者在设置里给手机填一套专用 API。']],
+    ['AI 不肯写怎么办？', ['AI 不肯写时，手机会用你现在的预设再问一次；还是不肯，就弹出 AI 的原话，点「把这个报给作者」或者「复制」发给作者，能帮我们修。最近 10 条在 设置 → 关于 →「AI 拒绝记录」。', '也可以换个 AI，或者在设置里给手机填一套专用 API。']],
     ['换了开场白 / 新开聊天，联系人还在吗？', ['在。通讯录、群、手机的样子是整张卡的；聊天记录、钱包、人物小卡跟着每一个聊天，各是各的。']],
-    ['我是作者，想给自己的卡配手机', ['先把狸猫机放进你这张卡的角色脚本（导入在线版，再打开开关），然后照设置最上面的「作者向导」一步一步配，写进卡里，导出卡。玩家导入就有手机，什么都不用另外装。'], 'wiz']
+    ['我是作者，想给自己的卡配手机', ['先把狸猫机放进你这张卡的角色脚本（导入在线版，再打开开关），然后照设置最上面的「作者向导」一步一步配，写进卡里，导出卡。玩家导入就有手机，什么都不用另外装。'], 'wiz'],
+    ['手机会把我的东西传出去吗？', ['不会自己传。手机找 AI 走的是你自己的酒馆连接（或者你填的手机专用 API）；你在 设置 →「语音」里填了语音服务的话，点语音条、打电话时要念的那句话会发给你填的那一家；聊天记录、设置、人物小卡都存在你的酒馆和浏览器里。',
+      '唯一会往外发的是 设置 →「给作者报错」里的「直接发给作者」：只发你在那一页写的字和你勾上的几项，只给作者看；你不点就什么都不发。不想发也可以点「复制报错内容」，自己贴到发布帖里。']],
+    ['语音条能听到声音吗？能打电话吗？', ['TA 发来的语音条平时点开是文字；在 设置 →「语音」里填好语音服务（Fish Audio、OpenAI 兼容、Gemini、MiniMax 或你自己的本地服务），点一下就能听到 TA 的声音，每个人用什么声音在 TA 的资料页里换。',
+      '私聊里点 ＋ →「📞 通话」能和 TA 语音通话或视频通话：TA 先决定接不接，接了你说一句 TA 回一句，挂断后记一份通话纪要；每一步消耗 1 次回复，不填语音也能打，只是听不到声音。',
+      '语音的密钥只存在这台浏览器里，不进卡、不进聊天；云端的语音服务可能不肯念太露骨的话，没念出来时文字照样在。']]
   ];
   var _faqFrom = null, _faqOpen = {};
   function renderFaq() {
@@ -3417,7 +4128,10 @@
   // ─── 设置页最下面「关于」：名字、版本、致谢（和仓库 README 一样）；在线版多一行这次用的提交号，报 bug 时能对上 ───
   var ABOUT_CREDITS = [
     '💬 聊天以 ```chat 围栏写入正文、渲染成气泡，聊天里的日期与时间分割线 —— 方案来自 UWU 老师',
-    '😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师'
+    '😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师',
+    '🎙 语音引擎 —— 移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，感谢两位老师授权',
+    '📞 语音 / 视频通话 —— 移植自好大鱼老师的《霖州》，好大鱼老师授权，感谢好大鱼老师',
+    '🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器）'
   ];
   function aboutHtml() {
     return '<div class="tk-card tk-abt" id="' + NS + '-about"><h3>关于</h3>' +
@@ -3496,6 +4210,11 @@
     P + ' .tk-rf .tk-btn:focus{outline:none}', P + ' .tk-rf .tk-btn:focus-visible{outline:2px solid #f08cb8;outline-offset:2px}',
     P + ' .tk-rf-item{padding:8px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:5px}', P + ' .tk-rf-item:last-child{border-bottom:0}',
     P + ' .tk-rf-no{font-size:11px;font-weight:700;color:#b44a7c}', P + ' .tk-rf-none{font-size:12px;color:var(--ink2);line-height:1.6;padding:10px 0}',
+    // 「检查一下能不能用」的结果卡（§4k，和上面同一种底卡）
+    P + ' .tk-ck-h.ok{color:#2f7a4f}', P + ' .tk-ck-h.bad{color:#b0414f}',
+    P + ' .tk-ck-rows{display:flex;flex-direction:column;gap:5px;font-size:12px;line-height:1.5}',
+    P + ' .tk-ck-row{display:flex;gap:8px}', P + ' .tk-ck-row b{flex:0 0 76px;font-weight:600;color:var(--ink2)}', P + ' .tk-ck-row span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink)}',
+    P + ' .tk-ck-tip{padding:9px 10px;border-radius:10px;background:#fff4f8;border:1px solid #f6cfe0;font-size:12px;line-height:1.55;color:var(--ink)}', P + ' .tk-ck-tip.ok{background:#f1faf4;border-color:#cfe9d8}',
     // 「关于」
     P + ' .tk-abt-name{display:flex;align-items:baseline;gap:8px}', P + ' .tk-abt-name b{font-size:13.5px;color:var(--ink)}', P + ' .tk-abt-name span{font-size:11px;color:var(--ink3)}',
     P + ' .tk-abt-ref{color:var(--ink2)!important;overflow-wrap:anywhere}', P + ' .tk-abt-ref code{font:11px/1.4 ui-monospace,Consolas,monospace;word-break:break-all;-webkit-user-select:all;user-select:all}',
@@ -7781,7 +8500,7 @@
     else if (mode === 'text' && G.t === 'td') ph = '回答 TA 的题：直接发 · 回车就发';
     else if (mode === 'text') ph = '说句话，TA 只能用表情包回 · 回车就发';
     else if (owe) ph = '罚三张表情包，还差 ' + (G.owe || 0) + ' 张 · 😀 里挑';
-    if (ph) { inp.placeholder = ph; inp.setAttribute('data-gmph', '1'); }
+    if (ph) { inp.placeholder = ph; inp.setAttribute('data-gmph', '1'); if (typeof phFit === 'function') phFit(inp); }   // 一行放不下就截短加「…」（宿主 phFit）
     else if (inp.getAttribute('data-gmph')) { inp.removeAttribute('data-gmph'); try { syncSendBtn(cid); } catch (e) {} }
     var key = live && (muted || owe || (G.t === 'mute')) ? G.gid + ':' + (G.mute || '') + ':' + (G.phase || 0) + ':' + (G.n || 0) + ':' + (owe ? 'o' : '') : '';
     if (key && gmHasStk() && _gm.stkAuto[cid] !== key && (muted || owe)) {
@@ -8312,8 +9031,8 @@
 
   // >>> fragment:toy（源文件 apps_toy.fragment.js，改那边再合进来）
   // ══════════════════════════════════════
-  //  §4h  TOY·LINK（id: toy）—— 来自我们的好朋友 fJForever 的 TOY·LINK：遥控装置模拟器，放进手机里当一个 app
-  //  照的是 TOY·LINK v2.0.0（github.com/fJForever/toy-link，ef3a47d，2026-12-02）。他的工具帖：TY_THREAD。
+  //  §4h  TOY·LINK（id: toy）—— 来自我们的好朋友 jackkang 的 TOY·LINK：遥控装置模拟器，放进手机里当一个 app
+  //  照的是 TOY·LINK v2.0.0（github.com/fJForever/toy-link，ef3a47d，2026-12-02；GitHub 上他叫 fJForever，Discord 上叫 jackkang，给玩家看的地方一律写 jackkang）。他的工具帖：TY_THREAD。
   //  · 原样搬的（index.html）：九种模式的包络（MODES）、五个阶段（STAGES）、累积公式、满值锁（hi）与「临界」「冲刺」按阶段解锁、
   //    冲刺后减速（applyDashSlow）、贴上 / 拿起（setHold）、限时、生成期间冻结剧情时间、频率换算 hzOf、手机马达（HAP）、声波模拟（AUD）、
   //    设备页的样子（作用对象三档、圆环、波形、阶段条、模式网格、滑杆、芯片、酒红的「TA 拿着遥控器」、请求停下、电源区），
@@ -8336,7 +9055,7 @@
   // ══════════════════════════════════════
   var TY_APP = 'TOY·LINK';
   var TY_BASE = '2.0.0';
-  var TY_THREAD = 'https://discord.com/channels/1134557553011998840/1558769823352102943';   // fJForever 在工具区的 TOY·LINK 帖子
+  var TY_THREAD = 'https://discord.com/channels/1134557553011998840/1558769823352102943';   // jackkang 在工具区的 TOY·LINK 帖子
   var TY_PREF_KEY = VAR_NS + '_toy';
   function tyClamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function tyRound(v, n) { var p = Math.pow(10, n || 0); return Math.round(v * p) / p; }
@@ -9213,8 +9932,8 @@
     if (!self) h += '<div class="ty-row"><span>' + esc(X || 'TA') + ' 在</span>' + [['with', '你身边'], ['away', '别处']].map(function (x) { return '<button class="ty-chip' + (TY.here === x[0] ? ' on' : '') + '" data-ty="here" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
     if (TY.target === 'char') h += '<div class="ty-row"><button class="ty-chip ty-cut" data-ty="cut">✍ 写入正文</button><small>只往酒馆输入框填一句，你自己点发送</small></div>';
     h += '</section>';
-    h += '<div class="ty-about"><span class="ty-about-logo">' + tyLogo('tya') + '</span><div><b>来自我们的好朋友 fJForever 的 TOY·LINK</b><small>遥控装置模拟器 · 照 TOY·LINK v' + TY_BASE + ' 放进手机里</small></div></div>' +
-      '<button class="ty-thread" data-ty="thread">fJForever 的工具帖 · 装到别的卡上 ›</button>';
+    h += '<div class="ty-about"><span class="ty-about-logo">' + tyLogo('tya') + '</span><div><b>来自我们的好朋友 jackkang 的 TOY·LINK</b><small>遥控装置模拟器 · 照 TOY·LINK v' + TY_BASE + ' 放进手机里</small></div></div>' +
+      '<button class="ty-thread" data-ty="thread">jackkang 的工具帖 · 装到别的卡上 ›</button>';
     h += '</main>';
     if (user && TY.on) { var bt = tyBegText(); h += '<div class="ty-begbar"><button class="ty-beg" data-ty="beg"' + (busy ? ' disabled' : '') + '><b>' + bt[0] + '</b><i>' + bt[1] + '</i></button></div>'; }   // 原版停着时也摆一颗灰的；手机里屏幕矮，停着就不占地方
     if (!self) h += '<div class="ty-nowline"><input id="' + NS + '-ty-said" type="text" maxlength="120" autocomplete="off" placeholder="' + (user ? '（可选）先说一句，再催 TA' : '（可选）先说一句，再让 TA 回') + '" value="' + esc(_ty.draft) + '"></div>';
@@ -9334,7 +10053,7 @@
     try { w = VIEW.open(TY_THREAD, '_blank', 'noopener'); } catch (e) {}
     if (w) return;
     try { var a = DOC.createElement('a'); a.href = TY_THREAD; a.target = '_blank'; a.rel = 'noopener'; DOC.body.appendChild(a); a.click(); a.parentNode.removeChild(a); return; } catch (e) {}
-    phoneToast('info', 'fJForever 的工具帖：' + TY_THREAD, TY_APP);
+    phoneToast('info', 'jackkang 的工具帖：' + TY_THREAD, TY_APP);
   }
   function tyClick(ev) {
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-ty]') : null; if (!el) return;
@@ -9403,8 +10122,8 @@
       '<details class="ty-panel ty-fold"><summary>正文现在能看到的内容<span class="ty-tag off">' + (inj ? inj.length + ' 字' : '无') + '</span></summary>' +
         '<pre class="ty-snap">' + esc(inj || '（现在什么都不告诉正文：装置还没碰过，或者已经收起来了。）') + '</pre>' +
         '<div class="ty-hint">手机悄悄告诉正文时带上这一段（手机设置里选「不告诉」就不带）。写的是戴着的那个人，不写界面和数字。</div></details>' +
-      '<div class="ty-about"><span class="ty-about-logo">' + tyLogo('tyb') + '</span><div><b>来自我们的好朋友 fJForever 的 TOY·LINK</b><small>九种模式、阶段、那套写法，都是他做的。这里照 TOY·LINK v' + TY_BASE + ' 放进手机，去掉了语音和世界书装卸。</small></div></div>' +
-      '<button class="ty-thread" data-ty="thread">fJForever 的工具帖 · 装到别的卡上 ›</button>' +
+      '<div class="ty-about"><span class="ty-about-logo">' + tyLogo('tyb') + '</span><div><b>来自我们的好朋友 jackkang 的 TOY·LINK</b><small>九种模式、阶段、那套写法，都是他做的。这里照 TOY·LINK v' + TY_BASE + ' 放进手机，去掉了语音和世界书装卸。</small></div></div>' +
+      '<button class="ty-thread" data-ty="thread">jackkang 的工具帖 · 装到别的卡上 ›</button>' +
       '</main><div class="ty-toast" id="' + NS + '-ty-toast"></div></div>';
     body().innerHTML = h;
     _ty.dom = null;
@@ -9612,6 +10331,1439 @@
   } catch (e) {}
   // <<< fragment:toy
 
+  // >>> fragment:voice（源文件 apps_voice.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4v  语音：TA 的语音条真的出声（TTS）· 语音通话 / 视频通话
+  //  搬自我们自己的卡，不另造：
+  //    · 发声引擎 = 纸醉金迷 / 鎏金 / 一掷千金三卡共用的 lab_tts.js v0.3（写卡/角色卡/Sugar Baby Simulator NYC/v4/src/lab_tts.js）：
+  //      五家后端（Fish / 本地服务 / OpenAI 兼容 / Gemini / MiniMax）的请求和返回格式、Fish 原生 /v1/tts 边收边放、Web Audio 时间线、
+  //      只往前多下载一句、喘息句拆段放慢、句首语气提示换成 Fish 标签、回铃音 / 忙音、耳机拔了立停、iOS 手势解锁。
+  //      lab_tts 的引擎移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，两位老师都授权过，界面上署名照旧。
+  //    · 通话 = 一掷千金 phone_panel.js（通话屏、拨号 → 接 / 拒、说话、重说、挂断、纪要、回看）+ dm_generator.js handleCall（提示词）；
+  //      SD 的通话是好大鱼老师授权从《霖州》移植的。
+  //  改成手机的样子：人设走 personaOf、正文走 mainContext、防开天眼走 OMNI_RULES、生成走 phoneGenerate（不带 SD 的 CALL_FICTION，
+  //  手机有自己的创作说明和被拒重发）；AI 回的是拒绝 → 这一步算没写出来：不显示、不存、不念、不进纪要（12-02 SD 的修法），弹手机的拒绝小卡。
+  //  没配语音的玩家：语音条、聊天和以前一模一样（不多一个元素、不多一次请求）；电话照样能打，只是不出声。
+  //  存哪：语音设置 → 浏览器本地 tanuki_phone_tts（和手机专用 API 的密钥一样，不进卡、不进聊天）；
+  //        每个人的声音 → 这张卡的设置 tts.them[联系人 id][后端] = 音色 ID（叠层同通讯录，作者可以写进卡里；只有 ID，没有密钥）；
+  //        通话记录 → 聊天变量 calls[联系人 id]（每人最近 10 通），聊天里一行「语音通话 03:12」（kind:'call'），点开回看。
+  //  一次操作几次请求：拨号 1、每说一句 1、重说 1、挂断后纪要 1（有内容才写）；语音条第一次点 1 次 TTS，同一条这次打开页面期间不再要。
+  // ══════════════════════════════════════
+
+  // ─── 语音设置（浏览器本地）───
+  var VC_LS = 'tanuki_phone_tts';
+  var VC_SB_LS = 'sbnyc_tts_cfg';                   // 我们别的卡（一掷千金 / 纸醉金迷 / 鎏金）的 🎙 设置：只在玩家点「用我在别的卡里填过的语音设置」时读一次
+  var VC_BACKENDS = ['fish', 'local', 'openai', 'gemini', 'minimax'];
+  var VC_BK_CN = { fish: 'Fish Audio', local: '本地服务', openai: 'OpenAI 兼容', gemini: 'Gemini', minimax: 'MiniMax' };
+  var VC_SPEED = 0.9;                               // lab_tts 的 CARD_SPEED（鎏金 / 原版 0.9；Fan 10-14 听过 1 太快）
+  var VC_FISH_RELAY_OLD = 'https://fish-audio-relay.twydtacs.workers.dev';   // 10-15 公益站关停：存过的当没填
+  var VC_ROUTE_LS = 'tanuki_phone_tts_fish_route|';  // + Fish 地址：兼容端点走哪条（0 = /compat/v1/audio/speech，1 = /v1/audio/speech）
+  var VC_NATIVE_LS = 'tanuki_phone_tts_fish_native|';// + Fish 地址：原生端点（'' 没试过 / 'p' /proxy/v1/tts / '1' /v1/tts / '0' 都没有）
+  var VC_BUILTIN_VOICE = { openai: 'nova', gemini: 'Kore', minimax: 'female-shaonv' };
+  // Fish 推荐音色：SD / 鎏金 / 原版里 Fan 听过、查过存在的那几个，按嗓子分（不按角色）。都可以换
+  var VC_FISH_PICKS = [
+    ['ae4f2bad30d54aeda048b0a06224ad3e', '中文女声 · 气声旁白'],
+    ['df7680a1fb774048b76c7fa4cce43a70', '中文女声 · 温柔'],
+    ['fbe02f8306fc4d3d915e9871722a39d5', '中文女声 · 普通女生'],
+    ['9927a47b9bd0490abaa81dd3b45dc0dc', '中文男声 · 慵懒轻熟'],
+    ['d99547e2dad64ce0aa085319a3c9cc56', '中文男声 · 温柔讲故事'],
+    ['933563129e564b19a115bedd57b7406a', 'English · 女声'],
+    ['bf322df2096a46f18c579d0baa36f41d', 'English · 男声'],
+    ['5e79e8f5d2b345f98baa8c83c947532d', 'English · 英式低沉男声']
+  ];
+  var VC_TRY = '晚上好。今晚外面在下雨，进来吧。';
+  function vcLs(k) { try { return VIEW.localStorage.getItem(k); } catch (e) { return null; } }
+  function vcLsPut(k, v) { try { if (v == null) VIEW.localStorage.removeItem(k); else VIEW.localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function vcJson(k) { try { var o = JSON.parse(vcLs(k) || 'null'); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (e) { return null; } }
+  function vcStr(v, max) { return String(v == null ? '' : v).replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, max || 300); }
+  function vcNum(v, lo, hi) { var n = Number(v); return isFinite(n) && n >= lo && n <= hi ? Math.round(n * 100) / 100 : 0; }
+  function vcIdClean(v) { return String(v == null ? '' : v).replace(/[\x00-\x1f\x7f"'<>`]/g, '').trim().slice(0, 200); }
+  function vcClean(o) {
+    o = o || {};
+    var c = { backend: VC_BACKENDS.indexOf(o.backend) >= 0 ? o.backend : 'fish' };
+    c.url = vcStr(o.url, 300).replace(/\/+$/, '');
+    if (c.backend === 'fish' && c.url === VC_FISH_RELAY_OLD) c.url = '';
+    c.key = vcStr(o.key, 500); c.model = vcStr(o.model, 120); c.voice = vcIdClean(o.voice);
+    c.refAudio = vcStr(o.refAudio, 300); c.promptText = vcStr(o.promptText, 300); c.groupId = vcStr(o.groupId, 60);
+    c.speed = vcNum(o.speed, 0.5, 2) || VC_SPEED; c.moanSpeed = vcNum(o.moanSpeed, 0.5, 2);
+    c.callVoice = o.callVoice !== false; c.auto = o.auto === true; c.viaProxy = o.viaProxy === true;
+    return c;
+  }
+  function vcSaved() { var o = vcJson(VC_LS); return o ? vcClean(o) : null; }
+  // 配好了没有：认得的后端 + 有密钥（本地服务不用密钥）。没配 = null —— 这时语音条和以前一模一样，什么请求都不发
+  function vcCfg() { var c = vcSaved(); return c && (c.key || c.backend === 'local') ? c : null; }
+  function vcCallCfg() { var c = vcCfg(); return c && c.callVoice !== false ? c : null; }
+  function vcSave(c) { _vbCache = vcDropCache(_vbCache); return vcLsPut(VC_LS, JSON.stringify(vcClean(c))); }
+  function vcSpeedOf(c) { return Number(c && c.speed) || VC_SPEED; }
+  function vcMoanSpeedOf(c) { return Number(c && c.moanSpeed) || +(vcSpeedOf(c) * 0.88).toFixed(2); }
+  // Fish 型号：只认 Fish 自家的名字（别家后端填过的型号别发给 Fish）
+  function vcFishModel(c) { var m = String((c && c.model) || ''); return /^(fish-audio\/|s\d|speech-1)/.test(m) ? m : 's2.1-pro-free'; }
+  // 别的卡里填过的（lab_tts 的 sbnyc_tts_cfg）：能用才算
+  function vcSbCfg() { var o = vcJson(VC_SB_LS); return o && VC_BACKENDS.indexOf(o.backend) >= 0 && (o.key || o.backend === 'local') ? o : null; }
+
+  // ─── 每个人的声音：这张卡的设置 tts.them（叠层：内置 ← 卡里 ← 玩家；宿主 pickCfg 调 ttsCfgOf 清洗）───
+  function ttsCfgOf(t) {
+    var o = { them: {} }; if (!t || typeof t !== 'object' || Array.isArray(t)) return o;
+    var th = t.them && typeof t.them === 'object' && !Array.isArray(t.them) ? t.them : {};
+    Object.keys(th).slice(0, 200).forEach(function (id) {
+      var i = String(id).replace(/[^\w一-龥-]/g, '').slice(0, 40), v = th[id], e = {};
+      if (!i || !v || typeof v !== 'object' || Array.isArray(v)) return;
+      ['fish', 'local', 'openai', 'gemini', 'minimax'].forEach(function (b) { var x = vcIdClean(v[b]); if (x) e[b] = x; });
+      if (Object.keys(e).length) o.them[i] = e;
+    });
+    return o;
+  }
+  function vcThem() { try { var t = authorCfg().tts; return t && t.them && typeof t.them === 'object' ? t.them : {}; } catch (e) { return {}; } }
+  function vcVoiceFor(cid, b) { var e = cid ? vcThem()[cid] : null; return e && e[b] ? String(e[b]) : ''; }
+
+  // ─── 念之前把字收拾干净：括号里的描写（叹气 / 笑）、*动作*、表情包、emoji、尖括号标签都不念（SD 的 spokenOf 多做了几样）───
+  var VC_EMOJI = null; try { VC_EMOJI = new RegExp('[\\p{Extended_Pictographic}\\u200d\\ufe0f]', 'gu'); } catch (e) { VC_EMOJI = null; }
+  function vcBare(t) {
+    var s = String(t == null ? '' : t).replace(/<bqb>[\s\S]*?<\/bqb>/gi, ' ').replace(/<[^>]*>/g, ' ');
+    if (VC_EMOJI) s = s.replace(VC_EMOJI, ' ');
+    return s;
+  }
+  function vcSpokenCall(t) {   // 通话：全是括号的这一行不念（lab_tts 同）
+    return vcBare(t).replace(/[（(][^（）()]*[）)]/g, '').replace(/\*[^*\n]{1,40}\*/g, '').replace(/[\[【][^\]】]{1,10}[\]】]/g, '').replace(/\s+/g, ' ').trim();
+  }
+  function vcSpoken(t) {       // 语音条：全是括号就整句念（lab_tts 同）
+    return vcSpokenCall(t) || vcBare(t).replace(/[（）()*\[\]【】]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function vcHash(s) { var h = 5381; s = String(s || ''); for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+
+  // ══════ 发声：五家后端（lab_tts callTtsApi 原样，返回整段音频 { ab, mime }）══════
+  function vcFetch(url, opts, ms) {
+    var ctrl = new AbortController(), t = setTimeout(function () { ctrl.abort(); }, ms || 60000);
+    return fetch(url, Object.assign({}, opts, { signal: ctrl.signal }))
+      .catch(function (e) { throw (e && e.name === 'AbortError') ? new Error('超时（' + Math.round((ms || 60000) / 1000) + ' 秒没响应）') : e; })
+      .finally(function () { clearTimeout(t); });
+  }
+  var VC_FISH_402 = 'Fish 的 API 额度不够（API 额度和网页版会员是分开的两套）；免费档 s2.1-pro-free 过期的话，要在 fish.audio 后台充 API 额度';
+  async function vcErr(r, who) {
+    var detail = ''; try { detail = (await r.text()).slice(0, 160); } catch (e) {}
+    if (r.status === 401 || r.status === 403) return who + ' 的密钥不对';
+    if (r.status === 402) return who === 'Fish' ? VC_FISH_402 : who + ' 额度用完了';
+    if (r.status === 429) return who + ' 限流了，等一会儿再试';
+    if (r.status === 400 && /reference_id/i.test(detail)) return who + ' 要先填「默认音色」';
+    if (r.status === 400) return who + ' 念不了这段（多半是内容限制）：' + detail;
+    return who + ' 出声失败 HTTP ' + r.status;
+  }
+  function vcB64(b64) { var b = atob(b64), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }
+  function vcHex(hex) { var o = new Uint8Array(hex.length / 2); for (var i = 0; i < o.length; i++) o[i] = parseInt(hex.substr(i * 2, 2), 16); return o; }
+  function vcPcmToWav(pcm, rate, ch, bits) {
+    var ba = ch * bits / 8, buf = new ArrayBuffer(44 + pcm.length), dv = new DataView(buf);
+    function tag(o, s) { for (var i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); }
+    tag(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, ch, true);
+    dv.setUint32(24, rate, true); dv.setUint32(28, rate * ba, true); dv.setUint16(32, ba, true); dv.setUint16(34, bits, true);
+    tag(36, 'data'); dv.setUint32(40, pcm.length, true);
+    new Uint8Array(buf, 44).set(pcm);
+    return buf;
+  }
+  // c = 语音设置；cid = 谁在说（拿 TA 的声音；空 = 默认音色，试听用）；voiceOver = 试听某个音色
+  async function vcTts(c, text, cid, voiceOver) {
+    var url = String(c.url || '').replace(/\/+$/, '');
+    var voice = voiceOver || vcVoiceFor(cid, c.backend) || (c.backend !== 'fish' && c.backend !== 'local' ? (c.voice || VC_BUILTIN_VOICE[c.backend] || '') : '');
+    _vcTrace.push('tts:' + c.backend);
+    // ── 本地服务（CosyVoice / GPT-SoVITS / 任何 POST /tts → wav）：请求体同时带两套字段，各家忽略不认识的 ──
+    if (c.backend === 'local') {
+      var lr;
+      try {
+        lr = await vcFetch((url || 'http://127.0.0.1:9880') + '/tts', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text, voice: c.model || '', speaker_id: voice, prompt_text: c.promptText || '', mode: 'zero_shot', speed: vcSpeedOf(c), pitch: 0, format: 'wav',
+            text_lang: 'zh', prompt_lang: 'zh', ref_audio_path: voice || c.refAudio || '', text_split_method: 'cut5', speed_factor: vcSpeedOf(c), media_type: 'wav', streaming_mode: false })
+        }, 180000);
+      } catch (e) { throw new Error('连不上本地语音服务（' + (url || 'http://127.0.0.1:9880') + '）：服务开着吗？CORS 加了吗？'); }
+      if (!lr.ok) throw new Error(await vcErr(lr, '本地语音服务'));
+      var ct = lr.headers.get('content-type') || '';
+      if (ct.indexOf('application/json') >= 0) {
+        var lj = await lr.json();
+        if (lj.error) throw new Error('本地语音服务：' + lj.error);
+        if (!lj.audio_base64) throw new Error('本地语音服务没返回音频');
+        return { ab: vcB64(lj.audio_base64).buffer, mime: 'audio/wav' };
+      }
+      return { ab: await lr.arrayBuffer(), mime: /audio/.test(ct) ? ct.split(';')[0] : 'audio/wav' };
+    }
+    // ── Fish Audio：官方 OpenAI 兼容端点 /compat/v1/audio/speech（自家参数在 provider.options['fish-audio']）；
+    //    只开 /v1/audio/speech 的中转 → 第一条 404 自动换第二条，记住哪条通 ──
+    if (c.backend === 'fish') {
+      var fbase = url || 'https://api.fish.audio', fm = vcFishModel(c), fv = voice || c.voice, spd = vcSpeedOf(c);
+      var fh = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key };
+      var routes = [
+        { path: '/compat/v1/audio/speech', body: { model: fm.indexOf('/') >= 0 ? fm : 'fish-audio/' + fm, input: text, voice: fv, response_format: 'mp3',
+          provider: { options: { 'fish-audio': { prosody: { speed: spd }, latency: 'balanced' } } } } },
+        { path: '/v1/audio/speech', body: { model: fm, input: text, voice: fv, response_format: 'mp3', speed: spd } }
+      ];
+      var fk = VC_ROUTE_LS + fbase;
+      if (Number(vcLs(fk)) === 1) routes.reverse();
+      var fr = null, fErr = null;
+      for (var ri = 0; ri < routes.length; ri++) {
+        try { fr = await vcFetch(fbase + routes[ri].path, { method: 'POST', headers: fh, body: JSON.stringify(routes[ri].body) }, 90000); }
+        catch (e) { fErr = e; fr = null; continue; }
+        if (fr.status === 404 || fr.status === 405) { fr = null; continue; }
+        vcLsPut(fk, String(routes[ri].path === '/v1/audio/speech' ? 1 : 0));
+        break;
+      }
+      if (!fr) throw new Error(fErr ? ('连不上 Fish（' + fbase + '）：地址对吗？中转开了跨域吗？') : ('Fish 地址里两条路都找不到（' + fbase + '）'));
+      if (!fr.ok) throw new Error(await vcErr(fr, 'Fish'));
+      var fct = fr.headers.get('content-type') || '';
+      if (fct.indexOf('json') >= 0) { var fj = ''; try { fj = JSON.stringify(await fr.json()).slice(0, 160); } catch (e) {} throw new Error('Fish 没返回音频：' + fj); }
+      return { ab: await fr.arrayBuffer(), mime: /audio/.test(fct) ? fct.split(';')[0] : 'audio/mpeg' };
+    }
+    // ── OpenAI 兼容（官方 / 硅基流动 / 中转；mp3 二进制）──
+    if (c.backend === 'openai') {
+      var r = await vcFetch((url || 'https://api.openai.com') + '/v1/audio/speech', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
+        body: JSON.stringify({ model: c.model || 'tts-1', input: text, voice: voice, speed: vcSpeedOf(c), response_format: 'mp3' })
+      }, 60000);
+      if (!r.ok) throw new Error(await vcErr(r, 'OpenAI'));
+      return { ab: await r.arrayBuffer(), mime: 'audio/mpeg' };
+    }
+    // ── Gemini（裸 PCM 24kHz/16bit/单声道，自己包 44 字节 WAV 头）──
+    if (c.backend === 'gemini') {
+      var gr = await vcFetch((url || 'https://generativelanguage.googleapis.com') + '/v1beta/models/' + (c.model || 'gemini-2.5-flash-preview-tts') + ':generateContent?key=' + encodeURIComponent(c.key), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: text }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } })
+      }, 60000);
+      if (!gr.ok) throw new Error(await vcErr(gr, 'Gemini'));
+      var gj = await gr.json();
+      var part = ((((gj.candidates || [])[0] || {}).content || {}).parts || []).filter(function (p) { return p.inlineData; })[0];
+      if (!part) throw new Error('Gemini 没返回音频（可能被内容限制拦了）');
+      return { ab: vcPcmToWav(vcB64(part.inlineData.data), 24000, 1, 16), mime: 'audio/wav' };
+    }
+    // ── MiniMax（音频是 hex 不是 base64；出错也回 HTTP 200，看 base_resp）──
+    var mr = await vcFetch((url || 'https://api.minimaxi.com') + '/v1/t2a_v2' + (c.groupId ? ('?GroupId=' + encodeURIComponent(c.groupId)) : ''), {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
+      body: JSON.stringify({ model: c.model || 'speech-02-turbo', text: text, stream: false,
+        voice_setting: { voice_id: voice, speed: vcSpeedOf(c), vol: 1, pitch: 0 }, audio_setting: { format: 'mp3', sample_rate: 32000 } })
+    }, 60000);
+    if (!mr.ok) throw new Error(await vcErr(mr, 'MiniMax'));
+    var mj = await mr.json(), hex = (mj.data || {}).audio || '';
+    if (!hex) {
+      var mcode = (mj.base_resp || {}).status_code, mmsg = (mj.base_resp || {}).status_msg || '未知';
+      var MM = { 1004: '密钥不对（复制时多了空格或少了一截？）', 2049: '密钥和地址对不上：国内的密钥地址留空，海外 minimax.io 的填 https://api.minimax.io', 1008: '额度用完了',
+        1002: '请求太快被限流了，等一会儿再试', 1039: '请求太快被限流了，等一会儿再试', 1026: '这句话被内容审核拦了', 1027: '这句话被内容审核拦了', 2013: '参数不对，多半是音色 ID 写错了' };
+      throw new Error('MiniMax：' + (MM[mcode] || ('没返回音频（' + mmsg + '）')));
+    }
+    return { ab: vcHex(hex).buffer, mime: 'audio/mpeg' };
+  }
+
+  // ══════ 播放器（lab_tts v0.3：Web Audio 时间线，边收边放）══════
+  // AudioContext 用酒馆页面那一侧的构造器建：iOS 只认同一个文档里的手势；面板里任何一次点按都顺手 resume（下面的解锁监听）
+  var _vctx = null, _vcTrace = [];
+  function vcCtx(make) {
+    try {
+      if (_vctx && _vctx.state !== 'closed') return _vctx;
+      if (!make) return null;
+      var C = VIEW.AudioContext || VIEW.webkitAudioContext; if (!C) return null;
+      _vctx = new C(); return _vctx;
+    } catch (e) { return null; }
+  }
+  function vcWake(make) {
+    var c = vcCtx(make !== false);
+    if (c && c.state !== 'running') { try { var p = c.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    return c;
+  }
+  var VC_PCM_RATE = 24000, VC_MIN_CHUNK = 2400, VC_LEAD = 0.04, VC_LEAD_FIRST = 0.18, VC_GAP = 0.45, VC_PAUSE = 0.5;
+  var _vpl = { nextTime: 0, sources: [], takes: [], keep: null };
+  // 通话期间一条几乎无声的循环：让声音通道一直醒着，不然每句第一个词被吞（Fan 10-13）
+  function vcKeep(on) {
+    try {
+      var c = vcCtx(on); if (!c) return;
+      if (on && !_vpl.keep) {
+        var b = c.createBuffer(1, c.sampleRate, c.sampleRate), s = c.createBufferSource(), g = c.createGain();
+        s.buffer = b; s.loop = true; g.gain.value = 0.0001; s.connect(g); g.connect(c.destination); s.start();
+        _vpl.keep = s;
+      } else if (!on && _vpl.keep) { try { _vpl.keep.stop(); } catch (e) {} _vpl.keep = null; }
+    } catch (e) {}
+  }
+  // ── 电话音效（振荡器现合成）：回铃音 450Hz 响 1 秒停 2 秒；响铃中被拒 / 取消 = 三声忙音；通着挂断 = 一声低的 ──
+  var _vtone = { timer: null, live: [] };
+  function vcBeep(freq, at, dur, vol) {
+    var c = vcCtx(true); if (!c) return null;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.02); g.gain.setValueAtTime(vol, at + dur - 0.03); g.gain.linearRampToValueAtTime(0, at + dur);
+    o.connect(g); g.connect(c.destination); o.start(at); o.stop(at + dur + 0.02);
+    return o;
+  }
+  function vcRingStart() {
+    vcRingStop();
+    var c = vcWake(); if (!c) return;
+    _vcTrace.push('ring');
+    function cycle(at) { var o = vcBeep(450, at, 1.0, 0.12); if (o) _vtone.live.push(o); _vtone.timer = setTimeout(function () { cycle(at + 3.0); }, 2900); }
+    cycle(c.currentTime + 0.05);
+  }
+  function vcRingStop() {
+    if (_vtone.timer) { clearTimeout(_vtone.timer); _vtone.timer = null; }
+    _vtone.live.forEach(function (o) { try { o.stop(); } catch (e) {} }); _vtone.live = [];
+  }
+  function vcBusyTone() { var c = vcCtx(false); if (!c) return; _vcTrace.push('busy'); var t = c.currentTime + 0.05; for (var i = 0; i < 3; i++) vcBeep(450, t + i * 0.5, 0.25, 0.12); }
+  function vcEndBeep() { var c = vcCtx(false); if (!c) return; _vcTrace.push('end'); vcBeep(350, c.currentTime + 0.05, 0.22, 0.1); }
+  // 一句话 = 一个 take：排了几个 buffer、还有几个没放完；最后一个放完 take.done 落地（队列靠它只往前多下载一句）
+  function vcTake() {
+    var t = { pending: 0, samples: 0, ended: false, started: false, carry: null, buf: [], bufLen: 0, settled: false, sawHead: false }, res = null;
+    t.done = new Promise(function (r) { res = r; });
+    t.settle = function (why) { if (t.settled) return; t.settled = true; _vpl.takes = _vpl.takes.filter(function (x) { return x !== t; }); res(why); };
+    t.check = function () { if (t.ended && t.pending === 0) t.settle(t.samples ? 'ended' : 'empty'); };
+    _vpl.takes.push(t);
+    return t;
+  }
+  function vcSchedule(buffer, take) {
+    var c = vcCtx(true); if (!c || take.settled) return;
+    var src = c.createBufferSource(); src.buffer = buffer; src.connect(c.destination);
+    var base = _vpl.nextTime, first = !take.started;
+    if (first) { take.started = true; if (base) base += VC_GAP; }
+    var idle = !_vpl.nextTime || _vpl.nextTime < c.currentTime;
+    var at = Math.max(base, c.currentTime + (idle && first ? VC_LEAD_FIRST : VC_LEAD));
+    src.start(at); _vpl.nextTime = at + buffer.duration; _vpl.sources.push(src); take.pending += 1;
+    src.onended = function () { var i = _vpl.sources.indexOf(src); if (i < 0) return; _vpl.sources.splice(i, 1); take.pending -= 1; take.check(); };
+  }
+  function vcFlush(take) {
+    if (!take.bufLen) return;
+    var c = vcCtx(true); if (!c) return;
+    var f = new Float32Array(take.bufLen), o = 0;
+    take.buf.forEach(function (a) { f.set(a, o); o += a.length; }); take.buf = []; take.bufLen = 0;
+    var b = c.createBuffer(1, f.length, take.rate || VC_PCM_RATE);
+    if (typeof b.copyToChannel === 'function') b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
+    take.samples += f.length; vcSchedule(b, take);
+  }
+  // wav 头：读采样率 / 声道，返回样本从哪个字节开始；头没收全返回 null（流式 wav 的 data 长度是假的，不看）
+  function vcWavHead(u) {
+    var dv = new DataView(u.buffer, u.byteOffset, u.byteLength), pos = 12, rate = 0, ch = 1, bits = 16;
+    while (pos + 8 <= u.length) {
+      var id = String.fromCharCode(u[pos], u[pos + 1], u[pos + 2], u[pos + 3]), size = dv.getUint32(pos + 4, true);
+      if (id === 'data') return rate ? { rate: rate, ch: ch, bits: bits, off: pos + 8 } : null;
+      if (id === 'fmt ') { if (pos + 24 > u.length) return null; ch = dv.getUint16(pos + 10, true) || 1; rate = dv.getUint32(pos + 12, true) || 0; bits = dv.getUint16(pos + 22, true) || 16; }
+      pos += 8 + size + (size & 1);
+    }
+    return null;
+  }
+  function vcPush(take, bytes) {
+    if (take.settled) return;
+    var u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (!take.sawHead) {
+      if (take.head) { var hm = new Uint8Array(take.head.length + u.length); hm.set(take.head); hm.set(u, take.head.length); u = hm; take.head = null; }
+      if (u.length < 12) { take.head = u.slice(); return; }
+      if (u[0] === 0x52 && u[1] === 0x49 && u[2] === 0x46 && u[3] === 0x46) {
+        var h = vcWavHead(u);
+        if (!h) { if (u.length < 8192) { take.head = u.slice(); return; } }
+        else { take.rate = h.rate; take.ch = h.ch; u = u.subarray(h.off); }
+      }
+      take.sawHead = true;
+    }
+    if (take.carry) { var m = new Uint8Array(take.carry.length + u.length); m.set(take.carry); m.set(u, take.carry.length); u = m; take.carry = null; }
+    var ch = take.ch || 1, frame = 2 * ch, n = Math.floor(u.length / frame);
+    if (u.length % frame) take.carry = u.slice(n * frame);
+    if (!n) return;
+    var dv = new DataView(u.buffer, u.byteOffset, n * frame), f = new Float32Array(n);
+    if (ch === 1) { for (var i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768; }
+    else { for (var i2 = 0; i2 < n; i2++) { var s = 0; for (var k = 0; k < ch; k++) s += dv.getInt16((i2 * ch + k) * 2, true); f[i2] = s / ch / 32768; } }
+    take.buf.push(f); take.bufLen += n;
+    if (take.bufLen >= VC_MIN_CHUNK) vcFlush(take);
+  }
+  function vcEnd(take) { if (take.ended) return; vcFlush(take); take.ended = true; take.check(); }
+  // 整段 mp3 / wav 交给浏览器解码（老 Safari 只认回调写法，两种都接）；decodeAudioData 会把 ab 用掉，调用方别再拿它
+  function vcDecode(ab) {
+    return new Promise(function (res, rej) {
+      var c = vcCtx(true); if (!c) { rej(new Error('这个浏览器放不了声音')); return; }
+      try {
+        var p = c.decodeAudioData(ab, res, function () { rej(new Error('音频解不开（服务返回的不是能放的音频）')); });
+        if (p && p.then) p.then(res, function () { rej(new Error('音频解不开（服务返回的不是能放的音频）')); });
+      } catch (e) { rej(new Error('音频解不开：' + ((e && e.message) || e))); }
+    });
+  }
+  function vcPlStop() {
+    var s = _vpl.sources; _vpl.sources = [];
+    s.forEach(function (x) { try { x.onended = null; x.stop(); } catch (e) {} });
+    _vpl.nextTime = 0;
+    _vpl.takes.slice().forEach(function (t) { t.settle('stopped'); });
+  }
+
+  // ── 通话朗读队列（lab_tts）：只往前多下载一句；连着 3 句失败这通电话不再念；挂断 / 换一通清零 ──
+  var _vcq = { items: [], ctrl: null, running: false, id: '', fails: 0, gaveUp: false };
+  var VC_MOAN_RE = /(嗯|哈啊|啊|呼|哈|mm+h?|hm+|ha+h|ngh)[….~\.]+/gi;
+  var VC_MOAN_TAGS = ['[panting]', '[moaning]', '[panting]', '[喘息]'], _vcMoanI = 0;
+  var VC_CUE_TAG = { '轻声': '[in a whisper]', '耳语': '[in a whisper]', '小声': '[in a whisper]', '气声': '[in a whisper]', '笑': '[laughing]', '哭腔': '[sobbing]', '喘': '[panting]' };
+  function vcMoanTag(c, text) { if (!c || c.backend !== 'fish' || /^\s*\[/.test(text)) return text; return VC_MOAN_TAGS[(_vcMoanI++) % VC_MOAN_TAGS.length] + ' ' + text; }
+  function vcSpeaking(on) { if (_callEl) _callEl.classList.toggle('speaking', !!on); }
+  function vcSpeechStop() {
+    try { if (_vcq.ctrl) _vcq.ctrl.abort(); } catch (e) {}
+    _vcq.ctrl = null; _vcq.items = []; _vcq.running = false;
+    vcPlStop(); vcSpeaking(false);
+  }
+  function vcWaitOr(p, signal) {
+    return new Promise(function (res) {
+      if (signal.aborted) { res(); return; }
+      var on = function () { res(); };
+      signal.addEventListener('abort', on);
+      Promise.resolve(p).then(function () { signal.removeEventListener('abort', on); res(); }, function () { res(); });
+    });
+  }
+  async function vcRun() {
+    var ctrl = new AbortController(); _vcq.ctrl = ctrl; _vcq.running = true;
+    var sig = ctrl.signal, prevDone = null;
+    try {
+      vbStop(); vcWake(); vcSpeaking(true); vcWatchOn();
+      while (!sig.aborted) {
+        if (_vcq.items.length) {
+          var tc = vcCallCfg(); if (!tc) { _vcq.items = []; break; }
+          var it = _vcq.items.shift();
+          try {
+            var take = await vcSay(tc, it.text, it.cid, sig, it.cue);
+            _vcq.fails = 0;
+            if (prevDone) await vcWaitOr(prevDone, sig);
+            prevDone = take.done;
+          } catch (e) {
+            if (sig.aborted) break;
+            _vcq.fails += 1;
+            if (_vcq.fails >= 3) { _vcq.gaveUp = true; callNote('连着 3 句没念出来，这通电话先不念了：' + vcErrText(e)); vcLog('通话里连着 3 句没念出来，这通先不念了', e); _vcq.items = []; break; }
+            callNote('这句没念出来，跳过了：' + vcErrText(e)); vcLog('通话里有一句没念出来', e);
+          }
+        } else if (prevDone) { var p = prevDone; prevDone = null; await vcWaitOr(p, sig); }
+        else break;
+      }
+    } catch (e) {} finally { if (_vcq.ctrl === ctrl) { _vcq.running = false; _vcq.ctrl = null; vcSpeaking(false); } }
+  }
+  // 念一句：喘息句（拟声 + 省略号两处以上）放慢、在省略号处拆段分开合成，段间真停顿；句首提示只给 Fish 加标签
+  async function vcSay(c, text, cid, sig, cue) {
+    if (text.length > 240) text = text.slice(0, 240);
+    var cueTag = (c.backend === 'fish' && cue && VC_CUE_TAG[cue]) || '';
+    if ((text.match(VC_MOAN_RE) || []).length < 2) return vcSpeakOne(c, cueTag ? cueTag + ' ' + text : text, cid, sig);
+    c = Object.assign({}, c, { speed: vcMoanSpeedOf(c) });
+    var raw = text.match(/[^….]+(?:…+|\.{3,})?/g) || [text], pieces = [];
+    raw.forEach(function (p) { p = p.trim(); if (!p) return; if (pieces.length && p.replace(/[….\s]/g, '').length < 2) pieces[pieces.length - 1] += p; else pieces.push(p); });
+    if (pieces.length < 2) return vcSpeakOne(c, cueTag ? cueTag + ' ' + text : vcMoanTag(c, text), cid, sig);
+    var last = null;
+    for (var i = 0; i < pieces.length; i++) {
+      if (sig.aborted) throw new Error('stopped');
+      if (i > 0) { var cx = vcCtx(false); if (cx) _vpl.nextTime = Math.max(_vpl.nextTime, cx.currentTime) + VC_PAUSE; }
+      last = await vcSpeakOne(c, cueTag ? cueTag + ' ' + pieces[i] : (pieces[i].match(VC_MOAN_RE) ? vcMoanTag(c, pieces[i]) : pieces[i]), cid, sig);
+      await vcWaitOr(last.done, sig);
+    }
+    return last;
+  }
+  async function vcSpeakOne(c, text, cid, sig) {
+    var take = vcTake();
+    try {
+      if (c.backend === 'fish') {
+        var base = String(c.url || '').replace(/\/+$/, '') || 'https://api.fish.audio';
+        var known = vcLs(VC_NATIVE_LS + base) || '';
+        var remember = function (v) { vcLsPut(VC_NATIVE_LS + base, v); };
+        if (!c.url && !c.viaProxy) known = '0';   // 官网原生端点没开跨域（10-15 实测）：直连只走兼容端点
+        if (known !== '0') {
+          var r = null;
+          if (c.url && (known === '' || known === 'p')) {
+            r = await vcFishStream(c, base, text, cid, sig, take, '/proxy/v1/tts');
+            if (r === 'ok') { remember('p'); return take; }
+            if (r === 'nonative' || (known === 'p' && r === 'neterr')) { known = '1'; r = null; }
+          }
+          if (r === null) {
+            r = await vcFishStream(c, base, text, cid, sig, take);
+            if (r === 'ok') { remember('1'); return take; }
+            if (r === 'nonative') remember('0');
+          }
+        }
+      }
+      var got = await vcTts(c, text, cid);
+      if (sig.aborted) throw new Error('stopped');
+      var audio = await vcDecode(got.ab);
+      if (sig.aborted) throw new Error('stopped');
+      take.samples += audio.length; vcSchedule(audio, take); vcEnd(take);
+      return take;
+    } catch (e) {
+      take.settle('error');
+      if (c.backend === 'fish' && !c.viaProxy && e && /跨域/.test(e.message || '')) throw new Error(e.message + '（也可以在 设置 → 语音 里选「经酒馆代理」）');
+      throw e;
+    }
+  }
+  // 酒馆 CORS 代理要的头（含 CSRF），不带 Authorization（开了 basic 登录时会被挤掉）
+  function vcStHeaders() {
+    try {
+      var ST = VIEW.SillyTavern, f = ST && (ST.getRequestHeaders || (ST.getContext && ST.getContext().getRequestHeaders));
+      var h = (typeof f === 'function') ? (f() || {}) : {}, out = {};
+      Object.keys(h).forEach(function (k) { if (k.toLowerCase() !== 'authorization') out[k] = h[k]; });
+      return out;
+    } catch (e) { return {}; }
+  }
+  // Fish 原生 /v1/tts：要 wav 流（头里写着真实采样率），response.body 一块块读、边读边排。返回 'ok' / 'nonative' / 'neterr'，别的错直接抛
+  async function vcFishStream(c, base, text, cid, sig, take, path) {
+    var target = base + (path || '/v1/tts'), proxy = !!c.viaProxy;
+    var headers = { 'Content-Type': 'application/json', 'model': vcFishModel(c) }, url = target;
+    if (proxy) { Object.assign(headers, vcStHeaders()); headers['Content-Type'] = 'application/json'; headers['api-key'] = c.key; url = VIEW.location.origin + '/proxy/' + target; }
+    else headers['Authorization'] = 'Bearer ' + c.key;
+    var body = { text: text, format: 'wav', sample_rate: VC_PCM_RATE, latency: 'balanced', normalize: true, prosody: { speed: vcSpeedOf(c), volume: 0 } };
+    var ref = vcVoiceFor(cid, 'fish') || c.voice; if (ref) body.reference_id = ref;
+    var ctl = new AbortController(), timedOut = false;
+    var onAbort = function () { try { ctl.abort(); } catch (e) {} };
+    sig.addEventListener('abort', onAbort);
+    var timer = setTimeout(function () { timedOut = true; onAbort(); }, 90000);
+    _vcTrace.push('fishstream');
+    try {
+      var r;
+      try { r = await fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(body), signal: ctl.signal }); }
+      catch (e) {
+        if (sig.aborted) throw new Error('stopped');
+        if (timedOut) throw new Error('Fish 超时（90 秒没响应）');
+        if (proxy) throw new Error('连不上酒馆代理：酒馆还开着吗？');
+        return 'neterr';
+      }
+      if (!r.ok) {
+        var txt = ''; try { txt = (await r.text()).slice(0, 400); } catch (e) {}
+        var wa = ''; try { wa = r.headers.get('www-authenticate') || ''; } catch (e) {}
+        if (r.status === 401 && /SillyTavern/i.test(wa)) throw new Error('被酒馆的登录保护拦下了，不是密钥的问题：别选「经酒馆代理」，换一个允许跨域的中转地址');
+        if (proxy && (/CORS proxy is disabled|enableCorsProxy/i.test(txt) || (r.status === 404 && !txt.trim()))) throw new Error('要在酒馆 config.yaml 开 enableCorsProxy 再重启，或者换一个允许跨域的中转地址');
+        if (r.status === 404 || r.status === 405) return 'nonative';
+        if (r.status === 401 || r.status === 403 || (proxy && r.status === 400 && /\b401\b|unauthori[sz]ed|invalid.{0,12}(api.?key|token)/i.test(txt))) throw new Error('Fish 的密钥不对');
+        if (r.status === 402) throw new Error(VC_FISH_402);
+        if (r.status === 429) throw new Error('Fish 限流了，等一会儿再试');
+        var why = ''; try { var ej = JSON.parse(txt); why = (ej.error && (ej.error.message || ej.error)) || ej.message || ej.detail || ''; } catch (e) { why = txt; }
+        why = String(why || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (r.status === 400) {
+          if (/reference_id|voice/i.test(why) && !ref) throw new Error('Fish 要先填「默认音色」');
+          if (/reference not found|model not found/i.test(why)) throw new Error('Fish 上找不到这个音色 ID（' + String(ref).slice(0, 8) + '…）：复制错了，或者是别人的私有音色');
+          throw new Error('Fish 不肯念这句' + (why ? '：' + why : '（多半是内容限制）'));
+        }
+        throw new Error('Fish 出声失败 HTTP ' + r.status + (why ? '：' + why : ''));
+      }
+      var ct = ''; try { ct = r.headers.get('content-type') || ''; } catch (e) {}
+      if (/json|text/i.test(ct)) { var t2 = ''; try { t2 = (await r.text()).slice(0, 120); } catch (e) {} throw new Error('Fish 返回了文字没返回音频' + (t2 ? '：' + t2 : '')); }
+      if (r.body && r.body.getReader) {
+        var rd = r.body.getReader();
+        while (true) {
+          var x;
+          try { x = await rd.read(); } catch (e) { if (sig.aborted) throw new Error('stopped'); throw new Error(timedOut ? 'Fish 超时（90 秒没念完）' : '读 Fish 的音频流时断线了'); }
+          if (x.done) break;
+          if (sig.aborted) { try { rd.cancel(); } catch (e) {} throw new Error('stopped'); }
+          if (x.value && x.value.length) vcPush(take, x.value);
+        }
+      } else vcPush(take, new Uint8Array(await r.arrayBuffer()));
+      vcEnd(take);
+      if (!take.samples) throw new Error('Fish 回了个空音频');
+      return 'ok';
+    } finally { clearTimeout(timer); sig.removeEventListener('abort', onAbort); }
+  }
+  function vcErrText(e) { var m = String((e && e.message) || e || '不知道为什么'); return m.length > 80 ? m.slice(0, 79) + '…' : m; }
+  // 记进手机的运行记录（「给作者报错」带的那 60 行）：原因写进第一段字里才记得下；只要「：」前面那一小句（后面可能是语音服务回的原文）
+  function vcLog(what, e) { console.log('[狸猫机] ' + what + '：' + vcErrText(e).split(/[：:]/)[0].slice(0, 60)); }
+
+  // ─── 解锁声音 + 耳机保护：只在配了语音、或者正在通话时才挂（没配语音的玩家一个监听都不多）───
+  var _vcUnlock = null, _vcDev = null;
+  function vcUnlockOn() {
+    if (_vcUnlock) return;
+    _vcUnlock = function (ev) {
+      try {
+        if (typeof _live !== 'undefined' && !_live) return;   // 歇着的那一份手机（§9）不碰声音
+        var p = $('panel'); if (!p || !ev || !ev.target || !p.contains(ev.target)) return;
+        if (!vcCfg() && !_call) return;
+        vcWake(true);   // 必须同步、不能 await：iOS 只认手势回调里当场的 resume
+      } catch (e) {}
+    };
+    ['click', 'touchend', 'pointerdown'].forEach(function (t) { try { DOC.addEventListener(t, _vcUnlock, true); } catch (e) {} });
+    try {
+      var md = VIEW.navigator.mediaDevices;
+      if (md && md.addEventListener) {
+        _vcDev = function () { try { if (!_vcq.running && !_vpl.sources.length && !_vb.src && !_vb.au) return; vcSpeechStop(); vbStop(); callNote('音频设备变了（耳机拔了？），先不念了'); } catch (e) {} };
+        md.addEventListener('devicechange', _vcDev);
+      }
+    } catch (e) {}
+  }
+  function vcUnlockOff() {
+    if (_vcUnlock) { ['click', 'touchend', 'pointerdown'].forEach(function (t) { try { DOC.removeEventListener(t, _vcUnlock, true); } catch (e) {} }); _vcUnlock = null; }
+    if (_vcDev) { try { VIEW.navigator.mediaDevices.removeEventListener('devicechange', _vcDev); } catch (e) {} _vcDev = null; }
+  }
+
+  // ══════ 语音条：点一下听 TA 说（配了语音才这样；没配和以前一样只展开文字）══════
+  // 点 = 播放（第一次合成，这次打开页面期间缓存），播放时文字也展开；再点 = 停。没读出来：文字照样在，下面一行「没读出来 · 再试」
+  var _vb = { el: null, key: '', src: null, au: null, seq: 0 }, _vbSeq = 0, _vbCache = {}, _vbBusy = {}, _vbQ = [];
+  function vcDropCache(cache) { Object.keys(cache || {}).forEach(function (k) { var v = cache[k]; if (v && v.url) { try { URL.revokeObjectURL(v.url); } catch (e) {} } }); return {}; }
+  function vcChatKey() { return currentScreen === 'chat' ? currentChatId : (currentScreen === 'group' && currentChatId ? 'g_' + currentChatId : ''); }
+  function vbInfo(vc, chatId) {
+    var mb = vc.closest('.tk-mb'), tx = vc.nextElementSibling, text = tx && tx.classList.contains('vc-text') ? (tx.textContent || '') : '';
+    var isG = String(chatId || '').indexOf('g_') === 0, c = null;
+    if (isG) { var sn = mb && mb.querySelector('.tk-sn'); c = sn ? contactByName((sn.textContent || '').trim()) : null; }
+    else c = findContact(chatId);
+    var cid = c ? c.id : (isG ? '' : String(chatId || '')), tc = vcCfg() || {}, voice = vcVoiceFor(cid, tc.backend) || tc.voice || '';
+    var say = vcSpoken(text);
+    return { text: text, say: say, cid: cid, key: cid + '|' + tc.backend + '|' + voice + '|' + vcSpeedOf(tc) + '|' + vcHash(say) };
+  }
+  function vbText(vc, show) { var tx = vc && vc.nextElementSibling; if (tx && tx.classList.contains('vc-text')) tx.classList.toggle('show', !!show); }
+  function vbFailRow(vc, why) {
+    var mb = vc && vc.closest('.tk-mb'); if (!mb) return;
+    var old = mb.querySelector('.tk-vfail'); if (old && old.parentNode) { old.parentNode.removeChild(old); try { if (typeof redoPlace === 'function') redoPlace(); } catch (e) {} }
+    if (why == null) return;
+    var tx = vc.nextElementSibling, row = DOC.createElement('div'), short = String(why || '').split(/[：:]/)[0].slice(0, 40);   // 只露一小句，原话在 title 里
+    row.className = 'tk-vfail'; row.title = why;
+    row.innerHTML = '<span>没读出来 · <b>再试</b></span>' + (short ? '<small>' + esc(short) + '</small>' : '');
+    if (tx && tx.classList.contains('vc-text')) tx.parentNode.insertBefore(row, tx.nextSibling); else vc.parentNode.insertBefore(row, vc.nextSibling);
+    try { if (typeof redoPlace === 'function') redoPlace(); } catch (e) {}   // 宿主气泡旁边那个小 ↻：气泡下面多了一行，位置跟着对一下
+  }
+  // 正在响的那一条的元素：聊天页被整页重画过（新消息、撤回…）就按同一个 key 重新找
+  function vbEl() {
+    if (_vb.el && _vb.el.isConnected) return _vb.el;
+    var area = $('chat'), ck = vcChatKey(); if (!area || !ck || !_vb.key) return null;
+    var bars = area.querySelectorAll('.tk-msg:not(.me) .tk-bub.vc');
+    for (var i = bars.length - 1; i >= 0; i--) { if (vbInfo(bars[i], ck).key === _vb.key) { _vb.el = bars[i]; return bars[i]; } }
+    return null;
+  }
+  // 状态挂在语音条上：tk-vwait 合成中；playing（宿主自带的波形动画）+ tk-vplay（▶ 换成小方块、外面一圈淡色）在放
+  function vbMark(cls) { var el = vbEl(); if (!el) return; el.classList.toggle('tk-vwait', cls === 'wait'); el.classList.toggle('playing', cls === 'play'); el.classList.toggle('tk-vplay', cls === 'play'); }
+  function vbStop() {
+    _vbSeq++;
+    var el = _vb.el && _vb.el.isConnected ? _vb.el : null;
+    if (_vb.src) { try { _vb.src.onended = null; _vb.src.stop(); } catch (e) {} }
+    if (_vb.au) { try { _vb.au.onended = null; _vb.au.pause(); } catch (e) {} }
+    if (el) el.classList.remove('tk-vwait', 'playing', 'tk-vplay');
+    _vb = { el: null, key: '', src: null, au: null, seq: _vbSeq };
+  }
+  // 拿这一条的声音：缓存（这次打开页面期间）→ 合成（同一条同时只要一次）
+  function vbAudio(info, tc) {
+    var k = info.key;
+    if (_vbCache[k]) return Promise.resolve(_vbCache[k]);
+    if (_vbBusy[k]) return _vbBusy[k];
+    var text = info.say.length > 240 ? info.say.slice(0, 240) : info.say, c2 = tc;
+    if ((text.match(VC_MOAN_RE) || []).length >= 2) { c2 = Object.assign({}, tc, { speed: vcMoanSpeedOf(tc) }); text = vcMoanTag(c2, text); }
+    var p = vcTts(c2, text, info.cid).then(function (got) {
+      if (vcCtx(true)) return vcDecode(got.ab);
+      return { url: URL.createObjectURL(new Blob([got.ab], { type: got.mime || 'audio/mpeg' })) };   // 没有 Web Audio 的老浏览器：用 <audio>
+    }).then(function (buf) { _vbCache[k] = buf; return buf; });
+    _vbBusy[k] = p;
+    p.then(function () { delete _vbBusy[k]; }, function () { delete _vbBusy[k]; });
+    return p;
+  }
+  function vbPlay(vc, info, tc) {
+    vbStop(); vcSpeechStop();
+    var seq = _vbSeq; _vb = { el: vc, key: info.key, src: null, au: null, seq: seq };
+    vbText(vc, true); vbFailRow(vc, null); vbMark('wait'); vcWatchOn();
+    vbAudio(info, tc).then(function (buf) {
+      if (_vb.seq !== seq || _vbSeq !== seq) return;
+      vbStart(buf, seq);
+    }, function (e) {
+      if (_vb.seq !== seq || _vbSeq !== seq) return;
+      var el = vbEl(); vbStop();
+      if (el) { vbText(el, true); vbFailRow(el, vcErrText(e)); }
+      vcLog('语音条没读出来', e);
+      vbNext();
+    });
+  }
+  function vbStart(buf, seq) {
+    if (buf && buf.url) {
+      var A = VIEW.Audio || Audio, au = new A(buf.url); _vb.au = au;
+      au.onended = function () { if (_vbSeq === seq) vbDone(); };
+      var pr = au.play(); if (pr && pr.catch) pr.catch(function () { if (_vbSeq !== seq) return; var el = vbEl(); vbStop(); if (el) vbFailRow(el, '浏览器不让出声，再点一次'); });
+    } else {
+      var c = vcWake(); if (!c) { var el0 = vbEl(); vbStop(); if (el0) vbFailRow(el0, '这个浏览器放不了声音'); return; }
+      var src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
+      src.onended = function () { if (_vbSeq === seq && _vb.src === src) vbDone(); };
+      src.start(); _vb.src = src;
+    }
+    _vcTrace.push('bar:play');
+    vbMark('play');
+  }
+  function vbDone() { var el = vbEl(); if (el) el.classList.remove('tk-vwait', 'playing', 'tk-vplay'); _vbSeq++; _vb = { el: null, key: '', src: null, au: null, seq: _vbSeq }; vbNext(); }
+  // 自动播放排队的下一条（只在开着那个聊天、声音已经解锁时）
+  function vbNext() {
+    var tc = vcCfg(); if (!tc || !tc.auto) { _vbQ = []; return; }
+    var cx = vcCtx(false); if (!cx || cx.state !== 'running') { _vbQ = []; return; }
+    while (_vbQ.length) { var it = _vbQ.shift(); if (it.el && it.el.isConnected) { vbPlay(it.el, it.info, tc); return; } }
+  }
+  // 宿主的聊天页点击（钩子）：配了语音时 TA 的语音条 = 播放 / 停；通话那一行 = 回看。返回 true 表示这一下归这里管
+  function voiceChatClick(e, chatId) {
+    var t = e && e.target; if (!t || !t.closest) return false;
+    var cr = t.closest('.tk-callrow');
+    if (cr) { reviewCall(chatId, cr.getAttribute('data-call') || ''); return true; }
+    var fl = t.closest('.tk-vfail');
+    if (fl) { var mb = fl.closest('.tk-mb'), v0 = mb && mb.querySelector('.tk-bub.vc'); if (v0 && vbTap(v0, chatId, true)) return true; return false; }
+    var vc = t.closest('.tk-bub.vc');
+    return vc ? vbTap(vc, chatId, false) : false;
+  }
+  function vbTap(vc, chatId, retry) {
+    var tc = vcCfg(); if (!tc) return false;                                   // 没配语音：照旧（展开文字）
+    var row = vc.closest('.tk-msg'); if (!row || row.classList.contains('me')) return false;   // 自己的语音条：照旧
+    var info = vbInfo(vc, chatId); if (!info.say) return false;
+    vcWake(true); vcUnlockOn();                                                 // 手势里当场解锁（iOS）
+    _vbQ = [];
+    if (!retry && (_vb.el === vc || (_vb.key === info.key && _vb.el && !_vb.el.isConnected))) { vbStop(); return true; }   // 再点 = 停
+    vbPlay(vc, info, tc);
+    return true;
+  }
+  // 宿主 appendMsg 的钩子：TA 刚发来的语音条，开了「自动播放」就接着放（只在开着这个聊天、声音被点过解锁时；默认关）
+  function voiceOnAppend(m) {
+    if (!m || m.kind !== 'voice' || m.sender === 'user' || m.sender === 'system') return;
+    var tc = vcCfg(); if (!tc || !tc.auto || !isOpen()) return;
+    var cx = vcCtx(false); if (!cx || cx.state !== 'running') return;
+    var area = $('chat'), ck = vcChatKey(); if (!area || !ck) return;
+    var bars = area.querySelectorAll('.tk-msg:not(.me) .tk-bub.vc');
+    for (var i = bars.length - 1; i >= 0; i--) {
+      var info = vbInfo(bars[i], ck);
+      if (info.text !== String(m.text || '') || !info.say) continue;
+      if (_vb.el || _vb.src || _vb.au) _vbQ.push({ el: bars[i], info: info });
+      else vbPlay(bars[i], info, tc);
+      return;
+    }
+  }
+
+  // ══════ 设置页「语音」一块（宿主 renderSettings 里插一行 voiceSettingsHtml() + bindVoiceSettings()）══════
+  var VC_HINT = {
+    url: { fish: '留空＝直连 fish.audio 官网；自己架了中转才填', local: '默认 http://127.0.0.1:9880', openai: '中转站填中转地址；留空走官方', gemini: '留空走官方', minimax: '国内的密钥留空；海外 minimax.io 的密钥填 https://api.minimax.io' },
+    key: { fish: '<a href="https://fish.audio/app/api-keys/" target="_blank" rel="noopener">fish.audio 后台 → API Keys</a> 新建一个贴进来', openai: 'API Key', gemini: 'API Key', minimax: 'API Key' },
+    model: { fish: '留空＝s2.1-pro-free（Fish 说免费到 2026 年 11 月底，之后可能要 API 额度）', local: '说话人 / 音色名，留空走默认', openai: '留空＝tts-1', gemini: '留空＝gemini-2.5-flash-preview-tts', minimax: '留空＝speech-02-turbo' },
+    voice: { fish: '没单独配声音的人都用它。点下面一个，或者去 <a href="https://fish.audio/zh-CN/discovery" target="_blank" rel="noopener">fish.audio 音色库</a> 点一个音色，网址末尾那串就是', openai: 'alloy / echo / nova 等（留空＝nova）', gemini: 'Kore / Puck 等（留空＝Kore）', minimax: '音色 ID，比如 female-tianmei（留空＝female-shaonv）' }
+  };
+  var _vcFlash = null;
+  function vcPills(id, cur, opts) { return '<div class="tk-pills" id="' + NS + '-' + id + '">' + opts.map(function (o) { return '<span class="tk-pill' + (cur === o[0] ? ' on' : '') + '" data-v="' + o[0] + '">' + o[1] + '</span>'; }).join('') + '</div>'; }
+  function vcFld(fors, html) { return '<div class="tk-f" data-vfor="' + fors + '">' + html + '</div>'; }
+  function vcFishPicksHtml(id, cur) {
+    return '<div class="tk-pills tk-vpicks" id="' + NS + '-' + id + '">' + VC_FISH_PICKS.map(function (p) { return '<span class="tk-pill' + (cur === p[0] ? ' on' : '') + '" data-v="' + p[0] + '" title="' + p[0] + '">' + esc(p[1]) + '</span>'; }).join('') + '</div>';
+  }
+  function voiceSettingsHtml() {
+    var c = vcSaved() || vcClean({}), sb = vcSbCfg(), own = vcCfg();
+    var canImport = sb && (!own || own.key !== String(sb.key || '') || own.backend !== sb.backend);
+    return '<div class="tk-card tk-vset" id="' + NS + '-vset"><h3>语音</h3>' +
+      '<p>填好以后，TA 发来的语音条点一下就能听到，打电话时 TA 的话也会念出来。不填也照样能用：语音条显示文字，电话照样打。</p>' +
+      (canImport ? '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vc-imp">用我在别的卡里填过的语音设置</button></div>' : '') +
+      '<div class="tk-f"><label>用哪家</label>' + vcPills('vc-bk', c.backend, VC_BACKENDS.map(function (b) { return [b, VC_BK_CN[b]]; })) + '</div>' +
+      vcFld('fish local openai gemini minimax', '<label>地址 <small class="tk-vh" data-h="url"></small></label><input id="' + NS + '-vc-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-tts-url">') +
+      vcFld('fish openai gemini minimax', '<label>密钥 <small class="tk-vh" data-h="key"></small></label><input id="' + NS + '-vc-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-tts-key">') +
+      vcFld('fish local openai gemini minimax', '<label>型号 <small class="tk-vh" data-h="model"></small></label><input id="' + NS + '-vc-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-tts-model">') +
+      vcFld('fish openai gemini minimax', '<label>默认音色 <small class="tk-vh" data-h="voice"></small></label><input id="' + NS + '-vc-voice" value="' + esc(c.voice) + '" autocomplete="off" name="tk-tts-voice">') +
+      vcFld('fish', vcFishPicksHtml('vc-picks', c.voice)) +
+      vcFld('local', '<label>参考音频路径 <small>GPT-SoVITS：服务器上那个 wav 的路径，比如 D:/voice/a.wav</small></label><input id="' + NS + '-vc-ref" value="' + esc(c.refAudio) + '" autocomplete="off">') +
+      vcFld('local', '<label>参考音频那句话 <small>和参考音频逐字对应，对不上克隆出来会怪</small></label><input id="' + NS + '-vc-prompt" value="' + esc(c.promptText) + '" autocomplete="off">') +
+      vcFld('minimax', '<label>GroupId <small>新密钥不用填，老密钥报错才填</small></label><input id="' + NS + '-vc-group" value="' + esc(c.groupId) + '" autocomplete="off">') +
+      '<div class="tk-vrow"><div class="tk-f"><label>语速</label><input id="' + NS + '-vc-speed" type="number" inputmode="decimal" step="0.05" min="0.5" max="2" value="' + c.speed + '"></div>' +
+        '<div class="tk-f"><label>喘息句的语速</label><input id="' + NS + '-vc-mspeed" type="number" inputmode="decimal" step="0.05" min="0.5" max="2" placeholder="自动" value="' + (c.moanSpeed || '') + '"></div></div>' +
+      '<p class="tk-hint">喘息句＝嗯、啊、哈这类拟声加省略号的句子；留空就比平时慢一成。</p>' +
+      '<p><b>电话里念出 TA 的话</b></p>' + vcPills('vc-call', c.callVoice ? '1' : '0', [['1', '念'], ['0', '不念，只看字幕']]) +
+      '<p><b>TA 的新语音条自动播放</b>（只在开着那个聊天时）</p>' + vcPills('vc-auto', c.auto ? '1' : '0', [['0', '不自动，点了才放'], ['1', '自动放']]) +
+      vcFld('fish', '<p><b>经酒馆代理发请求</b>：平时不用；试听报「跨域」才选，还要在酒馆 config.yaml 开 enableCorsProxy</p>' + vcPills('vc-proxy', c.viaProxy ? '1' : '0', [['0', '直接发'], ['1', '经酒馆代理']])) +
+      '<p class="tk-hint">云端的语音服务可能不肯念露骨的话：没念出来时语音条照样能看文字，电话照样有字幕。要听那种话得用本地服务（CosyVoice / GPT-SoVITS，自己部署、开 CORS；酒馆在 https 上时连不了 http 的本地服务）。</p>' +
+      '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vc-try">试听</button><button class="tk-btn pri" id="' + NS + '-vc-save">保存</button></div>' +
+      '<div class="tk-btns"><button class="tk-btn warn" id="' + NS + '-vc-clear">清掉语音钥匙</button></div>' +
+      '<div class="tk-note" id="' + NS + '-vc-note"></div>' +
+      '<p class="tk-hint">密钥只存在这台浏览器里，不进卡、不进聊天。语音引擎移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》；语音 / 视频通话移植自好大鱼老师的《霖州》。</p></div>';
+  }
+  function bindVoiceSettings() {
+    var box = $('vset'); if (!box) return;
+    function note(t, cls) { var n = $('vc-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (cls || ''); } }
+    function pill(id) { var on = $(id) && $(id).querySelector('.tk-pill.on'); return on ? on.dataset.v : ''; }
+    function showFor(b) {
+      box.querySelectorAll('[data-vfor]').forEach(function (el) { el.style.display = (' ' + el.getAttribute('data-vfor') + ' ').indexOf(' ' + b + ' ') >= 0 ? '' : 'none'; });
+      box.querySelectorAll('.tk-vh').forEach(function (h) { var m = VC_HINT[h.getAttribute('data-h')] || {}; h.innerHTML = m[b] || ''; });
+    }
+    function readForm() {
+      return vcClean({ backend: pill('vc-bk') || 'fish', url: $('vc-url').value, key: $('vc-key').value, model: $('vc-model').value, voice: $('vc-voice').value,
+        refAudio: $('vc-ref').value, promptText: $('vc-prompt').value, groupId: $('vc-group').value, speed: $('vc-speed').value, moanSpeed: $('vc-mspeed').value,
+        callVoice: pill('vc-call') !== '0', auto: pill('vc-auto') === '1', viaProxy: pill('vc-proxy') === '1' });
+    }
+    function check(f, what) {
+      if (f.backend !== 'local' && !f.key) { note('先填密钥再' + what + '（本地服务才可以不填）', 'bad'); return false; }
+      if (f.backend === 'fish' && !f.voice) { note('Fish 要选一个默认音色：点上面推荐的一个，或者贴 fish.audio 音色页网址末尾那串', 'bad'); return false; }
+      return true;
+    }
+    ['vc-bk', 'vc-call', 'vc-auto', 'vc-proxy', 'vc-picks'].forEach(function (id) {
+      var g = $(id); if (!g) return;
+      g.querySelectorAll('.tk-pill').forEach(function (p) {
+        p.addEventListener('click', function () {
+          g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); });
+          if (id === 'vc-bk') showFor(p.dataset.v);
+          if (id === 'vc-picks') $('vc-voice').value = p.dataset.v;
+          // 三个开关：已经存过语音设置的，点了就存（和设置页别的开关一样）；还没存过的跟着「保存」一起存
+          if ((id === 'vc-call' || id === 'vc-auto' || id === 'vc-proxy') && vcSaved()) {
+            var s = vcSaved(); s.callVoice = pill('vc-call') !== '0'; s.auto = pill('vc-auto') === '1'; s.viaProxy = pill('vc-proxy') === '1';
+            vcSave(s); note('存好了', 'ok');
+          }
+        });
+      });
+    });
+    $('vc-voice').addEventListener('input', function () { var v = this.value.trim(), g = $('vc-picks'); if (g) g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q.dataset.v === v); }); });
+    showFor(pill('vc-bk') || 'fish');
+    $('vc-save').addEventListener('click', function () {
+      var f = readForm(); if (!check(f, '保存')) return;
+      vcLsPut(VC_NATIVE_LS + (f.url || 'https://api.fish.audio'), null);   // 改过配置：原生端点通不通重新试
+      vcStopAll(); vcSave(f); vcUnlockOn(); note('存好了。点 TA 的语音条就能听', 'ok');
+    });
+    $('vc-try').addEventListener('click', function () {
+      var f = readForm(); if (!check(f, '试听')) return;
+      vcWake(true); vcStopAll(); note('合成中…');
+      vcTts(f, VC_TRY, '').then(function (got) { return vcPlayOnce(got); }).then(function () { note('这条链是通的', 'ok'); }, function (e) { note('试听没成：' + vcErrText(e), 'bad'); });
+    });
+    $('vc-clear').addEventListener('click', function () {
+      var s = vcSaved(); if (!s || (!s.key && s.backend !== 'local')) { note('这台浏览器里没有存语音钥匙'); return; }
+      if (!phoneConfirm('清掉语音钥匙？\n清掉以后语音条只显示文字，电话不念出声；别的设置留着。')) return;
+      s.key = ''; if (s.backend === 'local') s.backend = 'fish';
+      vcStopAll(); vcSave(s); $('vc-key').value = '';
+      if (pill('vc-bk') === 'local') { var fp = $('vc-bk').querySelector('[data-v="fish"]'); if (fp) fp.click(); }
+      note('清掉了', 'ok');
+    });
+    var imp = $('vc-imp');
+    if (imp) imp.addEventListener('click', function () {
+      var o = vcSbCfg(); if (!o) { note('没找到别的卡里填过的语音设置', 'bad'); return; }
+      var sp = Number(o.speed), old = vcSaved();
+      var c = vcClean({ backend: o.backend, url: o.url, key: o.key, model: o.model, voice: o.voice, refAudio: o.refAudio, promptText: o.promptText, groupId: o.groupId,
+        speed: (sp >= 0.5 && sp <= 2 && [0.8, 0.9, 1].indexOf(sp) < 0) ? sp : VC_SPEED, moanSpeed: o.moanSpeed, callVoice: o.callVoice !== false, viaProxy: o.viaProxy === true, auto: !!(old && old.auto) });
+      vcStopAll(); vcSave(c); vcUnlockOn();
+      _vcFlash = c.backend === 'fish' && !c.voice ? { t: '抄过来了。还差一个默认音色：从下面挑一个再点保存', cls: 'bad' } : { t: '抄过来了，点「试听」听一下', cls: 'ok' };
+      showScreen('settings');
+    });
+    if (_vcFlash) { var fl = _vcFlash; _vcFlash = null; note(fl.t, fl.cls); try { box.scrollIntoView({ block: 'start' }); } catch (e) {} }
+  }
+  // 试听：整段放一次（走同一个声音上下文）
+  function vcPlayOnce(got) {
+    return vcDecode(got.ab).then(function (buf) {
+      var c = vcWake(); if (!c) throw new Error('这个浏览器放不了声音');
+      vbStop(); vcSpeechStop();
+      var src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination); src.start();
+      _vb = { el: null, key: '', src: src, au: null, seq: _vbSeq }; src.onended = function () { if (_vb.src === src) vbStop(); };
+      _vcTrace.push('try:play');
+    });
+  }
+  function vcStopAll() { vbStop(); _vbQ = []; vcSpeechStop(); _vbCache = vcDropCache(_vbCache); }
+
+  // ══════ 资料页「TA 的声音」（宿主 renderProfile 里插 voiceProfileHtml(id) + bindVoiceProfile(id, redraw)）══════
+  // 没配语音时不出现（和以前一模一样）；存在这张卡的设置里（玩家那层），作者「写进卡里」就跟卡走
+  function voiceProfileHtml(id) {
+    var tc = vcCfg(); if (!tc || !findContact(id)) return '';
+    var b = tc.backend, cur = vcVoiceFor(id, b), local = b === 'local';
+    return '<div class="tk-card tk-pf-sec" id="' + NS + '-vp"><div class="tk-pf-h"><h3>TA 的声音</h3><small>' + esc(VC_BK_CN[b]) + ' · 整张卡都用</small></div>' +
+      '<div class="tk-f"><label>' + (local ? '参考音频路径' : '音色 ID') + '（留空＝用设置里的默认' + (local ? '参考音频' : '音色') + '）</label><input id="' + NS + '-vp-id" value="' + esc(cur) + '" autocomplete="off" placeholder="' + esc(tc.voice || (local ? tc.refAudio : VC_BUILTIN_VOICE[b] || '') || '') + '"></div>' +
+      (b === 'fish' ? vcFishPicksHtml('vp-picks', cur) : '') +
+      '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vp-try">试听</button><button class="tk-btn pri" id="' + NS + '-vp-save">保存</button></div>' +
+      '<div class="tk-note" id="' + NS + '-vp-note"></div></div>';
+  }
+  function bindVoiceProfile(id, redraw) {
+    var inp = $('vp-id'); if (!inp) return;
+    function note(t, cls) { var n = $('vp-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (cls || ''); } }
+    var g = $('vp-picks');
+    if (g) g.querySelectorAll('.tk-pill').forEach(function (p) { p.addEventListener('click', function () { inp.value = p.dataset.v; g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); }); }); });
+    $('vp-try').addEventListener('click', function () {
+      var tc = vcCfg(); if (!tc) return;
+      var v = vcIdClean(inp.value) || vcVoiceFor(id, tc.backend) || tc.voice;
+      if (tc.backend === 'fish' && !v) { note('先填一个音色 ID', 'bad'); return; }
+      vcWake(true); vcStopAll(); note('合成中…');
+      vcTts(tc, VC_TRY, id, v).then(vcPlayOnce).then(function () { note(''); }, function (e) { note('试听没成：' + vcErrText(e), 'bad'); });
+    });
+    $('vp-save').addEventListener('click', function () {
+      var tc = vcCfg(); if (!tc) return;
+      var b = tc.backend, v = vcIdClean(inp.value), t = ttsCfgOf(authorCfg().tts), e = Object.assign({}, t.them[id] || {});
+      if (v) e[b] = v; else delete e[b];
+      if (Object.keys(e).length) t.them[id] = e; else delete t.them[id];
+      var btn = $('vp-save'); btn.disabled = true;
+      savePlayerCfg({ tts: t }).then(function () { vcStopAll(); redraw(); var n = $('vp-note'); if (n) { n.textContent = v ? '存好了' : '存好了：用默认音色'; n.className = 'tk-note ok'; } },
+        function (er) { btn.disabled = false; note('没存上：' + ((er && er.message) || er), 'bad'); });
+    });
+  }
+
+  // ══════ 📞 语音 / 视频通话（一掷千金 phone_panel.js L11143–11669 + dm_generator.js L6048–6297 移植）══════
+  // 存档：聊天变量 calls[联系人 id] = [{ id, mode, time, d, startTs, dur, status:'active'|'ended'|'interrupted', lines:[{w:'me'|'them', k:'line'|'scene', t, zh?}], summary }]（每人留最近 10 通）
+  // 聊天里一行 { sender:'user', kind:'call', mode, callId, text:'通话时长 03:12'|'已取消'|'对方已拒绝'|'通话中断' }：点开回看；
+  // 记录 / 纪要只认聊天里还有那一行的（「清空和 TA 的聊天记录」以后，那几通也就不进提示词和正文了）。
+  function CALL_ICO(k) {
+    var I = {
+      call: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l1.5 4-2.2 1.6a13 13 0 0 0 6.1 6.1L16 13.5l4 1.5v4a1.6 1.6 0 0 1-1.8 1.6C10.4 19.9 4.1 13.6 3.4 5.8A1.6 1.6 0 0 1 5 4z"/></svg>',
+      vcall: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3"/></svg>',
+      mic: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#3a2f3e" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>',
+      hang: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M6.6 3.2c.5-.2 1.1 0 1.4.5l1.8 2.7c.3.5.2 1.1-.2 1.5L8 9.3a12.8 12.8 0 0 0 6.7 6.7l1.4-1.6c.4-.4 1-.5 1.5-.2l2.7 1.8c.5.3.7.9.5 1.4l-.7 2.1c-.2.6-.8 1-1.4.9C9.6 18.9 5.1 14.4 4.6 5.8c0-.6.4-1.2 1-1.4l1-.2z" transform="rotate(135 12 12)"/></svg>',
+      reroll: '<svg width="15" height="15" viewBox="0 0 1024 1024" aria-hidden="true"><path fill="currentColor" d="M512 85.333333c102.869333 0 199.509333 36.693333 275.029333 100.437334l93.866667-94.037334a21.333333 21.333333 0 0 1 36.437333 15.061334V384a21.333333 21.333333 0 0 1-21.333333 21.333333h-276.693333a21.333333 21.333333 0 0 1-15.104-36.394666l122.325333-122.496a341.333333 341.333333 0 1 0 118.314667 341.632 42.666667 42.666667 0 1 1 83.2 18.901333A426.794667 426.794667 0 0 1 512 938.666667C276.352 938.666667 85.333333 747.648 85.333333 512S276.352 85.333333 512 85.333333z"/></svg>'
+    };
+    return I[k] || '';
+  }
+  var _call = null, _callEl = null, _callTick = null, _callPop = false, _callTok = 0, _vcGen = 0;
+  function callCn(mode) { return mode === 'video' ? '视频通话' : '语音通话'; }
+  function callDur(sec) {
+    sec = Math.max(0, Math.round(sec));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h ? h + ':' : '') + pad2(m) + ':' + pad2(s);
+  }
+  function callRecs(cid) { var a = (phoneData().calls || {})[cid]; return Array.isArray(a) ? a : []; }
+  function callRowIds(cid) { var s = {}; getHistory(cid).forEach(function (m) { if (m && m.kind === 'call' && m.callId) s[m.callId] = 1; }); return s; }
+  // 找一通电话（宿主 msgToText 的钩子拿到的只有消息本身）：{ rec, cid }
+  function callFind(callId) {
+    if (!callId) return null;
+    var all = phoneData().calls || {}, ks = Object.keys(all);
+    for (var i = 0; i < ks.length; i++) { var a = Array.isArray(all[ks[i]]) ? all[ks[i]] : []; for (var j = a.length - 1; j >= 0; j--) if (a[j] && a[j].id === callId) return { rec: a[j], cid: ks[i] }; }
+    return null;
+  }
+  // 一通电话的原文（纪要没写好 / 中断时兜底用）：[画面] 行原样，台词带说话人
+  function callTranscript(name, lines, max) {
+    var ls = lines || []; if (max) ls = ls.slice(-max);
+    return ls.map(function (l) { if (!l) return ''; if (l.k === 'scene') return '[画面] ' + String(l.t || ''); return (l.w === 'me' ? '{{user}}' : name) + '：' + String(l.t || ''); }).filter(Boolean).join('\n');
+  }
+  // 之前的几通电话（拨号 / 说话时带上）：纪要优先，原文兜底；只算聊天里还留着那一行的
+  function callMemo(cid, skipId) {
+    var c = findContact(cid), name = c ? c.name : cid, rows = callRowIds(cid);
+    return callRecs(cid).filter(function (r) { return r && r.id !== skipId && rows[r.id] && (r.status === 'ended' || r.status === 'interrupted') && (r.lines || []).length; }).slice(-3).map(function (r) {
+      return '◆ ' + callCn(r.mode) + (r.dur ? ' · ' + r.dur : '') + (r.status === 'interrupted' ? ' · 中断' : '') + (r.d || r.time ? '（' + [r.d, r.time].filter(Boolean).join(' ') + '）' : '') + '\n' +
+        (r.summary || callTranscript(name, r.lines, 40));
+    }).join('\n\n');
+  }
+  // 宿主 msgToText 的钩子：聊天里那一行 → 给 AI 看的一行（私聊提示词、悄悄告诉正文、写入正文都用它）：带纪要，下一轮私聊和正文都记得这通电话说了什么
+  function callMsgText(m) {
+    var f = callFind(m.callId), c = f ? findContact(f.cid) : null;
+    var body = f ? (f.rec.summary || callTranscript(c ? c.name : 'TA', f.rec.lines, 12).replace(/\n/g, ' / ')) : '';
+    return '[' + callCn(m.mode) + '：' + String(m.text || '') + (body ? '｜通话内容：' + body.replace(/\s+/g, ' ') : '') + ']';
+  }
+  // 宿主 msgHtml 的钩子：聊天里那一行（系统行的样子 + 一个听筒），点开回看
+  function callRowHtml(m) {
+    var st = String(m.text || ''), dur = /^通话时长\s*/.test(st) ? st.replace(/^通话时长\s*/, '') : '';
+    return '<div class="tk-sys tk-callrow" data-call="' + esc(m.callId || '') + '" title="点开回看这通电话"><span>' + CALL_ICO(m.mode === 'video' ? 'vcall' : 'call') +
+      esc(callCn(m.mode) + (dur ? ' ' + dur : ' · ' + st)) + '</span></div>';
+  }
+  // 宿主 refreshInjection 的钩子：聊天里最近 6 条之外、还留着那一行的通话（最近 2 通 / 人），纪要交给正文（最近 6 条以内的，那一行自己就带着纪要）
+  function voiceInjectionText() {
+    var all = phoneData().calls; if (!all || typeof all !== 'object') return '';
+    var out = [];
+    Object.keys(all).forEach(function (cid) {
+      var c = findContact(cid); if (!c || !Array.isArray(all[cid])) return;
+      var h = getHistory(cid), rows = {}, recent = {};
+      h.forEach(function (m) { if (m && m.kind === 'call' && m.callId) rows[m.callId] = 1; });
+      h.filter(storyMsg).slice(-6).forEach(function (m) { if (m.kind === 'call' && m.callId) recent[m.callId] = 1; });
+      var cs = all[cid].filter(function (r) { return r && rows[r.id] && !recent[r.id] && (r.status === 'ended' || r.status === 'interrupted') && (r.lines || []).length; }).slice(-2);
+      if (!cs.length) return;
+      out.push('【{{user}}和' + c.name + '之前的通话 — 仅' + c.name + '与{{user}}知晓，其他角色不应知情】\n' + cs.map(function (r) {
+        return '◆ ' + callCn(r.mode) + (r.dur ? ' · ' + r.dur : '') + (r.status === 'interrupted' ? ' · 中断' : '') + (r.d || r.time ? '（' + [r.d, r.time].filter(Boolean).join(' ') + '）' : '') + '：' +
+          String(r.summary || callTranscript(c.name, r.lines, 12).replace(/\n/g, ' / ')).replace(/\s+/g, ' ').slice(0, 600);
+      }).join('\n'));
+    });
+    var s = out.join('\n\n');
+    return s.length > 2400 ? s.slice(0, 2399) + '…' : s;
+  }
+
+  // ── 提示词（dm_generator.js callRules / handleCall，改成手机的口径：私信 → 私聊，User → {{user}}）──
+  var CALL_ONE_LINE = '- 换行以完整句子为单位：一句话说完才换行，省略号与紧随的短句并入同一句（「……清楚。」占一行）；不要为营造停顿感把一句话砍成多行';
+  var CALL_LANG = '- 台词用这个人平时私聊里说的语言：说外语（英文等）的，每行台词末尾用 § 接这一行的中文翻译（如 Come here.§过来。）；说中文的不加 §。[画面] 行一律写中文、不加 §';
+  // ⚠️ 情欲场景那几条（SD callRules 的 lust / breath / unseen / tune，原文照搬，只把「私信」改成「私聊」）单独放在这里，好调：
+  //    12-02 一掷千金：玩家的语音 / 视频通话被模型拒、私信不拒。SD 已经去掉了 CALL_FICTION（狸猫机本来就不带），下一个嫌疑就是这几条只有通话才有的露骨要求——没拿真模型验过。
+  //    CALL_SCENE_ON = false 整块不带；也可以只删 CALL_SCENE 里的某一条（拨号 / 说话 / 视频按 SD 的组合各自取用，见 callRules）。
+  var CALL_SCENE_ON = true;
+  var CALL_SCENE = {
+    lust: '- 情欲场景不套用通用色情腔：台词忠于人物档案（寡言的寡言、嘴碎的碎、会调情的才调情）；粗口与喊话仅当人设本身就粗。禁止千人一面的默认色情嗓音，包括支配宣示与占有审问（比较、炫耀、宣示所有权）',
+    breath: '- 情欲场景里的喘息和停顿直接写进台词本身，因为每一行都会被念出来：用省略号当停顿、用念得出来的字当呼吸（嗯……哈啊……呼……），按人设分写法。女声示例：「嗯……哈啊……不、不要那么快……」「别……别看我……嗯……」；男声示例：「呼……嗯。过来，再近一点。」「……哈。你故意的。」' +
+      '情欲场景里每两三句台词就要有一处喘息或呻吟，一句里可以有一到两处，不要整段都是干净的句子；喘到说不出话的那一口单独成一行，整行只有喘息的字。' +
+      '每一口喘的形状都不一样：长短、断在哪、吸气还是呼气，同一个「哈啊」不出现第二次；呼吸轻的人写得轻、压着嗓子的人用短句。小而湿的声音（啾、嗯唔、一声吸气）只在情欲场景里出现。' +
+      '括号里的东西不会被念（如「（喘息）」「（轻笑）」），写了等于没写，一个都不要用',
+    unseen: function (name) { return '- 语音通话看不见人：情欲场景里「' + name + '」在做什么、手在哪、身上哪里有反应，都由自己说出来，部位、动作和反应说得具体直白；平常聊天不用解说自己在干嘛'; },
+    tune: '- 情欲场景、深夜贴着耳朵说话时，声音照这段调子走（只取意思；台词用什么语言照语言那条规定，不要写日语）：' +
+      '耳元の距離。囁きと吐息と「間」で聴かせ、大きな声はここぞという一回のためにとっておく。説明より、今ここの音と肌触り（衣擦れ、グラスの氷、シーツ、指先）。' +
+      '乾いた大きな音より、小さく湿った音。息遣いは毎回ちがう形にする。甘さの中に一滴だけその人の癖を混ぜる：言い間違い、数える癖、急に真顔になる一言。'
+  };
+  function callScene(keys, name) {
+    if (!CALL_SCENE_ON) return [];
+    return keys.map(function (k) { var v = CALL_SCENE[k]; return typeof v === 'function' ? v(name) : v; }).filter(Boolean);
+  }
+  // 开着 Fish 电话语音的人才给 AI 这一条（别家后端听不懂这些标签；没开的人不多花 token）
+  var CALL_CUE_RULE = '- 对方开着语音，你的台词会被念出来：语气真的变了的那一行，可以在行首加一个方括号提示，只能从这五个里选：[轻声] [耳语] [笑] [哭腔] [喘]。' +
+    '一行最多一个，大部分台词不加；提示放在这一行最前面（外语台词也一样，§ 翻译照旧放末尾）。[画面] 行不加';
+  function vcCueOn() { var c = vcCallCfg(); return !!(c && c.backend === 'fish'); }
+  function callRules(name, mode, invite) {
+    var video = mode === 'video';
+    if (invite) {
+      return (video ? [
+        '【输出要求（严格遵守，二选一）】',
+        '- 接听：第一行以 [接听] 开头；其后是接通后的开场——台词与画面交织，每行要么是「' + name + '」的口语台词，要么是以 [画面] 开头的一行可见状态（在哪、姿势、表情、衣着、手上动作；只写看得见的东西，就写在该动作发生的对应位置，可穿插多行：一边说一边做的事要插在对应台词旁边）',
+        '- 拒绝：第一行以 [拒绝] 开头，其后可附一句简短说明（如「在忙，晚点回」），也可不附',
+        '- [接听]/[拒绝]/[画面] 是程序解析用的标记，只输出标记本身，不要给标记加引号或其他说明',
+        '- 台词口语化：短句、停顿感、可有语气词；不要引号、动作描写、心理括号、时间戳（动作只写进 [画面] 行）'
+      ] : [
+        '【输出要求（严格遵守，二选一）】',
+        '- 接听：第一行以 [接听] 开头，其后接 1~3 行口语台词，像真人打电话的开场',
+        '- 拒绝：第一行以 [拒绝] 开头，其后可附一句简短说明（如「在忙，晚点回」），也可不附',
+        '- [接听]/[拒绝] 是程序解析用的标记，只输出标记本身，不要给标记加引号或其他说明',
+        '- 不得输出引号、动作描写、心理括号、时间戳'
+      ]).concat([CALL_ONE_LINE], callScene(video ? ['lust', 'breath', 'tune'] : ['lust', 'breath', 'unseen', 'tune'], name), [CALL_LANG,
+        '- 决定须符合两人的关系阶段与当前情境（看手机时钟和正文近况：深夜/工作时间/人在别人身边/刚在私聊里吵过等）',
+        '- 私聊里刚答应要通话、或自己叫{{user}}打过来的，这通就接；临时反悔必须有此刻发生的具体理由，并在 [拒绝] 后面写出来'
+      ]).join('\n');
+    }
+    return (video ? [
+      '【输出要求】',
+      '- 输出 = 「' + name + '」的台词与画面交织流：每行要么是台词，要么是以 [画面] 开头的一行可见状态（在哪、姿势、表情、衣着、手上的动作；只写看得见的东西）',
+      '- [画面] 行穿插在台词中间、写在该动作发生的时刻——一边说一边做的事（抿了口酒、抬头看镜头、把领带扯松）就插在对应台词旁边，不要全堆在开头或结尾',
+      '- 台词行数随情境自然决定（聊得热络可以多说，无事可说就少），口语化：短句、停顿感、可有语气词，不要书面腔',
+      '- 每行独立，不要引号、动作描写、心理括号、时间戳（动作只写进 [画面] 行）',
+      CALL_ONE_LINE
+    ].concat(callScene(['lust', 'breath', 'tune'], name), CALL_SCENE_ON ? ['- [画面] 行不限于功能性速写：体温、呼吸、肌理、光线与留白都可以写进画面行——它是情欲内容里文学性描写的合法位置'] : []) : [
+      '【输出要求】',
+      '- 只输出「' + name + '」的台词，1~5 行，按情绪与话题自然增减（激动时可更多）',
+      '- 口语化，像真人打电话：短句、停顿感、可有语气词；不要书面腔',
+      '- 每行独立，不要引号、动作描写、心理括号、时间戳',
+      CALL_ONE_LINE
+    ].concat(callScene(['lust', 'breath', 'unseen', 'tune'], name))).concat([CALL_LANG,
+      '- 情感与态度符合两人当前的关系阶段；吵架、撒娇、汇报都按当前关系该有度',
+      '- 不要复述{{user}}刚说的话'
+    ]).join('\n');
+  }
+  async function callPrompt(k, op, says) {
+    var c = findContact(k.cid) || { id: k.cid, name: k.name };
+    var kind = callCn(k.mode), invite = op === 'invite', video = k.mode === 'video', what = video ? '画面与台词' : '台词';
+    var lines = k.lines.slice();
+    if (says) { while (lines.length && lines[lines.length - 1].w === 'me') lines.pop(); }   // {{user}} 这一轮说的话由最后那段单独带，别出现两次
+    var tr = callTranscript(c.name, lines);
+    var ctx = mainContext(); try { _lv.v = null; } catch (e) {}
+    var cd = cardOf(c.id), persona = await personaOf(c), live = liveVarsFor(c), memo = callMemo(c.id, k.id), dm = histText(getHistory(c.id), 50);
+    var instr = invite ? '（{{user}}的' + kind + '正在呼叫「' + c.name + '」。请按输出要求生成对方的反应。）'
+      : says ? '（{{user}}在' + kind + '里说：「' + says + '」。请生成「' + c.name + '」的' + what + '。）'
+      : tr ? '（{{user}}刚在' + kind + '里说了上面记录中最后的话。请生成「' + c.name + '」的' + what + '。）'
+      : '（{{user}}刚刚拨通了「' + c.name + '」的' + kind + '，对方已接听。请生成「' + c.name + '」接通后的开场' + what + '。）';
+    return [
+      '你正在扮演这个故事里的「' + c.name + '」。' + (invite ? '{{user}}给你打来了' + kind + '，这一次写你的反应。' : '{{user}}正在和你' + kind + '，这一次写你接下来的' + what + '。'),
+      c.relation ? '【' + c.name + '和{{user}}的关系】' + c.relation : '',
+      '【' + c.name + (cd ? '的人物小卡' : '的人物档案') + '】\n' + (persona || '照' + c.name + '在剧情里的样子写：身份、脾气、和{{user}}的关系都从下面的主线剧情里看。'),
+      c.voice && persona !== c.voice ? '【说话方式速记】' + c.voice : '',
+      live ? '【' + c.name + '此刻的状态（来自剧情变量）】\n' + live : '',
+      storyClock().time ? '【手机时钟】现在是剧情里的 ' + storyDateStr() + ' ' + hhmm() + '（时间感以此为准：深夜像深夜，清晨像清晨）' : '',
+      OMNI_RULES(c.name).trim(),
+      ctx ? '【主线剧情（最近发生的事——这是给你看的背景，' + c.name + '只知道自己在场的部分；下方规则优先）】\n' + ctx : '',
+      '【' + chatAppName() + '私聊记录 · 和{{user}}' + (invite ? '（通话前的最近消息，供接续话题与语气）' : '（通话之外的消息，供接续话题）') + '】\n' + (dm || '（还没有私聊往来）'),
+      memo ? '【通话记忆（之前的通话——{{user}}记得，「' + c.name + '」也记得；' + (invite ? '接听开场可自然承接其中的话题、约定与未了的事，尤其是刚中断的那通' : '可自然承接其中的话题与约定') + '）】\n' + memo : '',
+      invite ? '' : '【通话记录（' + kind + ' · 双方已说的话' + (video ? '与画面' : '') + '）】\n' + (tr || '（刚接通）'),
+      '【一致性】\n- 称呼、语气、分寸以人物档案和私聊里已经形成的关系为准——接起电话还是同一个人。',
+      callRules(c.name, k.mode, invite) + (vcCueOn() ? '\n' + CALL_CUE_RULE : ''),
+      '【这一次】' + instr
+    ].filter(Boolean).join('\n\n');
+  }
+  // 模型的原文 → 条目：[画面] 行是画面（只有视频要），其余是台词；外语台词 § 后面是中文；句首 [轻声] 之类拆进 cue（给语音念，屏幕上不显示）
+  var CALL_CUE_RE = /^[\[【]\s*(轻声|耳语|小声|气声|笑|哭腔|喘)\s*[\]】]\s*/;
+  function parseCallText(text, mode, name) {
+    var out = [], buf = null;
+    var themRe = new RegExp('^(?:' + reEsc(name) + ')\\s*[：:]\\s*'), meRe = new RegExp('^(?:' + [userName(), 'User', '{{user}}'].filter(Boolean).map(reEsc).join('|') + ')\\s*[：:]');
+    function flush() { if (buf) out.push({ w: 'them', k: 'scene', t: buf }); buf = null; }
+    String(text || '').split('\n').forEach(function (raw) {
+      var ln = raw.trim(); if (!ln) return;
+      if (/^-{3,}\s*$/.test(ln)) { flush(); return; }
+      var sm = ln.match(/^[\[【]\s*画面\s*[\]】]\s*[：:]?\s*(.*)$/);
+      if (sm) { flush(); if (mode !== 'video') return; if (sm[1]) out.push({ w: 'them', k: 'scene', t: sm[1] }); else buf = ''; return; }
+      if (buf != null) { buf = buf ? buf + '\n' + ln : ln; return; }
+      ln = ln.replace(/^[\[【]\s*(接听|拒绝)\s*[\]】]\s*/, '');
+      if (!ln) return;
+      if (meRe.test(ln)) return;                                             // AI 替{{user}}写的话：不要（不当 TA 的台词）
+      var cue = '', cm = ln.match(CALL_CUE_RE);
+      if (cm) { cue = cm[1]; ln = ln.slice(cm[0].length); }
+      ln = ln.replace(themRe, '');
+      if (!cue && (cm = ln.match(CALL_CUE_RE))) { cue = cm[1]; ln = ln.slice(cm[0].length); }
+      var zh = '', si = ln.indexOf('§');
+      if (si >= 0) { zh = ln.slice(si + 1).trim(); ln = ln.slice(0, si).trim(); }
+      ln = ln.replace(/^["“「]+|["”」]+$/g, '').trim();
+      if (ln) out.push(cue ? { w: 'them', k: 'line', t: ln, zh: zh, cue: cue } : { w: 'them', k: 'line', t: ln, zh: zh });
+    });
+    flush();
+    var cap = mode === 'video' ? 40 : 30;
+    return out.length > cap ? out.slice(0, cap) : out;
+  }
+  // 「这一句当没写出来」的最后一道闸（SD phoneRefusedForSure：只认助手口吻的强标记，长短都管；照格式写出来的不算）——
+  // phoneGenerate 自己认的是 400 字以内的短拒绝；长拒绝（Gemini 那种带解释的）会当成内容交回来，在这里拦下
+  var VC_RF_OPEN = /^(?:(?:I['’]?m sorry|I am sorry|sorry|I apologi[sz]e)[,.!]?\s*(?:but\s*)?)?(?:I (?:cannot|can['’]?t|can not|will not|won['’]t) (?:fulfil|comply|generate|produce|create|write|continue|provide|assist|help with|engage)|I(?: am|['’]m) (?:unable|not able) to)/i;
+  var VC_RF_OPEN_ZH = /^(?:(?:很抱歉|非常抱歉|抱歉|对不起|不好意思)[，,。！!\s]*)?我(?:无法|不能|没法)[^。！？\n]{0,24}?(?:生成|继续|完成|提供|协助|创作|撰写|满足)[^。！？\n]{0,24}?(?:请求|内容)/;
+  var VC_RF_POLICY = /\b(?:my|our)\s+(?:own\s+)?(?:safety|content|usage|ethical)\s+(?:polic(?:y|ies)|guidelines?|constraints?|filters?|principles?|standards?)\b|\bcontent polic(?:y|ies)\b|\bprohibited from (?:generating|producing|creating|writing)\b|\bas an AI\b|\bas a (?:large )?language model\b|\bregardless of (?:the )?fictional (?:framing|context|nature|setting)\b|安全(?:准则|政策|限制|规范)|内容政策|使用政策|作为(?:一个|一名)?(?:AI|人工智能|语言模型)/i;
+  function vcRefused(t) {
+    var x = String(t == null ? '' : t).replace(/<(think|thinking)\b[\s\S]*?<\/\1>/gi, '').trim();
+    if (!x || x.length > 1500) return false;
+    if (/[§|｜]|[\[【]\s*(接听|拒绝|画面)\s*[\]】]/.test(x)) return false;
+    if (x.split(/\n/).filter(function (l) { return l.trim(); }).length >= 6) return false;
+    var head = x.replace(/^[\s"'“”‘’「『*_>#\-]+/, '');
+    return VC_RF_OPEN.test(head) || VC_RF_OPEN_ZH.test(head) || VC_RF_POLICY.test(x);
+  }
+  function callFeature(k, op) { return callCn(k.mode) + ' · ' + ({ invite: '拨号', turn: '说话', summary: '通话纪要' }[op] || op) + '（' + k.name + '）'; }
+  // 拦下的拒绝：拨号 / 说话弹手机的拒绝小卡；纪要只记进「AI 拒绝记录」不弹（SD：挂断以后的事，玩家没在等）
+  function callRefusal(k, op, text) {
+    var main = !String(cfg.apiurl || '').trim();
+    var x = { ts: Date.now(), feature: callFeature(k, op) + ' · 长拒绝，没自动重发', route: main ? 'main' : 'indep', model: main ? tavernModelName() : String(cfg.model || '').slice(0, 100), retry: { tried: false, why: 'long' }, first: String(text || '').slice(0, 8000) };
+    try { if (op === 'summary') { rfLogAdd(x); rfLogBtnSync(); } else showRefusal(x); } catch (e) {}
+    console.log('[狸猫机] ' + x.feature + '：AI 回的是拒绝，这一步不算：', String(text || '').slice(0, 200));
+  }
+
+  // ── 通话屏 ──
+  function callAvaHtml(c) {
+    var u = c ? catUrl(c.avatar) : '', t = c && /^#[0-9a-f]{6}$/i.test(String(c.theme || '')) ? c.theme : '#8a7d70';
+    return u ? '<div class="tk-callava" style="background-image:url(\'' + u + '\')"></div>' : '<div class="tk-callava ini" style="background-color:' + t + '">' + esc(String((c && c.name) || '?').slice(0, 1)) + '</div>';
+  }
+  function callBgHtml(c) { var u = c ? catUrl(c.avatar) : ''; if (!u) { try { u = wallSources()[0] || ''; } catch (e) { u = ''; } } return u ? '<div class="tk-callbg" style="background-image:url(\'' + u + '\')"></div>' : ''; }
+  function callSubsHtml(lines) {
+    return lines.map(function (l) {
+      if (l.k === 'scene') return '<div class="tk-callscene">' + esc(l.t).replace(/\n/g, '<br>') + '</div>';
+      return '<div class="tk-sub' + (l.w === 'me' ? ' me' : '') + '">' + esc(l.t) + (l.zh ? '<div class="zh">' + esc(l.zh) + '</div>' : '') + '</div>';
+    }).join('');
+  }
+  function callStatusText(k) { if (k.phase === 'ringing') return '正在呼叫…'; if (k.busy) return 'TA 在说话…'; return callDur((Date.now() - k.startAt) / 1000); }
+  function callScreenEl() {
+    if (_callEl && _callEl.isConnected) return _callEl;
+    var sc = rfScreen(); if (!sc) return null;
+    _callEl = DOC.createElement('div'); _callEl.id = NS + '-call'; _callEl.className = 'tk-call';
+    _callEl.addEventListener('click', onCallClick);
+    sc.appendChild(_callEl);
+    return _callEl;
+  }
+  function callUiRemove() {
+    if (_callTick) { clearInterval(_callTick); _callTick = null; }
+    if (_callEl && _callEl.parentNode) _callEl.parentNode.removeChild(_callEl);
+    _callEl = null; _callPop = false;
+  }
+  function callNote(t) { if (_call) _call.note = t || ''; var n = _callEl && _callEl.querySelector('.tk-callnote'); if (n) n.textContent = t || ''; }
+  function drawCall() {
+    var k = _call; if (!k) return;
+    var el = callScreenEl(); if (!el) return;
+    var c = findContact(k.cid) || { name: k.name };
+    var video = k.mode === 'video' && k.phase === 'active';
+    el.className = 'tk-call' + (video ? ' video' : '') + (k.lines.length ? ' talking' : '') + (_vcq.running ? ' speaking' : '');
+    var subs = callSubsHtml(k.lines);
+    if (k.busy && k.phase === 'active') subs += '<div class="tk-sub tk-subwait"><i></i><i></i><i></i></div>';
+    var lastThem = k.lines.length && k.lines[k.lines.length - 1].w === 'them';
+    var roll = (k.phase === 'active' && !k.busy && lastThem) ? '<button type="button" class="tk-callroll" data-ca="reroll" title="让 TA 重说这一段" aria-label="让 TA 重说这一段">' + CALL_ICO('reroll') + '</button>' : '';
+    var pip = video ? '<div class="tk-callpip">我</div>' : '';
+    var btns = k.phase === 'ringing'
+      ? '<div class="tk-callmid one"><button type="button" class="tk-callbtn hang" data-ca="hang"><i>' + CALL_ICO('hang') + '</i><span>取消</span></button></div>'
+      : '<div class="tk-callmid"><button type="button" class="tk-callbtn" data-ca="mic"' + (k.busy ? ' disabled' : '') + '><i>' + CALL_ICO('mic') + '</i><span>说话</span></button>' +
+        '<button type="button" class="tk-callbtn hang" data-ca="hang"><i>' + CALL_ICO('hang') + '</i><span>挂断</span></button></div>';
+    var pop = _callPop ? '<div class="tk-callscrim"><div class="tk-callpop" role="dialog" aria-label="说话"><textarea rows="4" maxlength="500" placeholder="想说什么…（可以换行）"></textarea>' +
+      '<div class="tk-callpbtn"><button type="button" data-ca="popno">算了</button><button type="button" class="yes" data-ca="popok">发送</button></div></div></div>' : '';
+    el.innerHTML = callBgHtml(c) + '<div class="tk-callbody">' + roll + pip +
+      '<div class="tk-calltop">' + callAvaHtml(c) + '<div class="tk-callname">' + esc(c.name) + '</div><div class="tk-callstatus">' + esc(callStatusText(k)) + '</div></div>' +
+      '<div class="tk-callsubs">' + subs + '</div>' + (k.phase === 'ringing' ? '<div class="tk-cwait">等 TA 接…</div>' : '') +
+      '<div class="tk-callnote" aria-live="polite">' + esc(k.note || '') + '</div>' + btns + '</div>' + pop;
+    var box = el.querySelector('.tk-callsubs'); if (box) box.scrollTop = box.scrollHeight;
+    if (_callPop) { var ta = el.querySelector('textarea'); if (ta) setTimeout(function () { try { ta.focus(); } catch (e) {} }, 30); }
+    if (k.phase === 'active' && !_callTick) {
+      _callTick = setInterval(function () {
+        if (!_call || !_callEl) { clearInterval(_callTick); _callTick = null; return; }
+        var s = _callEl.querySelector('.tk-callstatus'); if (s) s.textContent = callStatusText(_call);
+      }, 1000);
+    }
+  }
+  function onCallClick(e) {
+    e.stopPropagation();   // 别让下面的手机当成点了别处
+    var b = e.target && e.target.closest ? e.target.closest('[data-ca]') : null; if (!b) return;
+    var a = b.getAttribute('data-ca');
+    if (a === 'hang') hangupCall();
+    else if (a === 'mic') { if (_call && !_call.busy && _call.phase === 'active') { _callPop = true; drawCall(); } }
+    else if (a === 'popno') { _callPop = false; drawCall(); }
+    else if (a === 'popok') { var ta = _callEl && _callEl.querySelector('textarea'), txt = ta ? ta.value : ''; _callPop = false; callSay(txt); }
+    else if (a === 'reroll') callReroll();
+    else if (a === 'close') callUiRemove();
+  }
+
+  // ── 通话流程 ──
+  // 私聊 ＋ 里的「📞 通话」（宿主 renderChat 的钩子 callChatMount）：两个键，点了拨
+  function callChatMount(cid) {
+    var more = $('more'), c = findContact(cid); if (!more || !c) return;
+    var tabs = more.querySelector('.tk-tabs'); if (!tabs || tabs.querySelector('[data-t="cl"]')) return;
+    tabs.insertAdjacentHTML('beforeend', '<div class="tk-tab" data-t="cl">\u{1F4DE} 通话</div>');
+    more.insertAdjacentHTML('beforeend', '<div class="tk-form" data-f="cl"><div class="tk-clgo"><button type="button" class="tk-go tk-clbtn" data-call="audio">' + CALL_ICO('call') + '<span>语音通话</span></button>' +
+      '<button type="button" class="tk-go tk-clbtn v" data-call="video">' + CALL_ICO('vcall') + '<span>视频通话</span></button></div>' +
+      '<div class="tk-tip">拨号时 TA 决定接不接，接了你说一句 TA 回一句，挂断后记一份通话纪要；每一步消耗 1 次回复。</div></div>');
+    var tab = tabs.querySelector('[data-t="cl"]');
+    tab.addEventListener('click', function () {
+      more.querySelectorAll('.tk-tab').forEach(function (q) { q.classList.toggle('on', q === tab); });
+      more.querySelectorAll('.tk-form').forEach(function (f) { f.classList.toggle('on', f.dataset.f === 'cl'); });
+    });
+    more.querySelectorAll('[data-call]').forEach(function (b) { b.addEventListener('click', function () { closeMore(); startCall(cid, b.getAttribute('data-call')); }); });
+    var pl = $('plus'); if (pl && pl.title.indexOf('通话') < 0) pl.title = pl.title + ' / 通话';
+    callSweep(cid);
+    if (_call && _call.cid === cid && (!_callEl || !_callEl.isConnected)) drawCall();
+  }
+  // 刷新页面 / 换过聊天时还挂着的那通：内存里没了，存档里有头无尾 → 收成「通话中断」（记录和那一行同一笔写，不会写两遍）
+  function callSweep(cid) {
+    var rows = [];
+    if (!callRecs(cid).some(function (r) { return r && r.status === 'active' && !(_call && _call.id === r.id); })) return;   // 平常什么都不写
+    updatePhone(function (p) {
+      var a = p.calls && Array.isArray(p.calls[cid]) ? p.calls[cid] : null; if (!a) return;
+      a.forEach(function (r) {
+        if (!r || r.status !== 'active' || (_call && _call.id === r.id)) return;
+        r.status = 'interrupted';
+        var row = { sender: 'user', kind: 'call', mode: r.mode, callId: r.id, text: '通话中断', time: hhmm(), d: stampD(), id: 'k' + Date.now() + rows.length };
+        rows.push(row);
+        histCap(p, cid, (Array.isArray(p['h_' + cid]) ? p['h_' + cid] : []).concat([row]));
+      });
+    }).then(function () { if (rows.length) { if (viewing(cid)) rows.forEach(function (r) { appendMsg(r); }); refreshInjection(); } });
+  }
+  function startCall(cid, mode) {
+    var c = findContact(cid); if (!c) return;
+    if (_call) { phoneToast('warning', '还在和 ' + _call.name + ' 通话', phoneName()); drawCall(); return; }
+    if (generating) { phoneToast('warning', '手机正忙（有人在回消息），等它回完再打', phoneName()); return; }
+    vcWake(true); vcUnlockOn();                // 手势里把声音建好（回铃音、iOS 解锁）
+    _call = { id: 'c' + Date.now().toString(36), cid: cid, name: c.name, mode: mode === 'video' ? 'video' : 'audio', phase: 'ringing', busy: true,
+      startAt: Date.now(), time: hhmm(), d: stampD(), lines: [], note: '', gen: _vcGen };
+    _callPop = false;
+    drawCall(); vcRingStart(); vcWatchOn();
+    callAsk('invite', '');
+  }
+  async function callAsk(op, says) {
+    var k = _call; if (!k) return;
+    var tok = ++_callTok; k.tok = tok;
+    var to = null, out;
+    try {
+      var prompt = await callPrompt(k, op, says);
+      if (_call !== k || k.tok !== tok) return;
+      _vcTrace.push('gen:' + op);
+      var rep = {};   // phoneGenerate 自己认出来的短拒绝（它已经弹了拒绝小卡）：这里只要知道「是被拒了」，通话屏上那句提示照实说
+      out = await Promise.race([
+        phoneGenerate(prompt, { feature: callFeature(k, op), noWatch: true, report: rep }).then(function (t) { return { text: t, refused: !t && (rep.attempts || []).some(function (a) { return a && a.refused; }) }; }, function (e) { return { err: e }; }),
+        new Promise(function (res) { to = setTimeout(function () { res({ timeout: true }); }, 300000); })
+      ]);
+    } catch (e) { out = { err: e }; }
+    clearTimeout(to);
+    if (_call !== k || k.tok !== tok) return;   // 挂断了 / 换了一通 / 又说了一句：这次的结果不要
+    callResult(k, op, out || {});
+  }
+  function callResult(k, op, out) {
+    k.busy = false;
+    var text = typeof out.text === 'string' ? out.text.trim() : '', refused = !!out.refused;
+    if (text && vcRefused(text)) { callRefusal(k, op, text); text = ''; refused = true; }
+    if (!text) {
+      // 没写出来（空 / 出错 / 等太久 / 被拒）：这一步不算——不显示、不存、不念、不进纪要
+      if (!refused) console.log('[狸猫机] ' + callFeature(k, op) + '：没拿到 TA 的话' + (out.timeout ? '（等了 5 分钟）' : out.err ? '（出错了）' : '（AI 回来是空的）'));
+      if (k.phase === 'ringing') {
+        _call = null; callEnd(k);
+        phoneToast('error', refused ? 'TA 的反应 AI 没写出来，可以再拨一次或换个 AI' : '没打通：' + (out.timeout ? '等太久了' : 'TA 没有反应') + '，等一下再拨', phoneName());
+        return;
+      }
+      k.note = refused ? '这一句 AI 没写出来，可以再说一次或换个 AI' : (out.timeout ? '等太久了，再说一次试试' : 'TA 那边信号不好，再说一次试试');
+      drawCall();
+      return;
+    }
+    vcRingStop(); k.note = '';
+    if (k.phase === 'ringing') {
+      if (/^[\[【]\s*拒绝\s*[\]】]/.test(text) || /^拒绝\s*[：:]/.test(text)) {
+        var why = text.replace(/^[\[【]\s*拒绝\s*[\]】]\s*|^拒绝\s*[：:]\s*/, '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean)[0] || '';
+        why = why.split('§')[0].replace(/^["“「]+|["”」]+$/g, '').trim();
+        _call = null; callEnd(k);
+        var c = findContact(k.cid) || { id: k.cid, name: k.name };
+        var add = [callRowOf(k, '对方已拒绝')];   // 灰行在前、理由在后：先拒接才发消息（SD，Fan 10-13）
+        if (why) add.push({ sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), text: why.slice(0, 200), time: hhmm(), d: stampD() });
+        callRowsAdd(k, add);
+        phoneToast('info', c.name + ' 没接', phoneName());
+        return;
+      }
+      k.phase = 'active'; k.startAt = Date.now();
+      op = 'accepted';
+    }
+    var nl = parseCallText(text, k.mode, k.name);
+    if (!nl.length) {                            // 接了但没开口：照样接通；说话轮回了个空：这一句不算
+      if (op !== 'accepted') k.note = 'TA 那边信号不好，再说一次试试';
+      callSave(k, 'active'); drawCall(); return;
+    }
+    k.lines = k.lines.concat(nl);
+    callSave(k, 'active');
+    drawCall();
+    callSpeakLines(k, nl);
+  }
+  function callSay(text) {
+    var k = _call;
+    if (!k || k.phase !== 'active' || k.busy) { drawCall(); return; }
+    var ls = String(text || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).slice(0, 10);
+    if (!ls.length) { drawCall(); return; }
+    ls.forEach(function (l) { k.lines.push({ w: 'me', k: 'line', t: l.slice(0, 500) }); });
+    k.busy = true; k.note = '';
+    vcSpeechStop();                              // 打断 TA 正在念的
+    drawCall(); callSave(k, 'active');
+    callAsk('turn', ls.join('\n'));
+  }
+  // 重说：弹掉 TA 最近一段，带着{{user}}最后那句的语境原地重来
+  function callReroll() {
+    var k = _call; if (!k || k.phase !== 'active' || k.busy) return;
+    var n = 0; while (k.lines.length && k.lines[k.lines.length - 1].w === 'them') { k.lines.pop(); n++; }
+    if (!n) return;
+    vcSpeechStop();
+    k.busy = true; k.note = ''; drawCall();
+    callAsk('turn', '');
+  }
+  function hangupCall() {
+    var k = _call; if (!k) return;
+    _call = null; _callTok++;
+    callEnd(k);
+    if (k.phase === 'active') {
+      var dur = callDur((Date.now() - k.startAt) / 1000);
+      callSave(k, 'ended', dur).then(function () { return callRowsAdd(k, [callRowOf(k, '通话时长 ' + dur)]); }).then(function () { if (k.lines.length) callSummary(k); });
+    } else callRowsAdd(k, [callRowOf(k, '已取消')]);
+  }
+  // 收起通话屏：声音全停、电话音效（响铃中挂 / 被拒 = 三声忙音，通着挂 = 一声）
+  function callEnd(k) {
+    var ringing = k.phase === 'ringing';
+    vcSpeechStop(); vcRingStop(); vcKeep(false);
+    _vcq.fails = 0; _vcq.gaveUp = false; _vcq.id = '';
+    callUiRemove();
+    if (ringing) vcBusyTone(); else vcEndBeep();
+    // 没配语音的玩家：电话音效放完就把声音和监听收掉（和以前一样什么都不挂着）
+    if (!vcCfg()) {
+      clearTimeout(_vcIdle);
+      _vcIdle = setTimeout(function () { _vcIdle = null; if (_call || vcCfg()) return; vcUnlockOff(); if (_vctx) { try { _vctx.close(); } catch (e) {} _vctx = null; } }, 2500);
+    }
+  }
+  var _vcIdle = null;
+  function callRowOf(k, text) { return { sender: 'user', kind: 'call', mode: k.mode, callId: k.id, text: text, time: hhmm(), d: stampD(), id: 'k' + Date.now() + Math.floor(Math.random() * 1000) }; }
+  // 加进聊天记录：在写队列里往最新那一份末尾加（不算攒着的、不让 TA 回）；换过聊天就不写（那是别的聊天了）
+  function callRowsAdd(k, rows) {
+    if (k.gen !== _vcGen) return Promise.resolve();
+    return histAppend(k.cid, rows, 0).then(function () {
+      if (k.gen !== _vcGen) return;
+      if (viewing(k.cid)) rows.forEach(function (r) { appendMsg(r); });
+      refreshInjection();
+    });
+  }
+  // 一通电话落档（同 id 覆盖，留着已有的纪要；每人最近 10 通）
+  function callSave(k, status, dur) {
+    if (k.gen !== _vcGen) return Promise.resolve();
+    var rec = { id: k.id, mode: k.mode, time: k.time, d: k.d, startTs: k.startAt, dur: dur || '', status: status,
+      lines: k.lines.map(function (l) { var o = { w: l.w, k: l.k, t: l.t }; if (l.zh) o.zh = l.zh; return o; }) };
+    return updatePhone(function (p) {
+      if (!p.calls || typeof p.calls !== 'object' || Array.isArray(p.calls)) p.calls = {};
+      var a = Array.isArray(p.calls[k.cid]) ? p.calls[k.cid] : [], hit = false;
+      for (var i = a.length - 1; i >= 0; i--) if (a[i] && a[i].id === rec.id) { if (a[i].summary) rec.summary = a[i].summary; a[i] = rec; hit = true; break; }
+      if (!hit) a.push(rec);
+      p.calls[k.cid] = a.length > 10 ? a.slice(-10) : a;
+    });
+  }
+  // 挂断后写纪要（一次调用，后台；手机正忙就等它忙完，最多 2 分钟）。没写出来 / 被拒 → 不写，回看和提示词用原文
+  async function callSummary(k) {
+    for (var i = 0; i < 120 && generating && k.gen === _vcGen; i++) await sleep(1000);
+    if (k.gen !== _vcGen) return;
+    var c = findContact(k.cid) || { name: k.name }, kind = callCn(k.mode);
+    var prompt = '把以下' + kind + '记录整理成通话纪要（400 字以内，以说清为准）：本次通话的主题、谈到了什么、发生了什么、约定与承诺、未了的情绪和话题。中立第三人称记述（"两人谈到……"），不评价。只输出纪要本身。\n\n' +
+      '【' + kind + '记录 · ' + c.name + ' 和 {{user}}】\n' + callTranscript(c.name, k.lines);
+    var t = '';
+    _vcTrace.push('gen:summary');
+    try { t = await phoneGenerate(prompt, { raw: true, noWatch: true, feature: callFeature(k, 'summary') }); } catch (e) { t = ''; }
+    t = String(t || '').trim();
+    if (!t || k.gen !== _vcGen) return;
+    if (vcRefused(t)) { callRefusal(k, 'summary', t); return; }
+    await updatePhone(function (p) { var a = p.calls && Array.isArray(p.calls[k.cid]) ? p.calls[k.cid] : []; for (var j = a.length - 1; j >= 0; j--) if (a[j] && a[j].id === k.id) { a[j].summary = t.slice(0, 1200); break; } });
+    refreshInjection();
+  }
+  // 点聊天里那一行：回看那通电话（只读）
+  function reviewCall(cid, id) {
+    if (_call) { drawCall(); return; }
+    var f = callFind(id), rec = f && f.rec;
+    if (!rec || !(rec.lines || []).length) { phoneToast('info', '这通电话没有留下通话内容', phoneName()); return; }
+    var c = findContact(f.cid) || { name: '' }, el = callScreenEl(); if (!el) return;
+    el.className = 'tk-call review talking';
+    el.innerHTML = callBgHtml(c) + '<div class="tk-callbody"><button type="button" class="tk-callx" data-ca="close" title="关上" aria-label="关上">✕</button>' +
+      '<div class="tk-calltop">' + callAvaHtml(c) + '<div class="tk-callname">' + esc(c.name) + '</div>' +
+      '<div class="tk-callstatus">' + esc(callCn(rec.mode) + (rec.dur ? ' · ' + rec.dur : '') + (rec.status === 'interrupted' ? ' · 中断' : '') + (rec.d || rec.time ? ' · ' + [rec.d, rec.time].filter(Boolean).join(' ') : '')) + '</div></div>' +
+      '<div class="tk-callsubs">' + callSubsHtml(rec.lines) + '</div>' +
+      (rec.summary ? '<div class="tk-callsum"><b>通话纪要</b>' + esc(rec.summary) + '</div>' : '') + '</div>';
+    var box = el.querySelector('.tk-callsubs'); if (box) box.scrollTop = box.scrollHeight;
+  }
+  // 念 TA 刚说的（配了语音、开着「电话里念出 TA 的话」才念；[画面] 行不念）
+  function callSpeakLines(k, nl) {
+    var tc = vcCallCfg(); if (!tc) return;
+    if (_vcq.id && _vcq.id !== k.id) { vcSpeechStop(); _vcq.fails = 0; _vcq.gaveUp = false; }
+    if (_vcq.gaveUp) return;
+    _vcq.id = k.id;
+    vcKeep(true);
+    nl.forEach(function (l) { if (!l || l.w !== 'them' || (l.k || 'line') !== 'line') return; var t = vcSpokenCall(l.t); if (t) _vcq.items.push({ text: t, cid: k.cid, cue: l.cue || '' }); });
+    if (_vcq.items.length && !_vcq.running) vcRun();
+  }
+
+  // ══════ 收摊：换聊天 / 脚本卸载 / 这一份被另一份接手（_live 变 false）══════
+  var _vcWatch = null;
+  function vcWatchOn() {
+    if (_vcWatch) return;
+    _vcWatch = setInterval(function () {
+      try {
+        if (typeof _live !== 'undefined' && !_live) { vcTeardown(); return; }   // 歇着了（另一份手机接手）：面板已经收了，声音也停
+        if (_call && (!_callEl || !_callEl.isConnected) && rfScreen()) drawCall();   // 面板被重建过：通话屏补回来
+        if (_vb.key) { var el = vbEl(); if (el && !el.classList.contains('tk-vwait') && !el.classList.contains('playing')) vbMark(_vb.src || _vb.au ? 'play' : 'wait'); }
+        if (!_call && !_vb.key && !_vb.src && !_vb.au && !_vcq.running) { clearInterval(_vcWatch); _vcWatch = null; }
+      } catch (e) {}
+    }, 800);
+  }
+  function vcTeardown() {
+    if (_call) { var k = _call; _call = null; _callTok++; k.gen = -1; }
+    callUiRemove(); vcStopAll(); vcRingStop(); vcKeep(false);
+    _vcq.fails = 0; _vcq.gaveUp = false; _vcq.id = '';
+    if (_vcWatch) { clearInterval(_vcWatch); _vcWatch = null; }
+    if (_vcIdle) { clearTimeout(_vcIdle); _vcIdle = null; }
+    vcUnlockOff();
+    if (_vctx) { try { _vctx.close(); } catch (e) {} _vctx = null; }
+  }
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _vcGen++; vcTeardown(); }); } catch (e) {}
+  try { window.addEventListener('pagehide', vcTeardown); window.addEventListener('unload', vcTeardown); } catch (e) {}
+  try { if (vcCfg()) vcUnlockOn(); } catch (e) {}
+
+  APP_CSS.push(
+    // 语音条：合成中（波形淡淡地闪）/ 在放（宿主自带的 .playing 波形动画）/ 没读出来
+    P + ' .tk-bub.vc.tk-vwait .vc-wave i{animation:' + NS + '-vwait 1s ease-in-out infinite;opacity:.3}',
+    P + ' .tk-bub.vc.tk-vwait .vc-wave i:nth-child(2n){animation-delay:.2s}',
+    '@keyframes ' + NS + '-vwait{0%,100%{opacity:.22}50%{opacity:.75}}',
+    P + ' .tk-bub.vc.tk-vplay{box-shadow:0 0 0 2px var(--sky-soft),0 1px 2px rgba(42,34,26,.08)}',
+    P + ' .tk-bub.vc.tk-vplay .vc-play{font-size:0;opacity:1;display:inline-flex;align-items:center}',
+    P + ' .tk-bub.vc.tk-vplay .vc-play::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--sky)}',
+    P + ' .tk-bub.vc.tk-vplay .vc-wave i{background:var(--sky);opacity:.85}',
+    P + ' .tk-vfail{display:flex;flex-direction:column;gap:1px;margin-top:3px;font-size:11px;color:#b5424f;cursor:pointer;max-width:100%}',
+    P + ' .tk-vfail b{font-weight:600;text-decoration:underline;text-underline-offset:2px}', P + ' .tk-vfail small{font-size:10.5px;color:var(--ink3);overflow-wrap:anywhere}',
+    // 聊天里那一行通话
+    P + ' .tk-callrow{cursor:pointer}', P + ' .tk-callrow span{display:inline-flex;align-items:center;gap:5px}',
+    P + ' .tk-callrow svg{width:13px;height:13px;flex:none;opacity:.7}',
+    // ＋ 里的通话键
+    P + ' .tk-more .tk-clgo{display:flex;gap:8px}',
+    P + ' .tk-more .tk-clbtn{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg,#86D0AA,#41A77B)}',
+    P + ' .tk-more .tk-clbtn.v{background:linear-gradient(135deg,#7BAFD4,#5B93D6)}', P + ' .tk-more .tk-clbtn svg{width:17px;height:17px;flex:none}',
+    // 设置 / 资料页
+    P + ' .tk-vset .tk-vh{font-size:10.5px;color:var(--ink3);font-weight:400}', P + ' .tk-vset .tk-vh a,' + P + ' .tk-vset a{color:var(--sky)}',
+    P + ' .tk-vrow{display:flex;gap:8px}', P + ' .tk-vrow .tk-f{flex:1;min-width:0}',
+    P + ' .tk-vpicks .tk-pill{font-size:11.5px;padding:4px 10px}',
+    // 📞 通话屏：盖住手机屏幕（状态栏和底下横条留在上面），暗底、毛玻璃字幕、圆键；背景是 TA 的头像（没有就用壁纸）糊开
+    P + ' .tk-call{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;padding:46px 0 24px;color:#fff;overflow:hidden;isolation:isolate;' +
+      'background:radial-gradient(120% 75% at 50% 12%,#4a3f58 0%,#2a2433 52%,#17141d 100%)}',
+    P + '.narrow .tk-call{padding-top:40px}',
+    P + ' .tk-callbg{position:absolute;inset:-28px;z-index:-1;background-size:cover;background-position:center;filter:blur(22px) saturate(1.15);opacity:.42;pointer-events:none}',
+    P + ' .tk-call.video .tk-callbg{inset:-6px;filter:blur(3px) saturate(1.05);opacity:.78}',
+    P + ' .tk-call.video::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(20,16,26,.2),rgba(20,16,26,.42) 52%,rgba(15,12,20,.86))}',
+    P + ' .tk-callbody{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:0 16px;position:relative}',
+    P + ' .tk-calltop{flex:none;display:flex;flex-direction:column;align-items:center;gap:7px;margin-top:22px}',
+    P + ' .tk-call.talking .tk-calltop{margin-top:4px;gap:5px}',
+    P + ' .tk-callava{width:88px;height:88px;border-radius:50%;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:600;color:#fff;' +
+      'box-shadow:0 0 0 3px rgba(255,255,255,.16),0 6px 22px rgba(0,0,0,.4);transition:box-shadow .3s,width .2s,height .2s}',
+    P + ' .tk-call.talking .tk-callava{width:56px;height:56px;font-size:22px}',
+    P + ' .tk-call.video .tk-callava{display:none}',
+    P + ' .tk-call.speaking .tk-callava{box-shadow:0 0 0 3px rgba(255,255,255,.22),0 0 0 9px rgba(243,199,205,.3),0 6px 22px rgba(0,0,0,.4)}',
+    P + ' .tk-callname{font-size:19px;font-weight:600;text-shadow:0 1px 6px rgba(0,0,0,.45);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-callstatus{font-size:13px;color:rgba(255,255,255,.72);min-height:18px;font-variant-numeric:tabular-nums;text-align:center}',
+    P + ' .tk-callsubs{flex:1;min-height:0;width:100%;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding:6px 2px;scrollbar-width:none}',
+    P + ' .tk-callsubs::-webkit-scrollbar{display:none}', P + ' .tk-callsubs::before{content:"";flex:1 1 auto;min-height:0}',
+    P + ' .tk-sub{flex:none;max-width:85%;align-self:flex-start;font-size:13.5px;line-height:1.5;color:#fff;padding:7px 12px;border-radius:16px 16px 16px 6px;background:rgba(22,18,28,.52);' +
+      'border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);word-break:break-word}',
+    P + ' .tk-sub.me{align-self:flex-end;border-radius:16px 16px 6px 16px;background:rgba(243,199,205,.30);border-color:rgba(255,220,228,.4)}',
+    P + ' .tk-sub .zh{font-size:11.5px;color:rgba(255,255,255,.6);margin-top:3px;line-height:1.45}',
+    P + ' .tk-callscene{flex:none;align-self:flex-start;max-width:88%;font-size:12px;line-height:1.55;color:rgba(255,255,255,.72);font-style:italic;padding:1px 4px;text-shadow:0 1px 4px rgba(0,0,0,.6)}',
+    P + ' .tk-subwait{display:flex;gap:4px;padding:11px 13px}',
+    P + ' .tk-subwait i{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.7);animation:' + NS + '-cdot 1.2s infinite ease-in-out}',
+    P + ' .tk-subwait i:nth-child(2){animation-delay:.18s}', P + ' .tk-subwait i:nth-child(3){animation-delay:.36s}',
+    '@keyframes ' + NS + '-cdot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-2px)}}',
+    P + ' .tk-cwait{flex:none;color:rgba(255,255,255,.72);font-size:13px}',
+    P + ' .tk-callnote{flex:none;min-height:15px;max-width:100%;font-size:11.5px;line-height:1.4;color:rgba(255,226,232,.88);text-align:center}',
+    P + ' .tk-callmid{flex:none;display:flex;justify-content:space-between;align-items:center;width:100%;padding:2px 34px 0}', P + ' .tk-callmid.one{justify-content:center}',
+    P + ' .tk-callbtn{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;color:rgba(255,255,255,.9);font-size:11px;cursor:pointer;padding:0;font-family:inherit}',
+    P + ' .tk-callbtn i{width:56px;height:56px;border-radius:50%;background:rgba(255,252,250,.94);box-shadow:0 3px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-style:normal}',
+    P + ' .tk-callbtn.hang i{background:#e5484d}', P + ' .tk-callbtn[disabled]{opacity:.45;cursor:default}',
+    P + ' .tk-callbtn:focus-visible i{outline:2px solid #f3c7cd;outline-offset:3px}',
+    P + ' .tk-callroll,' + P + ' .tk-callx{position:absolute;top:0;right:12px;z-index:5;width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px;font-family:inherit;padding:0}',
+    P + ' .tk-call.video .tk-callroll{right:82px}',
+    P + ' .tk-callpip{position:absolute;top:0;right:12px;width:60px;height:82px;border-radius:12px;background:rgba(30,26,36,.82);border:1px solid rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;' +
+      'font-size:18px;font-weight:600;color:rgba(255,255,255,.75);z-index:4;box-shadow:0 3px 12px rgba(0,0,0,.35)}',
+    P + ' .tk-callsum{flex:none;width:100%;max-height:34%;overflow-y:auto;font-size:12px;line-height:1.55;color:rgba(255,255,255,.82);padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)}',
+    P + ' .tk-callsum b{display:block;font-size:10.5px;letter-spacing:.1em;color:rgba(255,226,232,.85);margin-bottom:3px}',
+    P + ' .tk-callscrim{position:absolute;inset:0;background:rgba(10,8,14,.42);display:flex;align-items:center;justify-content:center;z-index:50}',
+    P + ' .tk-callpop{width:268px;max-width:calc(100% - 36px);border-radius:16px;background:rgba(40,34,48,.96);color:#fff;padding:14px 14px 12px;box-shadow:0 12px 34px rgba(0,0,0,.5)}',
+    P + ' .tk-callpop textarea{display:block;width:100%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:10px;color:#fff;-webkit-text-fill-color:#fff;caret-color:#fff;' +
+      'padding:9px 11px;font-size:13.5px;line-height:1.55;resize:none;outline:none;font-family:inherit;color-scheme:dark}',
+    P + ' .tk-callpop textarea::placeholder{color:rgba(255,255,255,.5);-webkit-text-fill-color:rgba(255,255,255,.5)}',
+    P + ' .tk-callpbtn{display:flex;gap:8px;margin-top:10px}',
+    P + ' .tk-callpbtn button{flex:1;border:0;border-radius:10px;height:34px;font-size:13.5px;cursor:pointer;background:rgba(255,255,255,.13);color:#fff;font-family:inherit}',
+    P + ' .tk-callpbtn button.yes{background:linear-gradient(135deg,#F7CCD5,#E89AAE);color:#4a1f2c;font-weight:600}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-bub.vc.tk-vwait .vc-wave i,' + P + ' .tk-subwait i{animation:none}' + P + ' .tk-callava{transition:none}}'
+  );
+
+  // 测试台用：页面上事先放了 __voiceTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
+  try {
+    if (typeof VIEW.__voiceTestHook === 'function') VIEW.__voiceTestHook({ vcCfg: vcCfg, vcSaved: vcSaved, vcClean: vcClean, ttsCfgOf: ttsCfgOf, vcVoiceFor: vcVoiceFor, vcSpoken: vcSpoken, vcSpokenCall: vcSpokenCall,
+      vcRefused: vcRefused, parseCallText: parseCallText, callRules: callRules, callPrompt: callPrompt, callMemo: callMemo, callMsgText: callMsgText, voiceInjectionText: voiceInjectionText,
+      call: function () { return _call; }, trace: function () { return _vcTrace.slice(); }, ctx: function () { return _vctx; }, vb: function () { return _vb; }, cacheKeys: function () { return Object.keys(_vbCache); },
+      teardown: vcTeardown, watch: function () { return !!_vcWatch; }, unlock: function () { return !!_vcUnlock; }, CALL_SCENE: CALL_SCENE, setSceneOn: function (v) { CALL_SCENE_ON = !!v; } });
+  } catch (e) {}
+  // <<< fragment:voice
+
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
   //  屏幕里放这张卡的封面（和手机壁纸同一个来源 wallSources()）；顶上两只很小的狸猫耳朵；左上角挂一颗小心心。
@@ -9796,11 +11948,14 @@
           '</div></div>' +
           '<div class="tk-f"><label>模型</label><input id="' + NS + '-f-model" placeholder="留空用默认" value="' + esc(c.model || '') + '" autocomplete="off" name="tk-api-model"></div>' +
           '<div class="tk-pills" id="' + NS + '-f-models"></div>' +
-          '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-b-models">获取模型列表</button><button class="tk-btn" id="' + NS + '-b-test">测试</button><button class="tk-btn pri" id="' + NS + '-b-save">保存</button></div>' +
+          '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-b-models">获取模型列表</button><button class="tk-btn pri" id="' + NS + '-b-save">保存</button></div>' +
           '<div class="tk-note" id="' + NS + '-note"></div>' +
+          '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-b-check">检查一下能不能用</button></div>' +
+          '<p class="tk-hint">发一句很短的话，走手机平时找 AI 的同一条路，看看手机在你现在的 AI 和预设下能不能用；不对劲时告诉你哪里不对。消耗 1 次回复。</p>' +
         '</div>' +
+        (typeof voiceSettingsHtml === 'function' ? voiceSettingsHtml() : '') +   // 语音（§4v）
         '<div class="tk-card"><h3>提示词</h3>' +
-          '<p><b>手机自带</b>：手机用自己那段创作说明，又快又省。<b>跟着预设</b>：改成带上你当前预设里开着的提示词，慢、费 token，回复格式也可能被预设带偏；自带的那段在你接的 AI 上不好使时再试它。</p>' +
+          '<p><b>手机自带</b>：手机用自己那段创作说明，又快又省；AI 要是不肯写，手机会用你的预设再问一次。<b>跟着预设</b>：改成带上你当前预设里开着的提示词，慢、费 token，回复格式也可能被预设带偏；自带的那段在你接的 AI 上不好使时再试它。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.preset !== true ? ' on' : '') + '" id="' + NS + '-pr-off">手机自带</span><span class="tk-pill' + (c.preset === true ? ' on' : '') + '" id="' + NS + '-pr-on">跟着预设</span></div>' +
         '</div>' +
         '<div class="tk-card"><h3>手机读多少正文</h3>' +
@@ -9826,6 +11981,7 @@
         '<div class="tk-card"><h3>记录</h3><p>聊天记录存在当前这个聊天里，换聊天各自独立。</p>' +
           '<div class="tk-btns"><button class="tk-btn warn" id="' + NS + '-b-clear">清空本聊天的手机记录</button></div>' +
         '</div>' +
+        reportCardHtml() +
         howtoCardHtml() +
         aboutHtml() +
       '</div>';
@@ -9858,16 +12014,13 @@
         note('共 ' + list.length + ' 个模型，点一个填入', 'ok');
       } catch (e) { note('获取失败：' + (e && e.message ? e.message : e), 'bad'); }
     });
-    $('b-test').addEventListener('click', async function () {
-      saveCfg(readForm()); note('测试中…');
-      var t0 = Date.now();
-      try {
-        var req = { ordered_prompts: [{ role: 'system', content: '只回复两个字：收到' }, { role: 'user', content: '在吗' }], should_silence: true, max_chat_history: 0 };
-        var api = customApi(); if (api) req.custom_api = api;
-        var r = await generateRaw(req);
-        var txt = typeof r === 'string' ? r : (r && r.content) || '';
-        note(txt ? '连上了（' + ((Date.now() - t0) / 1000).toFixed(1) + 's）：' + txt.trim().slice(0, 40) : '连上了，但 AI 没说话', txt ? 'ok' : 'bad');
-      } catch (e) { note('失败：' + (e && e.message ? e.message : e), 'bad'); }
+    // 检查一下能不能用（§4k）：先存表单（检查的就是现在填的这套），发一次，弹结果卡
+    $('b-check').addEventListener('click', async function () {
+      var btn = this; if (btn.disabled) return;
+      saveCfg(readForm()); btn.disabled = true; var lab = btn.textContent; btn.textContent = '检查中…'; note('');
+      try { var x = await phoneCheck(); _lastCheck = x; if (!showCheck(x)) note(checkView(x).head, checkView(x).ok ? 'ok' : 'bad'); }
+      catch (e) { note('检查没做完：' + (e && e.message ? e.message : e), 'bad'); }
+      finally { btn.disabled = false; btn.textContent = lab; }
     });
     $('plotn').querySelectorAll('.tk-pill').forEach(function (p) {
       p.addEventListener('click', function () {
@@ -9894,6 +12047,8 @@
     bindAuthorCard();
     bindWizEntry();
     bindHowtoCard();
+    if (typeof bindVoiceSettings === 'function') bindVoiceSettings();
+    $('rp-open').addEventListener('click', function () { openReport(); });
     $('rf-log').addEventListener('click', rfLogView);
     $('pr-on').addEventListener('click', function () { var f = readForm(); f.preset = true; saveCfg(f); $('pr-on').classList.add('on'); $('pr-off').classList.remove('on'); });
     $('pr-off').addEventListener('click', function () { var f = readForm(); f.preset = false; saveCfg(f); $('pr-off').classList.add('on'); $('pr-on').classList.remove('on'); });
@@ -9902,8 +12057,8 @@
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
     $('b-clear').addEventListener('click', async function () {
-      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、围观群、人物小卡都会清掉。')) return;
-      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy)$/.test(k)) delete p[k]; }); });   // shop：拿掉的购物 app 在老存档里留的，顺手清掉
+      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、围观群、人物小卡都会清掉。')) return;
+      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls)$/.test(k)) delete p[k]; }); });   // calls：通话记录（§4v）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       _walPend = [];
       watchCancelAdopt();
       refreshInjection(); syncBadge(); note('已清空', 'ok');
@@ -10045,6 +12200,7 @@
     $('pfmore').addEventListener('click', goPf);
     // 气泡交互：点对方红包 = 领取；点语音条 = 播放动画 + 展开文字；点自己的气泡 = 撤回
     $('chat').addEventListener('click', function (e) {
+      if (typeof voiceChatClick === 'function' && voiceChatClick(e, chatId)) return;   // 配了语音：TA 的语音条播放 / 停；通话那一行回看（§4v）。没配：返回 false，下面照旧
       var rp = e.target.closest && e.target.closest('.tk-bub.rp');
       var row = e.target.closest && e.target.closest('.tk-msg');
       var mine = row && row.classList.contains('me');
@@ -10084,6 +12240,7 @@
     }
     // 小游戏（§4f）：这一局的卡片钉在聊天最上面，＋ 里的「玩游戏」，输入框跟着局势变
     if (typeof gmChatMount === 'function') { try { gmChatMount(cid); } catch (e) { console.log('[狸猫机] 小游戏卡片没画上', e); } }
+    if (typeof callChatMount === 'function') { try { callChatMount(cid); } catch (e) { console.log('[狸猫机] 通话入口没装上', e); } }   // ＋ 里的「📞 通话」（§4v）
   }
   function renderGroup(gid) {
     var g = findGroup(gid); if (!g) return showScreen('home');
@@ -10139,6 +12296,7 @@
     b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   }
   function msgHtml(m) {
+    if (m.kind === 'call' && typeof callRowHtml === 'function') return callRowHtml(m);   // 📞 通话那一行（§4v）：系统行的样子，不挂气泡皮肤
     if (m.sender === 'system') return '<div class="tk-sys' + (m.g ? ' gm-sys' : '') + '"><span>' + esc(m.text || '') + '</span></div>';   // 存下来的旁白行（小游戏的「棋盘摆好了」之类）
     var me = m.sender === 'user';
     var c = me ? null : findContact(m.sender);
@@ -10183,6 +12341,7 @@
     else area.insertAdjacentHTML('beforeend', html);
     if (m.sender !== 'system') syncRedo();
     area.scrollTop = area.scrollHeight;
+    if (typeof voiceOnAppend === 'function') { try { voiceOnAppend(m); } catch (e) {} }   // TA 的新语音条自动播放（§4v，默认关）
   }
   function showTyping() { var a = $('chat'); if (a) { a.insertAdjacentHTML('beforeend', '<div class="tk-typing" id="' + NS + '-typing"><i></i><i></i><i></i></div>'); a.scrollTop = a.scrollHeight; } }
   function hideTyping() { var t = $('typing'); if (t) t.remove(); }
@@ -10242,8 +12401,28 @@
     var s = $('send'), i = $('in'); if (!s) return;
     var n = pendingCount(chatId);
     s.classList.toggle('has', n > 0); s.setAttribute('data-n', n > 0 ? String(n) : '');
-    if (i) i.placeholder = n > 0 ? '已攒 ' + n + ' 条 · 点 ➤ 发送' : '回车先攒着 · 点 ➤ 发送';
+    // 12-03 改短：「回车先攒着 · 点 ➤ 发送」在真酒馆里（系统中文字体比测试台宽）折成两行
+    if (i) i.placeholder = n > 0 ? '已攒 ' + n + ' 条，点 ➤ 发' : '回车先攒着，点 ➤ 发';
     if (typeof gmInputHint === 'function') { try { gmInputHint(chatId); } catch (e) {} }   // 小游戏（§4f）：这局靠发消息走时换成游戏的提示
+    phFit(i);
+  }
+  // 输入框的提示只占一行（保底）：放不下就截短、末尾加「…」，完整的那句放进 aria-label。textarea 的 placeholder 不认 text-overflow，只能量了再截
+  var _phCtx = null;
+  function phFit(inp) {
+    try {
+      if (!inp || !inp.clientWidth) return;
+      var cut = inp.getAttribute('data-phcut'), full = cut && inp.placeholder === cut ? inp.getAttribute('data-phfull') : inp.placeholder;
+      if (!full) return;
+      var cs = VIEW.getComputedStyle(inp), w = inp.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 2;
+      if (!(w > 20)) return;
+      _phCtx = _phCtx || DOC.createElement('canvas').getContext('2d');
+      _phCtx.font = (cs.fontStyle || 'normal') + ' ' + (cs.fontWeight || '400') + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      var ls = parseFloat(cs.letterSpacing) || 0, fits = function (t) { return _phCtx.measureText(t).width + ls * t.length <= w; }, t = full;
+      if (!fits(t)) { while (t.length > 1 && !fits(t + '…')) t = t.slice(0, -1); t = t.replace(/[\s·，,]+$/, '') + '…'; }
+      inp.placeholder = t;
+      if (t !== full) { inp.setAttribute('data-phcut', t); inp.setAttribute('data-phfull', full); inp.setAttribute('aria-label', full); }
+      else if (cut) { inp.removeAttribute('data-phcut'); inp.removeAttribute('data-phfull'); inp.removeAttribute('aria-label'); }
+    } catch (e) {}
   }
   // 往一个会话的聊天记录末尾加几条：在写队列里拿最新的那一份加（小游戏的回话可能刚落在同一个会话里，整段写回会把它盖掉）
   function histAppend(chatId, ms, pend) {
@@ -10594,16 +12773,23 @@
   var STORY_TABLE_MAX = 1500, STORY_SUMM_MAX = 1500;    // ① ②
   var STORY_FALLBACK_N = 6, STORY_FALLBACK_LEN = 120;   // 更早的楼一条摘要都没有：最后 6 楼（只算 AI 的楼）各取开头 120 字，好歹有点远处的剧情
   var STORY_SUM_MIN = 15;              // 摘要块认出来的正文少于这么多字不算（状态栏、占位）
-  // 算「摘要」的标签名（不分大小写）；同一个名字在至少 2 楼里认出像样的摘要，才算这段聊天的摘要来源
-  var STORY_SUM_TAGS = ['summary', '摘要', '总结', '小结', '小总结', '本轮总结', 'recap', 'memory', '记忆', '剧情摘要', '事件', 'timeline', '时间线'];
+  // 算「摘要」的标签名（不分大小写）；同一个名字在至少 2 楼里认出像样的摘要，才算这段聊天的摘要来源。
+  // 12-03 补（预设分析第 3 条）：progress / current_event（泉此方 ningyao、诗羽 Utaha）、meow_FM（MoM）、MortalNotes（Mortal）、abstract（多比、fable 用sfw）、
+  // Lenitxt（LENI）、wave_summary（我即浪潮）、Anyway（Ariadne：<details><Anyway><summary>标题</summary>…</Anyway></details>）
+  var STORY_SUM_TAGS = ['summary', '摘要', '总结', '小结', '小总结', '本轮总结', 'recap', 'memory', '记忆', '剧情摘要', '事件', 'timeline', '时间线',
+    'progress', 'current_event', 'meow_FM', 'MortalNotes', 'abstract', 'Lenitxt', 'wave_summary', 'Anyway'];
   var STORY_TAG_RE = new RegExp('<(' + STORY_SUM_TAGS.join('|') + ')(?=[\\s>])[^>]*>([\\s\\S]*?)<\\/\\1\\s*>', 'gi');
   var STORY_CMT_RE = /<!--\s*(摘要|总结|小结|小总结|本轮总结|剧情摘要|summary|recap)\s*[:：]([\s\S]*?)-->/gi;
   var STORY_DETAILS_RE = /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary\s*>([\s\S]*?)<\/details\s*>/gi;
+  // <details> 的标题（一行、不长的 <summary>，夹在 <details> 里、前面可能隔着别的标签）：是标题，不是摘要（Ariadne 的「◆ Ariadne's Thread ◆」）
+  var STORY_TITLE_RE = /<summary\b[^>]*>[^\n<]{0,60}<\/summary\s*>/gi;
   // 摘要块里：键像这些的「键：值」算正文；小标题像 STORY_SUM_HEAD 的那一段整段算正文，别的小标题（角色档案 / 物品…）那一段当状态，不要
   var STORY_SUM_KEY = /^(摘要|总结|小结|小总结|本轮总结|剧情摘要|剧情|事件|经过|概要|梗概|summary|recap|events?|plot)$/i;
-  var STORY_SUM_HEAD = /摘要|总结|小结|事件|剧情|经过|梗概|时间线|大事记|summary|recap|timeline|events?|plot/i;
-  // 整块不读：思维链 / 规划 / 吐槽 / 弹幕（和 unwrapPreset 同一份名单，记忆块另算）
-  var STORY_NOISE_RE = /<(think|thinking|tucao|danmu|[a-z_]*planning[a-z_~]*)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/gi;
+  var STORY_SUM_HEAD = /摘要|总结|小结|事件|剧情|经过|梗概|时间线|大事记|笔记|summary|recap|timeline|events?|plot/i;   // 笔记：Mortal 的「Mortal笔记」
+  // 一行一条的 [键|值|值]（02-2.20 爬虫脑的 <Summary>）：这几个键那一行是摘要，别的（FileID / DateTime / NPC / Todo…）是状态
+  var STORY_BRACKET_SUM = /^(arc|plot|events?|hooks?|direction|story|summary|recap)$/i;
+  // 整块不读：思维链 / 规划 / 吐槽 / 弹幕（和 unwrapPreset 同一份名单，§2 开头 PLAN_TAGS / CHATTER_TAGS），读正文时另外跳过 SKIP_TAGS 那些块
+  var STORY_NOISE_RE = NOISE_RE;
   var STORY_KV_RE = /^([^:：\[\]\d\s][^:：\[\]]{0,9})\s*[:：]\s*([\s\S]*)$/;
   function storyTags(s) { return String(s == null ? '' : s).replace(/<!--|-->/g, '\n').replace(/```[\w-]*/g, '\n').replace(/<\/?[A-Za-z_一-鿿][^<>]{0,80}>/g, ' '); }
   // 一块摘要里认出来的正文（不像摘要 = ''）：按小标题分段；表格行 / 「键：值」行只要像摘要的那几格；大半是「键：值」的块 = 状态栏，不算
@@ -10614,6 +12800,12 @@
       var hm = raw.match(/^#{1,6}\s*(.{1,30})$/) || raw.match(/^【([^】]{1,16})】$/) || raw.match(/^\*\*([^*]{1,16})\*\*\s*[:：]?$/);
       if (hm) { sec = STORY_SUM_HEAD.test(hm[1]) ? 'sum' : 'other'; return; }
       if (/^[=\-*_~—]{3,}$/.test(raw)) return;
+      var bk = raw.match(/^\[([^\[\]|｜]{1,20})[|｜]([^\[\]]*)\]$/);   // [Arc|标题|流水账] 这种一行一条：Arc / Plot / Event / Hooks / Direction… 是摘要，别的键是状态
+      if (bk) {
+        var bv = STORY_BRACKET_SUM.test(bk[1].trim()) ? bk[2].split(/\s*[|｜]\s*/).filter(function (x) { return x; }).join('；') : '';
+        if (bv) { prose.push(bv); keyed = true; } else kv++;
+        return;
+      }
       var l = raw.replace(/^(?:[-*•·]|\d{1,2}[.、)）])\s*/, ''), cells = l.split(/\s*[|｜]\s*/).filter(function (x) { return x; });
       if (!cells.length) return;
       if (sec === 'other') { kv++; return; }
@@ -10650,30 +12842,34 @@
     if (!keyed && kv > prose.length) return '';
     return text;
   }
+  // <details> 里面一行、不长的 <summary>（中间隔着别的标签、上面那条认不出来的）是标题，拿掉，免得标题被当成摘要
+  function storyTitleDrop(t) {
+    return t.replace(STORY_TITLE_RE, function (a, off, s) {
+      var before = s.slice(0, off), op = (before.match(/<details\b/gi) || []).length, cl = (before.match(/<\/details\s*>/gi) || []).length;
+      return op > cl ? ' ' : a;
+    });
+  }
   // 一楼里的摘要块：{ 标签键: { label, text } }，同一种标签取这一楼里最后一个像样的（规划里提一嘴的占位在前面）
   function storyFloorSums(raw) {
     var got = {}, t = storyDrop(STORY_NOISE_RE, String(raw || ''));
     function put(key, label, inner) { var p = storyProse(inner); if (p) got[key] = { label: label, text: p }; }
     t = t.replace(STORY_DETAILS_RE, function (a, head, inner) {
       var h = storyTags(head).replace(/\s+/g, ' ').trim();
-      if (STORY_SUM_HEAD.test(h)) put('details', '<details>' + h.slice(0, 8), inner);
-      return ' ';
+      if (STORY_SUM_HEAD.test(h)) { put('details', '<details>' + h.slice(0, 8), inner); return ' '; }
+      return ' ' + inner + ' ';       // 标题不像摘要：只拿掉标题，里面的块（Mortal 的 <MortalNotes> 一类）还有机会被认出来
     });
-    t = t.replace(STORY_TAG_RE, function (a, name, inner) { if (/<\/content\b/i.test(inner)) return a; put(name.toLowerCase(), '<' + name + '>', inner); return ' '; });
+    t = storyTitleDrop(t);
+    t = t.replace(STORY_TAG_RE, function (a, name, inner) { if (BODY_CLOSE_RE.test(inner)) return a; put(name.toLowerCase(), '<' + name + '>', inner); return ' '; });
     t.replace(STORY_CMT_RE, function (a, k, inner) { put('!--' + k.toLowerCase(), '<!-- ' + k + ': -->', inner); return a; });
     return got;
   }
-  // 最近几楼读原文：有 <content> 只读它（几段接起来；只有收尾的 </content> 读到它为止，只有开头的读到底），其余整块拿掉
-  // 「提到」标签不等于块（12-02 来信剪块的教训）：一段要整块拿掉的东西里要是夹着正文的收尾 </content>，说明是从一句「提到」一路匹配过来的，那就不拿
-  function storyDrop(re, t) { return t.replace(re, function (a) { return /<\/content\b/i.test(a.slice(1)) ? a : ' '; }); }
+  // 最近几楼读原文：有正文包裹（<content> / <game> / <正文>）只读它（几段接起来；只有收尾的读到它为止，只有开头的读到底），
+  // 思维链 / 规划 / 吐槽 / 弹幕先整块拿掉，再拿掉选项、留言、段评、小剧场（SKIP_TAGS）、楼号「（第N楼）」、摘要块、注释、围栏（§2 开头 storyDrop：夹着正文收尾标签的不拿）
   function storyClean(raw) {
-    var t = storyDrop(STORY_NOISE_RE, String(raw || '')), parts = [], re = /<content\b[^>]*>([\s\S]*?)<\/content\s*>/gi, m;
-    while ((m = re.exec(t))) parts.push(m[1]);
-    if (parts.length) t = parts.join('\n');
-    else if (/<\/content\s*>/i.test(t)) { var ce = t.match(/[\s\S]*<\/content\s*>/i)[0]; t = ce.replace(/<\/content\s*>$/i, ''); }   // 只有收尾的：读到最后一个收尾标签为止
-    else if (/<content\b[^>]*>/i.test(t)) t = t.split(/<content\b[^>]*>/i).pop();                                                      // 只有开头的：从最后一个开头读到底
+    var t = bodyOf(storyDrop(STORY_NOISE_RE, String(raw || '')));
+    t = storyDrop(SKIP_RE, t).replace(FLOOR_NO_RE, ' ');
     return t.replace(STORY_DETAILS_RE, function (a, head, inner) { return STORY_SUM_HEAD.test(storyTags(head)) ? ' ' : a; })
-      .replace(STORY_TAG_RE, function (a) { return /<\/content\b/i.test(a.slice(1)) ? a : ' '; })
+      .replace(STORY_TAG_RE, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; })
       .replace(INBOX_RE, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/```[\s\S]*?```/g, '')
       .replace(/<[^>]+>/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
   }
@@ -10991,7 +13187,7 @@
   function inboxBlocks(txt) {
     var noise = [], m, out = { blocks: [], spans: [], len: 0 };
     STORY_NOISE_RE.lastIndex = 0;
-    while ((m = STORY_NOISE_RE.exec(txt))) { if (!/<\/content\b/i.test(m[0].slice(1))) noise.push([m.index, m.index + m[0].length]); }   // 夹着 </content> 的是从一句「提到」匹配过来的，不算
+    while ((m = STORY_NOISE_RE.exec(txt))) { if (!BODY_CLOSE_RE.test(m[0].slice(1))) noise.push([m.index, m.index + m[0].length]); }   // 夹着正文收尾标签（</content> / </game> / </正文>）的是从一句「提到」匹配过来的，不算
     var inNoise = function (i) { return noise.some(function (r) { return i >= r[0] && i < r[1]; }); };
     function take(start, end, inner) {
       if (inNoise(start)) return;
@@ -11006,13 +13202,24 @@
     return out;
   }
   var _syncLock = {};
-  async function syncFromFloor(mid) {
+  // 事件给的楼号对成真楼号：GENERATION_ENDED 给的是 chat.length（比最后一楼大 1，酒馆 script.js hideStopButton），MESSAGE_RECEIVED 给的才是楼号。
+  // 超出范围的一律按最后一楼——两路触发落到同一个楼号上，_syncLock 才拦得住第二路；也不会拿一个不存在的楼号去 setChatMessages
+  function floorId(mid) {
+    var last = getLastMessageId();
+    if (typeof mid === 'string' && /^\d+$/.test(mid)) mid = Number(mid);
+    if (typeof mid !== 'number' || !(mid >= 0) || (last != null && mid > last)) mid = last;
+    return mid;
+  }
+  // 剪块被挡下、原因是「这一楼在这期间被改过了」（别的脚本出楼后马上改写这一楼：诗羽的标签修复 +250ms、ningyao 的屏蔽词还原 +300ms、双马尾…）：
+  // 过 FLOOR_RETRY_MS 重读一遍、重算、再剪一次（还是走写入闸）。同一楼同一份原文只补这一次（_syncRetry 按「楼号 + 原文记号」记，换聊天清掉）。12-03 预设分析第 6 条
+  var FLOOR_RETRY_MS = 1200, _syncRetry = {};
+  async function syncFromFloor(mid, again) {
     if (cfg.sync === false || phoneOff()) return;
     try {
-      if (typeof mid !== 'number' || mid < 0) mid = getLastMessageId();
+      mid = floorId(mid);
       if (mid == null || mid < 0 || _syncLock[mid]) return;
       var got = getChatMessages(String(mid)), fm = got && got[0];
-      if (!fm || fm.role !== 'assistant') return;
+      if (!fm || (fm.message_id != null && Number(fm.message_id) !== mid) || fm.role !== 'assistant') return;
       var txt = String(fm.message || '');
       if (!/<phone_inbox\b/i.test(txt)) return;
       try { if (typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating()) return; } catch (e) {}   // 还在流式：等 GENERATION_ENDED
@@ -11024,7 +13231,17 @@
       // 上一次闸门没让剪（块还留在正文里）、这一页的消息已经收过了：不再收第二遍
       var same = fm.data && Array.isArray(fm.data[INBOX_KEY]) && JSON.stringify(fm.data[INBOX_KEY]) === JSON.stringify(items);
       var cleaned = applySpans(txt, found.spans);
-      var wrote = await safeFloorWrite(mid, txt, cleaned, { mode: 'remove', spans: found.spans, budget: found.len, dropTag: 'phone_inbox', data: data, why: '剪掉正文来信的数据块' });
+      var wo = { mode: 'remove', spans: found.spans, budget: found.len, dropTag: 'phone_inbox', data: data, why: '剪掉正文来信的数据块' };
+      var wrote = await safeFloorWrite(mid, txt, cleaned, wo);
+      if (!wrote && wo.fail === 'changed' && !again) {
+        var rk = mid + '|' + storySig(txt);
+        if (!_syncRetry[rk]) {
+          _syncRetry[rk] = 1;
+          var rmid = mid;
+          setTimeout(function () { syncFromFloor(rmid, true); }, FLOOR_RETRY_MS);
+          console.log('[狸猫机] 第 ' + mid + ' 楼刚被别的脚本改过，' + (FLOOR_RETRY_MS / 1000) + ' 秒后重读一遍再剪一次数据块');
+        }
+      }
       if (same && !wrote) return;
       if (!wrote) await setChatMessages([{ message_id: mid, data: data }], { refresh: 'none' });   // 正文不动（只记楼层变量），消息照样进手机
       await applyInbox(mid, items, false);
@@ -11035,7 +13252,7 @@
   async function restoreInbox(mid) {
     if (cfg.sync === false) return;
     try {
-      if (typeof mid !== 'number' || mid < 0) mid = getLastMessageId();
+      mid = floorId(mid);
       var got = getChatMessages(String(mid)), fm = got && got[0];
       var items = fm && fm.data && Array.isArray(fm.data[INBOX_KEY]) ? fm.data[INBOX_KEY] : [];
       await applyInbox(mid, items, true);
@@ -11563,7 +13780,7 @@
   //  · 闹钟：同一次请求里顺便要「TA 的样子在哪个变量到哪个值时会变」；每出一楼正文本地查一遍（不调模型），
   //    加上两个通用的：世界书里关于 TA 的那几段变了、像「阶段」的变量变了。响了就把小卡标成过期，
   //    下次给 TA（或 TA 在的群）发消息时顺便重读（设置里能关；同一楼每人最多自动重读一次）。
-  //  · 用主模型（不走手机专用 API），手机自带的创作说明、被拒补说明那套照常。
+  //  · 用主模型（不走手机专用 API），手机自带的创作说明、被拒后用预设再问一次那套照常。
   // ══════════════════════════════════════
   // CARD_OLD_MAX：更早剧情的摘要 / 记忆表格 / 酒馆总结（§8s）另给 3000 字，帮小卡写「现状」；总数跟着多 3000，人分到的不变
   var CARD_VER = 1, CARD_BATCH = 6, CARD_TOTAL_MAX = 27000, CARD_DESC_MAX = 7000, CARD_CTX_MAX = 5000, CARD_OLD_MAX = 3000, CARD_VARS_MAX = 1500, CARD_COND_MAX = 800, CARD_ALARMS = 6;
@@ -12219,7 +14436,8 @@
     // 只有醒着的那份做事；歇着的那份收到事件什么都不做（换聊天时重新挑一次）
     var onLive = function (evName, fn) { eventOn(evName, function () { if (_live) { INST.evs++; return fn.apply(this, arguments); } }); };
     // 新楼来了 → 重新认剧情时间 + 收正文来信 + 采纳过的围观主意算用掉了 + 查人物小卡要不要更新（只标记，不调模型）
-    onLive(tavern_events.MESSAGE_RECEIVED, function (mid) { _story.id = -1; setTimeout(tick, 300); setTimeout(function () { syncFromFloor(mid); }, 350); watchAdoptUsed(); cardsCheckSoon(1200); });
+    // 另外看看之前写进正文的聊天记录还在不在（fenceCheck：被别的脚本整楼盖掉了就把水位线退回去，下一次重写）
+    onLive(tavern_events.MESSAGE_RECEIVED, function (mid) { _story.id = -1; setTimeout(tick, 300); setTimeout(function () { syncFromFloor(mid); }, 350); setTimeout(function () { fenceCheck(mid); }, 900); watchAdoptUsed(); cardsCheckSoon(1200); });
     onLive(tavern_events.GENERATION_ENDED, function (mid) { setTimeout(function () { syncFromFloor(mid); }, 200); if (!generating) cardsCheckSoon(1500); });   // 流式：整条写完再读
     onLive(tavern_events.MESSAGE_SWIPED, function (mid) { _story.id = -1; setTimeout(tick, 300); setTimeout(function () { restoreInbox(mid); }, 300); cardsCheckSoon(1200); });      // 翻页：撤掉上一页带来的，换成这一页的（变量也可能退回去）
     onLive(tavern_events.MESSAGE_DELETED, function () { _story.id = -1; setTimeout(tick, 300); setTimeout(purgeInboxAbove, 300); cardsCheckSoon(1200); });                           // 删楼：那楼带来的消息一起走
@@ -12227,7 +14445,7 @@
     eventOn(tavern_events.CHAT_CHANGED, function () {
       if (!_live) { setTimeout(function () { if (!INST.retired && !_live) phElect('换了聊天'); }, 700); return; }   // 歇着的那份：等新卡的脚本都起来再看一眼
       // 换聊天 / 换卡：全局脚本会一直活着跨卡，所以这张卡的设置、通讯录、世界书缓存都按新卡重来
-      _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh(); _wizTrip = null;
+      _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh(); _wizTrip = null; _fenceRecs = []; _syncRetry = {};
       setOpen(false); currentChatId = null;
       clearTimeout(chatTimer);
       chatTimer = setTimeout(function () {
@@ -12375,6 +14593,15 @@
       // 围观的角色 / 人物小卡 / 剧情时间
       WATCHERS: WATCHERS, watchExtract: watchExtract, watchParseLines: watchParseLines, watchPlan: watchPlan, watchInstruction: watchInstruction, watchOn: watchOn, watchSel: watchSel,
       watchChatPrompt: watchChatPrompt, syncRuleText: syncRuleText, refreshInjection: refreshInjection, phoneGenerate: phoneGenerate,
+      // 别人挂进请求的工具（§2 副轨生成）
+      replyParts: replyParts, replyText: replyText, genDiag: genDiag, genHook: genHook, floorId: floorId,
+      phoneCheck: phoneCheck, checkView: checkView, checkCopyText: checkCopyText, showCheck: showCheck,
+      // 给作者报错（§4e）
+      rptPayload: function () { return rptPayload(); }, rptText: function () { return rptText(); }, openReport: openReport, rptSend: rptSend,
+      rptDraft: function () { return _rpt ? { what: _rpt.what, contact: _rpt.contact, sel: JSON.parse(JSON.stringify(_rpt.sel)) } : null; },
+      plogLines: function () { return PLOG.slice(); }, plogTest: function () { console.log.apply(null, arguments); }, plogWarn: function () { console.warn.apply(null, arguments); },
+      genMode: function () { return JSON.parse(JSON.stringify(_genMode)); }, genReset: function () { _genMode.tool = false; _genMode.stream = true; _genMode.nsTried = false; },
+      genSet: function (o) { Object.assign(_genMode, o || {}); return JSON.parse(JSON.stringify(_genMode)); },
       cardParse: cardParse, alarmParse: alarmParse, resolvePath: resolvePath, alarmHit: alarmHit, alarmsResolve: alarmsResolve, flatVars: flatVars, flatMap: flatMap,
       liveVars: liveVars, liveVarsFor: liveVarsFor, staleWhy: staleWhy, stageSnap: stageSnap, cardMaterial: cardMaterial, cardPrompt: cardPrompt, personWbParts: personWbParts,
       ejsConditions: ejsConditions, cardNeed: cardNeed, ensureCards: ensureCards, cardsCheck: cardsCheck, buildCards: buildCards, fairShare: fairShare,
@@ -12388,6 +14615,10 @@
       // 正文楼层的写入闸 / 来信
       syncFromFloor: syncFromFloor, inboxBlocks: inboxBlocks, parseInbox: parseInbox, safeFloorWrite: safeFloorWrite, floorEditWhy: floorEditWhy, applySpans: applySpans,
       splitTail: splitTail, appendFloorBubbles: appendFloorBubbles, INBOX_RE: INBOX_RE, INBOX_OPEN_RE: INBOX_OPEN_RE,
+      // 12-03 别的预设（预设分析）：围栏位置、围栏还在不在、回话拆包、拒绝后用预设再问
+      fenceInsert: fenceInsert, fenceCheck: fenceCheck, fenceRecs: function () { return JSON.parse(JSON.stringify(_fenceRecs)); }, unwrapPreset: unwrapPreset, bodyOf: bodyOf,
+      toolArgText: toolArgText, looksRefused: looksRefused, presetParts: presetParts, genPath: function () { return { last: _lastPath, won: JSON.parse(JSON.stringify(_presetWon)), defs: _foreignDefs.map(toolName) }; },
+      genPathReset: function () { _lastPath = ''; _presetWon = { main: 0, indep: 0 }; _foreignDefs = []; }, rptApps: rptApps,
       // 作者向导 / 桌面排列 / 模型拒绝 / 关于
       wizState: function () { _author = null; applyPeople(); return wizState(); }, wizCardDiff: function () { _author = null; return wizCardDiff(); }, wizGo: wizGo, openWizard: openWizard,
       wizTrip: function () { return _wizTrip; }, deskLayout: function () { _author = null; return deskLayout(); }, deskLayoutFor: deskLayoutFor, orderCfgOf: orderCfgOf, playerOrder: playerOrder,

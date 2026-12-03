@@ -17,6 +17,7 @@
 ## 它能干什么
 
 - **聊天**：微信或 WhatsApp 两种样子，私聊、群聊、表情包、红包、语音、撤回、「↻ 重新回」；回车先攒着，攒几条点 ➤ 一起发。
+- **语音和通话**：私聊 ＋ 里能和 TA 语音通话、视频通话（TA 先决定接不接，接了你说一句 TA 回一句，挂断后记一份通话纪要）。在 设置 →「语音」里填好语音服务（Fish Audio、OpenAI 兼容、Gemini、MiniMax 或自己的本地服务），TA 的语音条点一下就能听到，电话里 TA 的话也会念出来；不填也照样能用，语音条显示文字，电话照样打。
 - **通讯录是数据，不是代码**：没配过的卡打开是空通讯录，可以「从这张卡里找人」（读卡的介绍和世界书，消耗 1 次回复，勾好存进通讯录）或者自己「加个联系人」。剧情里有人给你发消息，手机也收得到，临时加上的人可以存进通讯录。
 - **资料页**：点聊天顶上的头像，换头像（相册 / 卡的封面 / 链接）、改名字关系、给 TA 换气泡。
 - **人物小卡**：第一次和一个人聊天时，手机用酒馆现在接的 AI 把卡里关于 TA 的设定读一遍、记成这个聊天里的小卡；剧情数值走到下一个阶段时自动重读。
@@ -26,7 +27,7 @@
 - **围观的角色**（默认关）：几位场外的人顺便在聊天列表最下面吐槽两句，不另外消耗回复。
 - **怎么用 / 常见问题**：第一次打开手机有一张「怎么用」，设置里随时能再看。
 - **作者向导**：设置最上面「给这张卡配手机 · 作者向导」，一步一步配好再写进卡里。
-- **手机专用 API**（可选）：手机聊天可以走另一套便宜的接口，不占正文的额度。AI 不肯写的时候，手机会把它的原话弹出来给你看（「AI 拒绝记录」在设置最下面）。
+- **手机专用 API**（可选）：手机聊天可以走另一套便宜的接口，不占正文的额度。AI 不肯写的时候，手机会用你现在的预设再问一次；还是不肯，就把它的原话弹出来给你看（「AI 拒绝记录」在设置最下面）。
 
 ## 作者：给卡配手机
 
@@ -48,9 +49,9 @@
 
 ## 什么跟着卡走
 
-**跟卡走**：狸猫机本身（在卡的角色脚本里）；点「写进卡里」时写进角色卡变量的这一套——手机的名字、装了哪些 app、微信 / WhatsApp、主色、背景图、钱包开关和开局金额、通讯录和群、围观的角色、翻糖的两个选择、气泡（作者放进卡里的皮肤这张卡上不用买）、桌面图标的默认排列。相册里选的头像和背景图会嵌进卡里。
+**跟卡走**：狸猫机本身（在卡的角色脚本里）；点「写进卡里」时写进角色卡变量的这一套——手机的名字、装了哪些 app、微信 / WhatsApp、主色、背景图、钱包开关和开局金额、通讯录和群、围观的角色、翻糖的两个选择、气泡（作者放进卡里的皮肤这张卡上不用买）、每个人用什么声音（只有音色，不带语音密钥）、桌面图标的默认排列。相册里选的头像和背景图会嵌进卡里。
 
-**不跟卡走**：手机专用 API 和密钥、提示词开关、悬浮球显示、折叠默认、读多少正文（都在玩家自己的浏览器里）；买到的气泡皮肤和自己排的桌面（玩家自己的，每张卡都在）；聊天记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天存）；玩家在这张卡上自己改的设置（存在玩家自己的酒馆里）。
+**不跟卡走**：手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球显示、折叠默认、读多少正文（都在玩家自己的浏览器里）；买到的气泡皮肤和自己排的桌面（玩家自己的，每张卡都在）；聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天存）；玩家在这张卡上自己改的设置（存在玩家自己的酒馆里）。
 
 ## 隐私
 
@@ -58,10 +59,12 @@
 
 - **在线版**拉脚本：jsDelivr（三个域名轮着试），先问一下现在该用哪个版本（作者自己的版本指针，只读；拿不到就问 GitHub API）。离线版没有这一步。
 - **表情包图片**：catbox.moe，挂了从 jsDelivr 拿备份。
+- **语音**：只有你在 设置 →「语音」里填了语音服务，点语音条、打电话时才会把要念的那句话发给你填的那一家（Fish Audio / OpenAI 兼容 / Gemini / MiniMax / 你自己的本地服务）。密钥只存在你的浏览器里。
 - **翻糖的照片**：只有你在翻糖里选了「用图库」才会拉照片索引和图片（作者的公开图库）。
 - 你或作者贴进去的头像 / 背景图链接，从那个地址加载。
+- **给作者报错**（设置 →「给作者报错」）：只有你自己点了「直接发给作者」才会发一次，发到作者的报错表（Supabase，只能写进去、谁也读不到别人的），只给作者看。发的是你在那一页写的「发生了什么」、愿意留的联系方式，和你勾上的几项：版本和浏览器、预设名和 AI 名、开着的 app 和开关、最近一次「检查一下能不能用」的结果、最近的 AI 拒绝记录（AI 的原话，可能带剧情里的字，可以关）、手机最近的运行记录（人名抹掉）；这张卡的名字要你自己勾。永远不发 API 地址、密钥、聊天记录、正文、人物小卡、通讯录。不想发也可以点「复制报错内容」自己贴。
 
-不收集、不上传任何聊天内容。
+除了上面你自己点的那一下，不收集、不上传任何东西；聊天内容永远不上传。
 
 ## 需要
 
@@ -71,7 +74,9 @@
 
 - 💬 聊天以 ```` ```chat ```` 围栏写入正文、渲染成气泡，聊天里的日期与时间分割线 —— 方案来自 UWU 老师
 - 😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师
-- 🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 fJForever 的 TOY·LINK（遥控装置模拟器），狸猫机里是照 v2.0.0 放进手机的版本。想装到别的卡上：https://discord.com/channels/1134557553011998840/1558769823352102943
+- 🎙 语音引擎 —— 移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，感谢两位老师授权
+- 📞 语音 / 视频通话 —— 移植自好大鱼老师的《霖州》，好大鱼老师授权，感谢好大鱼老师
+- 🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器），狸猫机里是照 v2.0.0 放进手机的版本。想装到别的卡上：https://discord.com/channels/1134557553011998840/1558769823352102943
 
 ## 授权
 
@@ -85,14 +90,14 @@
 
 **Players**: Tavern Helper → Script library → *global scripts* → import `狸猫机-在线版.json` (the online version always loads the latest release; `狸猫机-离线版.json` has everything embedded) and switch it on (imported scripts start disabled). Every card now has a phone; hide it on one card with 「这张卡关掉手机」. If a card ships its own copy, only one phone runs (newer version wins; on a tie the card's copy), and either 「📱手机」 button works.
 
-**Features**: WeChat- or WhatsApp-style private and group chats with stickers, red packets and voice notes; contacts as data (an empty card can scan its own description and lorebook to suggest contacts); per-contact profile pages; per-chat persona notes read once by the main model; chats written back into the story as a folded ```` ```chat ```` block; incoming messages from the story; optional apps (feeds, dating app, food delivery, mini games, bubble-skin shop, wallet); story-synced clock; rearrangeable home screen; an author setup guide; optional separate API for phone traffic; model refusals are shown to the player instead of failing silently.
+**Features**: WeChat- or WhatsApp-style private and group chats with stickers, red packets and voice notes (read aloud if you configure a TTS service) and voice / video calls; contacts as data (an empty card can scan its own description and lorebook to suggest contacts); per-contact profile pages; per-chat persona notes read once by the main model; chats written back into the story as a folded ```` ```chat ```` block; incoming messages from the story; optional apps (feeds, dating app, food delivery, mini games, bubble-skin shop, wallet); story-synced clock; rearrangeable home screen; an author setup guide; optional separate API for phone traffic; when the model refuses, the phone asks once more through the player's own preset, and a final refusal is shown to the player instead of failing silently.
 
 **Authors**: import `狸猫机-在线版.json` into your card's *character scripts* and switch it on, then follow the 7 steps (also in Settings → author guide): contacts → avatars and relations → groups (optional) → which apps → looks → test chat → name the phone and write it into the card. Export the card; players get the phone with it and need nothing else.
 
-**Privacy**: everything runs in the player's own browser and tavern. The only outside requests are the online loader's script fetch (jsDelivr) and version pointer (read-only; GitHub API as fallback), sticker images (catbox.moe, jsDelivr backup), image links pasted by the author or player, and — only if the player enables photos in the dating app — the photo index and pictures.
+**Privacy**: everything runs in the player's own browser and tavern. The only outside requests are the online loader's script fetch (jsDelivr) and version pointer (read-only; GitHub API as fallback), sticker images (catbox.moe, jsDelivr backup), image links pasted by the author or player, the TTS service the player configured (only when a voice note is played or during a call), and — only if the player enables photos in the dating app — the photo index and pictures.
 
 **Requires**: SillyTavern with Tavern Helper (JS-Slash-Runner) 4.8.3 or newer.
 
-**Credits**: the ```` ```chat ```` story-fence approach and the chat date/time divider rule — UWU; the 88 stickers are provided with permission by 好大鱼, author of *霖州往事* (not covered by this licence). The TOY·LINK app is by our friend and co-author fJForever (v2.0.0 adapted for the phone).
+**Credits**: the ```` ```chat ```` story-fence approach and the chat date/time divider rule — UWU; the 88 stickers are provided with permission by 好大鱼, author of *霖州往事* (not covered by this licence). The voice engine is ported from 常夜灯's 《镜译》 (MirrorTranslate) and Yoren's 《通用通讯终端 V4》, and voice / video calls from 好大鱼's 《霖州》, all with their permission. The TOY·LINK app is by our friend and co-author jackkang (v2.0.0 adapted for the phone).
 
 **Licence**: free to read and learn from; credit "fannnnnnn" and link this repository when you publish something that uses it; no wholesale re-uploads or reskins. Embedding the phone in your own card is the intended use. The code is published as-is, not minified or obfuscated. See [LICENSE](LICENSE).
