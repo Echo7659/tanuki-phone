@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.9.0';
+  var VERSION = '1.9.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -3014,8 +3014,8 @@
     '@media (hover:hover){' + P + ' .tk-redo::after{content:"重新回";position:absolute;right:4px;bottom:calc(100% - 3px);padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.96);color:var(--ink2);font-size:10.5px;line-height:1.5;white-space:nowrap;box-shadow:0 2px 6px rgba(42,34,26,.14);opacity:0;pointer-events:none;transition:opacity .12s}' + P + ' .tk-redo:hover::after,' + P + ' .tk-redo:focus-visible::after{opacity:1}}'
   );
 
-  // ─── 从这张卡里找人：读卡的介绍 + 世界书里讲人物的几段（合计约 4000 字），调一次模型，回来是一张勾选单 ───
-  var FP_WB_MAX = 4000, FP_DESC_MAX = 1800, FP_FIRST_MAX = 500;
+  // ─── 从这张卡里找人：读卡的介绍 + 世界书里讲人物的几段（合计约一万六千字；12-03 真机：四千字时 8 个人只找回 5 个、家里人和群全丢），调一次模型，回来是一张勾选单 ───
+  var FP_WB_MAX = 16000, FP_DESC_MAX = 6000, FP_FIRST_MAX = 1500, FP_ENTRY_MAX = 3000;
   var FP_PEOPLE_RE = /NPC|人物|角色|人设|配角|主角|关系|家人|家庭|亲属|亲友|朋友|同学|同事|队友|室友|邻居|通讯录|联系人|群聊|线上|cast|character|people|relationship/i;
   var FP_SKIP_RE = /格式|规则|输出|状态栏|变量|mvu|initvar|思维链|\bcot\b|预设|指令|前端|美化|正则|示例|example|format|jailbreak|破限|总结|summary/i;
   var FP_SAMPLE = ['顾北', '阿杰', '周末打球群'];       // 提示词里的样例名字：资料里没有就当模型抄了样例，丢掉
@@ -3044,11 +3044,11 @@
       else if (/\[NPC[·・:：]/.test(t) || (t.match(/^\s*[^\s:：|]{1,8}\s*[:：]\s*$/gm) || []).length >= 2) r = 1;
       else if (e.strategy && e.strategy.type === 'constant') r = 2;
       return { e: e, r: r, i: i };
-    }).filter(function (x) { return x.r < 3; }).sort(function (a, b) { return a.r - b.r || a.i - b.i; });
+    }).sort(function (a, b) { return a.r - b.r || a.i - b.i; });
     var parts = [], left = FP_WB_MAX;
     for (var k = 0; k < ranked.length && left > 200; k++) {
       var head = '〔' + String(ranked[k].e.name || '').slice(0, 24) + '〕\n';
-      var txt = fpClip(sub(ranked[k].e.content), Math.min(1400, left - head.length));
+      var txt = fpClip(sub(ranked[k].e.content), Math.min(ranked[k].r < 3 ? FP_ENTRY_MAX : 1200, left - head.length));
       if (txt) { parts.push(head + txt); left -= head.length + txt.length + 2; }
     }
     var wb = parts.join('\n\n'), name = cardName();
@@ -3056,7 +3056,7 @@
   }
   function fpPrompt(m) {
     return '你在帮{{user}}整理手机通讯录。下面是一张角色卡的资料：卡的介绍' + (m.wb ? '和世界书里讲人物的几段' : '') + '。' +
-      '从里面找出会出现在{{user}}手机里的人——{{user}}认识、会互相发消息的人物；资料里写到了群聊的话，也把群列出来。\n\n' +
+      '从里面找出会出现在{{user}}手机里的人——{{user}}认识、会互相发消息的人物，家里人、朋友、同事、配角都算，把资料从头看到尾；再想想这些人会有哪些群。\n\n' +
       (m.cardName ? '【卡名】' + m.cardName + '\n\n' : '') +
       (m.desc ? '【卡的介绍】\n' + m.desc + '\n\n' : '') +
       (m.first ? '【开场白（节选）】\n' + m.first + '\n\n' : '') +
@@ -3066,8 +3066,8 @@
       '- 每个群一行：群|群名|成员名字，用顿号隔开\n' +
       '- 名字照资料原文写全名；关系写几个字（哥哥、同桌、上司、前任……）；说话方式写一句具体的：语气、用词、标点和表情包习惯。\n' +
       '- 这张卡的主角如果是一个具体的人，第一行写 TA。\n' +
-      '- 群只写资料里提到的；资料里没有群，就只写人。\n' +
-      '- 最多 15 个人、5 个群；{{user}}本人不用写。\n' +
+      '- 群：资料里提到的群照原名写。几个人明显是一个圈子（一家人、一个队、一个宿舍、一个办公室），资料里没写群也给他们列一个，群名起成这群人自己会起的样子；成员只写上面列出的人。\n' +
+      '- 最多 20 个人、5 个群；{{user}}本人不用写。\n' +
       '- 只输出这些行，一行一条。\n\n' +
       '【样子】\n人|顾北|同桌|嘴硬心软，句子短，爱用省略号\n群|周末打球群|顾北、阿杰';
   }
