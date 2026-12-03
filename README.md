@@ -1,0 +1,98 @@
+# 📱 狸猫机 Tanuki Phone
+
+任何卡都能用的小手机。一个酒馆助手脚本：玩家装成全局脚本，每张卡都有手机；作者把它放进自己卡的角色脚本、配好、写进卡里，玩家导入卡就有那部手机，什么都不用另外装。
+
+> 中文在前，[English below](#english).
+
+## 玩家怎么装、怎么用
+
+1. 下载 **`狸猫机-在线版.json`**（推荐：脚本库里只放一小段加载器，每次打开酒馆自动拉最新版，作者更新了你什么都不用做）。
+2. 酒馆助手 → 脚本库 →「全局脚本」→ 导入它，**再把它的开关打开**（酒馆助手导入的脚本默认是关着的）。装一次，每张卡都有手机。
+3. 右下角会有一颗小手机悬浮球，输入栏上方多一个「📱手机」按钮。第一次打开手机有一张「怎么用」，以后在 设置 →「怎么用」里还能看，旁边还有「常见问题」。
+
+- 某张卡不想要手机：设置 →「这张卡关掉手机」（只管这一张卡）。
+- 打开一张自带狸猫机的卡：还是只有一部手机。版本新的那份在跑，一样新就用卡里那份；离开这张卡，你全局那份自己回来。输入栏上方会有两个「📱手机」按钮（全局一个、卡里一个），按哪个都一样。
+- 不联网也想用：`狸猫机-离线版.json` 整个手机嵌在脚本里（表情包图片还是要联网），更新要重新导入。
+
+## 它能干什么
+
+- **聊天**：微信或 WhatsApp 两种样子，私聊、群聊、表情包、红包、语音、撤回、「↻ 重新回」；回车先攒着，攒几条点 ➤ 一起发。
+- **通讯录是数据，不是代码**：没配过的卡打开是空通讯录，可以「从这张卡里找人」（读卡的介绍和世界书，消耗 1 次回复，勾好存进通讯录）或者自己「加个联系人」。剧情里有人给你发消息，手机也收得到，临时加上的人可以存进通讯录。
+- **资料页**：点聊天顶上的头像，换头像（相册 / 卡的封面 / 链接）、改名字关系、给 TA 换气泡。
+- **人物小卡**：第一次和一个人聊天时，手机用酒馆现在接的 AI 把卡里关于 TA 的设定读一遍、记成这个聊天里的小卡；剧情数值走到下一个阶段时自动重读。
+- **正文联动**：聊完以 ```` ```chat ```` 围栏写入正文（默认折叠成一行，点开是气泡），另外悄悄告诉正文最近几条；正文里发来的消息写入手机。手机读正文时会读最近几楼原文，再往前读每楼的摘要、记忆表格和酒馆总结。
+- **更多 app**（设置里点亮哪个装哪个）：微博 / 小红书 / Instagram / 论坛、翻糖（交友，可配照片）、外卖、小游戏、小商城（聊天气泡皮肤）、TOY·LINK（遥控装置）、钱包。桌面图标长按可以拖着换位置。
+- **剧情时间**：手机的时钟和日期跟着剧情走。
+- **围观的角色**（默认关）：几位场外的人顺便在聊天列表最下面吐槽两句，不另外消耗回复。
+- **怎么用 / 常见问题**：第一次打开手机有一张「怎么用」，设置里随时能再看。
+- **作者向导**：设置最上面「给这张卡配手机 · 作者向导」，一步一步配好再写进卡里。
+- **手机专用 API**（可选）：手机聊天可以走另一套便宜的接口，不占正文的额度。AI 不肯写的时候，手机会把它的原话弹出来给你看（「AI 拒绝记录」在设置最下面）。
+
+## 作者：给卡配手机
+
+只有一条路：把狸猫机放进你这张卡的角色脚本，配好，写进卡里，导出卡。
+
+**先放进卡里**：打开你的卡 → 酒馆助手 → 脚本库 →「角色脚本」→ 导入 `狸猫机-在线版.json`，再把它的开关打开。（你自己全局也装着的话没关系，同一时间只会有一部手机。）
+
+然后照这 7 步配（设置 →「给这张卡配手机 · 作者向导」里也是这几步，每一步旁边写着现在做到哪了，可以跳着做）：
+
+1. **通讯录**：「从这张卡里找人」或者自己加。
+2. **头像和关系**：给主要的人换头像、填关系。
+3. **群**（可以跳过）：建群、选成员。
+4. **装什么**：要哪些 app、微信还是 WhatsApp、开不开钱包。
+5. **好看**：主色、背景图、气泡。
+6. **试聊一下**：给主角发一条，看回得像不像；点 TA 的头像能看手机读出来的人物小卡（小卡是每个玩家在自己的聊天里重新读的，不写进卡）。
+7. **起名字，写进卡里**：「手机叫什么」，然后点「写进卡里」。
+
+最后导出这张卡。玩家导入这张卡就有手机，打开就是你配的样子，什么都不用另外装。
+
+## 什么跟着卡走
+
+**跟卡走**：狸猫机本身（在卡的角色脚本里）；点「写进卡里」时写进角色卡变量的这一套——手机的名字、装了哪些 app、微信 / WhatsApp、主色、背景图、钱包开关和开局金额、通讯录和群、围观的角色、翻糖的两个选择、气泡（作者放进卡里的皮肤这张卡上不用买）、桌面图标的默认排列。相册里选的头像和背景图会嵌进卡里。
+
+**不跟卡走**：手机专用 API 和密钥、提示词开关、悬浮球显示、折叠默认、读多少正文（都在玩家自己的浏览器里）；买到的气泡皮肤和自己排的桌面（玩家自己的，每张卡都在）；聊天记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天存）；玩家在这张卡上自己改的设置（存在玩家自己的酒馆里）。
+
+## 隐私
+
+手机全部在你自己的浏览器和酒馆里跑，聊天记录、设置、人物小卡都存在你的酒馆里，问 AI 走你自己的酒馆连接（或者你填的手机专用 API）。手机会访问的外部地址只有这几个：
+
+- **在线版**拉脚本：jsDelivr（三个域名轮着试），先问一下现在该用哪个版本（作者自己的版本指针，只读；拿不到就问 GitHub API）。离线版没有这一步。
+- **表情包图片**：catbox.moe，挂了从 jsDelivr 拿备份。
+- **翻糖的照片**：只有你在翻糖里选了「用图库」才会拉照片索引和图片（作者的公开图库）。
+- 你或作者贴进去的头像 / 背景图链接，从那个地址加载。
+
+不收集、不上传任何聊天内容。
+
+## 需要
+
+- SillyTavern + **酒馆助手（JS-Slash-Runner）4.8.3 或更新**（按 4.11.3 的文档写的）。
+
+## 致谢
+
+- 💬 聊天以 ```` ```chat ```` 围栏写入正文、渲染成气泡，聊天里的日期与时间分割线 —— 方案来自 UWU 老师
+- 😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师
+- 🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 fJForever 的 TOY·LINK（遥控装置模拟器），狸猫机里是照 v2.0.0 放进手机的版本。想装到别的卡上：https://discord.com/channels/1134557553011998840/1558769823352102943
+
+## 授权
+
+可读可学，用了要署名，详见 [LICENSE](LICENSE)。代码原样公开、没有压缩混淆。作者把狸猫机放进自己的卡里一起发布是本来的用法，卡里注明「手机：狸猫机 Tanuki Phone（fannnnnnn）」即可。
+
+---
+
+## English
+
+**Tanuki Phone** is a floating in-story phone for SillyTavern, packaged as one Tavern Helper (JS-Slash-Runner) script. Install it once as a global script and every character card gets a phone; card authors can also configure the phone (contacts, group chats, apps, colours, name) and write that configuration into their card.
+
+**Players**: Tavern Helper → Script library → *global scripts* → import `狸猫机-在线版.json` (the online version always loads the latest release; `狸猫机-离线版.json` has everything embedded) and switch it on (imported scripts start disabled). Every card now has a phone; hide it on one card with 「这张卡关掉手机」. If a card ships its own copy, only one phone runs (newer version wins; on a tie the card's copy), and either 「📱手机」 button works.
+
+**Features**: WeChat- or WhatsApp-style private and group chats with stickers, red packets and voice notes; contacts as data (an empty card can scan its own description and lorebook to suggest contacts); per-contact profile pages; per-chat persona notes read once by the main model; chats written back into the story as a folded ```` ```chat ```` block; incoming messages from the story; optional apps (feeds, dating app, food delivery, mini games, bubble-skin shop, wallet); story-synced clock; rearrangeable home screen; an author setup guide; optional separate API for phone traffic; model refusals are shown to the player instead of failing silently.
+
+**Authors**: import `狸猫机-在线版.json` into your card's *character scripts* and switch it on, then follow the 7 steps (also in Settings → author guide): contacts → avatars and relations → groups (optional) → which apps → looks → test chat → name the phone and write it into the card. Export the card; players get the phone with it and need nothing else.
+
+**Privacy**: everything runs in the player's own browser and tavern. The only outside requests are the online loader's script fetch (jsDelivr) and version pointer (read-only; GitHub API as fallback), sticker images (catbox.moe, jsDelivr backup), image links pasted by the author or player, and — only if the player enables photos in the dating app — the photo index and pictures.
+
+**Requires**: SillyTavern with Tavern Helper (JS-Slash-Runner) 4.8.3 or newer.
+
+**Credits**: the ```` ```chat ```` story-fence approach and the chat date/time divider rule — UWU; the 88 stickers are provided with permission by 好大鱼, author of *霖州往事* (not covered by this licence). The TOY·LINK app is by our friend and co-author fJForever (v2.0.0 adapted for the phone).
+
+**Licence**: free to read and learn from; credit "fannnnnnn" and link this repository when you publish something that uses it; no wholesale re-uploads or reskins. Embedding the phone in your own card is the intended use. The code is published as-is, not minified or obfuscated. See [LICENSE](LICENSE).
