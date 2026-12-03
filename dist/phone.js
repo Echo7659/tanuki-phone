@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.10.0';
+  var VERSION = '1.11.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1525,7 +1525,7 @@
   // notes：作者给每个 app 写的一两句 { app id: 这张卡里它是什么样 }（1.10.0，下面 appNoteBlock；空 = 什么都不加）
   var CFG_FIELDS = ['apps', 'chat', 'color', 'wall', 'wallet', 'contacts', 'extras', 'groups', 'watch', 'swipe', 'bubble', 'tts', 'notes'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'games', 'skins', 'toy'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'games', 'skins', 'toy', 'skit'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -12870,6 +12870,850 @@
       nwPend: nwPend, nwLast: nwLast, nwWorld: nwWorld, nwCardText: nwCardText, nwCount: nwCount, NW_ICON: NW_ICON, NW_INJ_ID: NW_INJ_ID, newsArm: newsArm, newsDisarm: newsDisarm });
   } catch (e) {}
   // <<< fragment:news
+
+  // >>> fragment:skit（源文件 apps_skit.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4s  小剧场（id: skit）
+  //  一间小小的「剧目单」：社区作者写好的番外提示（和正文无关的小插曲），一组一组收在服务器上，玩家翻一翻、挑一个，
+  //  这段字就放进酒馆自己的输入框——她看过、改过，自己点发送才发出去。手机在这里不调 AI、不替她发、不消耗回复。
+  //  数据（服务器上，只读；RPT_KEY 是公开的只读钥匙）：
+  //    ac_config 表 key = tanuki_skits_index → { v, packs:[{ id, name, author, n, rev, url }] }   目录：有哪几组
+  //    ac_config 表 key = tanuki_skits_<组 id> → { v, id, name, author, n, url, items:[{ id, t, x, note?, after?, r? }] }   一组（两百来个，约 95 KB）
+  //  什么时候拿：打开 app 才拿目录（同一次打开十分钟内不重复拿）；点进一组才拿这一组；目录里这一组的 rev 变了才重拿。
+  //  拿不到：有存下的就先给她看存下的；什么都没有就一句大白话 +「再试一次」。
+  //  存在这台设备上（VIEW.localStorage，不进卡、不进聊天变量；写满了就只在内存里接着用）：
+  //    tanuki_phone_skits       = { v:1, at, index:{目录}, packs:{ 组id:{ rev, data:{这一组，已清洗} } } }
+  //    tanuki_phone_skit_marks  = { fav:{ 小剧场id:1 }, used:{ 小剧场id:1 } }   收藏 / 用过，所有卡通用，各最多 SK_MARK_MAX 个
+  //  服务器来的东西一律当生人：id 只认 /^[A-Za-z0-9_-]{1,60}$/，字都限长、去控制字符，链接只认 https://，进 HTML 一律 esc()。
+  //  作者的作品是经作者同意收录的：凡是摆出一组内容的页面，都写着作者是谁。
+  //  不碰钱包、不碰剧情笔记、不碰手机聊天记录、不调 phoneGenerate；通讯录是空的也照样能用。
+  // ══════════════════════════════════════
+  var SK_APP = '小剧场';                   // app 叫什么只改这一行
+  var SK_API = 'https://hieylivlsdmyznviumht.supabase.co/rest/v1/ac_config';
+  var SK_IDX_KEY = 'tanuki_skits_index';
+  var SK_PACK_PRE = 'tanuki_skits_';
+  var SK_CACHE_KEY = 'tanuki_phone_skits';
+  var SK_MARK_KEY = 'tanuki_phone_skit_marks';
+  var SK_MARK_MAX = 3000;                  // 收藏 / 用过 各记多少个
+  var SK_PACK_MAX = 60;                    // 目录里最多认多少组
+  var SK_ITEM_MAX = 2000;                  // 一组里最多认多少个
+  var SK_RAW_MAX = 3000000;                // 一次拿回来的字最多多少（再多就当坏了）
+  var SK_TIMEOUT = 20000;                  // 等服务器最多多久（毫秒）
+  var SK_IDX_TTL = 10 * 60 * 1000;         // 目录拿过以后多久内不重拿
+  var SK_ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
+  var SK_LEN = { name: 40, author: 30, t: 80, x: 12000, note: 300, after: 1200, url: 400, rev: 40, q: 60 };
+
+  // 界面状态（只在内存里）：
+  // index＝目录；idxAt＝这次打开后从服务器拿到目录的时间；idxBusy / idxErr / idxNote＝目录在拿 / 没拿到 / 拿不到但有存下的；idxP＝正在拿的那一次
+  // packs＝{ 组id:{ rev, data } }（存下的 + 这次拿到的）；ps＝每一组的拿取状态 { busy, err, tried, note }；inflight＝正在拿的组
+  // marks＝收藏 / 用过；marksDirty＝上一次没写进设备（这时别再从设备读回来盖掉内存）
+  // ui＝每一组的搜索词 / 筛选 / 滚动位置；viewPack / viewItem＝现在看的；rendered＝屏幕上画的是哪一页；rows＝列表行（筛选只切 hidden）
+  // fetch＝测试台塞进来的假 fetch
+  var _sk = { index: null, idxAt: 0, idxBusy: false, idxErr: '', idxNote: '', idxP: null,
+    packs: {}, ps: {}, inflight: {}, lastPack: '', cacheRead: false,
+    marks: null, marksDirty: false, warnedSave: false, ui: {}, viewPack: '', viewItem: '', rendered: '', rows: null, fetch: null };
+
+  // ─── 清洗：服务器来的一律当生人 ───
+  function skId(v) { return (typeof v === 'string' && SK_ID_RE.test(v)) ? v : ''; }
+  function skTxt(v, max, lines) {
+    if (typeof v === 'number' && isFinite(v)) v = String(v);
+    if (typeof v !== 'string') return '';
+    var s = v.length > max * 2 + 200 ? v.slice(0, max * 2 + 200) : v;          // 先粗切，超长的串不白跑正则
+    s = s.replace(/\r\n?/g, '\n')
+      .replace(/[\u0000-\u0008\u000B-\u001F\u007F\u200B\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/g, lines ? '' : ' ');
+    if (lines) s = s.replace(/[ \t\u3000]+\n/g, '\n').replace(/\n{4,}/g, '\n\n\n');
+    else s = s.replace(/\s+/g, ' ');
+    s = s.trim();
+    if (s.length > max) {
+      s = s.slice(0, max - 1);
+      var c = s.charCodeAt(s.length - 1); if (c >= 0xD800 && c <= 0xDBFF) s = s.slice(0, -1);   // 别切在一个字的半中间
+      s += '…';
+    }
+    return s;
+  }
+  function skUrl(v) {
+    if (typeof v !== 'string') return '';
+    var s = v.trim();
+    return (s.length <= SK_LEN.url && /^https:\/\/[^\s"'<>`\\]+$/.test(s)) ? s : '';
+  }
+  function skInt(v, max) { var n = Number(v); return (isFinite(n) && n > 0) ? Math.min(Math.floor(n), max) : 0; }
+  function skRev(v) {
+    if (typeof v === 'number' && isFinite(v)) return String(v).slice(0, SK_LEN.rev);
+    return typeof v === 'string' ? skTxt(v, SK_LEN.rev) : '';
+  }
+  function skPlain(s) { return String(s == null ? '' : s).replace(/[<>&"'`]/g, ''); }        // 交给宿主 navHtml 的字：不管它转不转义都安全
+  function skIndexOk(j) {
+    if (!j || typeof j !== 'object' || !Array.isArray(j.packs)) return null;
+    var out = [], seen = {};
+    j.packs.slice(0, SK_PACK_MAX * 2).forEach(function (p) {
+      if (out.length >= SK_PACK_MAX || !p || typeof p !== 'object') return;
+      var id = skId(p.id); if (!id || seen[id]) return; seen[id] = 1;
+      out.push({ id: id, name: skTxt(p.name, SK_LEN.name) || id, author: skTxt(p.author, SK_LEN.author),
+        n: skInt(p.n, 100000), rev: skRev(p.rev), url: skUrl(p.url) });
+    });
+    return { v: 1, packs: out };
+  }
+  // 没写标题的：拿正文里第一句像样的话（跳过「暂停正文生成…」那一句开场白）
+  function skTitleOf(x) {
+    var ls = String(x || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+    for (var i = 0; i < ls.length; i++) if (!/^暂停正文/.test(ls[i])) return skTxt(ls[i], 30);
+    return '没有标题的一个';
+  }
+  function skPackOk(j, id) {
+    if (!j || typeof j !== 'object' || !Array.isArray(j.items)) return null;
+    var items = [], seen = {};
+    for (var i = 0; i < j.items.length && i < SK_ITEM_MAX * 2 && items.length < SK_ITEM_MAX; i++) {
+      var it = j.items[i]; if (!it || typeof it !== 'object') continue;
+      var iid = skId(it.id), x = skTxt(it.x, SK_LEN.x, true);
+      if (!iid || seen[iid] || !x) continue;
+      seen[iid] = 1;
+      var o = { id: iid, t: skTxt(it.t, SK_LEN.t) || skTitleOf(x), x: x };
+      var note = skTxt(it.note, SK_LEN.note, true), af = skTxt(it.after, SK_LEN.after, true);
+      if (note) o.note = note;
+      if (af) o.after = af;
+      if (it.r === 1 || it.r === true || it.r === '1') o.r = 1;
+      items.push(o);
+    }
+    return { v: 1, id: id, name: skTxt(j.name, SK_LEN.name), author: skTxt(j.author, SK_LEN.author),
+      n: skInt(j.n, 100000) || items.length, url: skUrl(j.url), items: items };
+  }
+
+  // ─── 名字：{{user}} / {{char}} 换成这张卡里的名字（只给她看；放进输入框的是原样，酒馆发送时自己换）───
+  function skSub(text) {
+    var s = String(text == null ? '' : text);
+    if (s.indexOf('{{') === -1) return s;
+    try { if (typeof substitudeMacros === 'function') { var r = substitudeMacros(s); if (typeof r === 'string') return r; } } catch (e) {}
+    return s;
+  }
+
+  // ─── 设备上存的：目录和拿过的组 ───
+  function skLS() { try { return VIEW.localStorage || null; } catch (e) { return null; } }
+  function skCacheLoad() {
+    if (_sk.cacheRead) return;
+    _sk.cacheRead = true;
+    var j = null;
+    try { var ls = skLS(), raw = ls ? ls.getItem(SK_CACHE_KEY) : null; if (raw && raw.length < SK_RAW_MAX * 2) j = JSON.parse(raw); } catch (e) {}
+    if (!j || typeof j !== 'object') return;
+    var idx = skIndexOk(j.index);
+    if (idx && !_sk.index) _sk.index = idx;
+    var ps = j.packs;
+    if (ps && typeof ps === 'object' && !Array.isArray(ps)) {
+      Object.keys(ps).slice(0, SK_PACK_MAX).forEach(function (k) {
+        var id = skId(k), e = ps[k];
+        if (!id || !e || typeof e !== 'object' || _sk.packs[id]) return;
+        var d = skPackOk(e.data, id);
+        if (d) _sk.packs[id] = { rev: skRev(e.rev), data: d };
+      });
+    }
+  }
+  // 写满了：先只留刚打开的那一组，再不行只留目录；都不行就算了，内存里照样能用
+  function skCacheSave() {
+    var ls = skLS(); if (!ls) return false;
+    function put(packs) {
+      try { ls.setItem(SK_CACHE_KEY, JSON.stringify({ v: 1, at: Date.now(), index: _sk.index, packs: packs })); return true; } catch (e) { return false; }
+    }
+    var all = {};
+    Object.keys(_sk.packs).forEach(function (k) { all[k] = { rev: _sk.packs[k].rev, data: _sk.packs[k].data }; });
+    if (put(all)) return true;
+    if (_sk.lastPack && all[_sk.lastPack]) { var one = {}; one[_sk.lastPack] = all[_sk.lastPack]; if (put(one)) return true; }
+    if (put({})) return true;
+    try { ls.removeItem(SK_CACHE_KEY); } catch (e) {}
+    console.log('[狸猫机·' + SK_APP + '] 设备上存不下了，这次只在内存里用');
+    return false;
+  }
+  function skPrune() {
+    if (!_sk.index) return;
+    var keep = {}; _sk.index.packs.forEach(function (p) { keep[p.id] = 1; });
+    Object.keys(_sk.packs).forEach(function (k) { if (!keep[k]) { delete _sk.packs[k]; delete _sk.ps[k]; } });
+  }
+  function skEntry(id) {
+    var ps = _sk.index ? _sk.index.packs : [];
+    for (var i = 0; i < ps.length; i++) if (ps[i].id === id) return ps[i];
+    return null;
+  }
+  function skPs(id) { return _sk.ps[id] || (_sk.ps[id] = { busy: false, err: '', tried: false, note: '' }); }
+  function skUi(id) { return _sk.ui[id] || (_sk.ui[id] = { q: '', f: 'all', top: 0 }); }
+  function skMeta(id) {
+    var e = skEntry(id), h = _sk.packs[id], d = h ? h.data : null;
+    return { id: id, name: (e && e.name) || (d && d.name) || '小剧场合集', author: (e && e.author) || (d && d.author) || '',
+      url: (e && e.url) || (d && d.url) || '', n: d ? d.items.length : (e ? e.n : 0) };
+  }
+
+  // ─── 收藏 / 用过（所有卡通用，存在这台设备上）───
+  function skMarksLoad() {
+    if (_sk.marks && _sk.marksDirty) return _sk.marks;          // 内存里有没写进去的，别拿设备上的旧的盖掉
+    var m = { fav: {}, used: {} };
+    try {
+      var ls = skLS(), raw = ls ? ls.getItem(SK_MARK_KEY) : null, j = raw ? JSON.parse(raw) : null;
+      if (j && typeof j === 'object') {
+        ['fav', 'used'].forEach(function (k) {
+          var o = j[k]; if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+          Object.keys(o).filter(function (x) { return SK_ID_RE.test(x) && o[x]; }).slice(-SK_MARK_MAX).forEach(function (x) { m[k][x] = 1; });
+        });
+      }
+    } catch (e) {}
+    _sk.marks = m;
+    return m;
+  }
+  function skMarks() { return _sk.marks || skMarksLoad(); }
+  function skMarkHas(kind, id) { var m = skMarks(); return !!(m[kind] && m[kind][id]); }
+  function skMarksSave() {
+    try { var ls = skLS(); if (!ls) throw new Error('no storage'); ls.setItem(SK_MARK_KEY, JSON.stringify(_sk.marks)); _sk.marksDirty = false; return true; }
+    catch (e) { _sk.marksDirty = true; return false; }
+  }
+  function skMarkSet(kind, id, on) {
+    if (kind !== 'fav' && kind !== 'used') return false;
+    id = skId(id); if (!id) return false;
+    var m = skMarks(), o = m[kind];
+    delete o[id];
+    if (on) o[id] = 1;                                           // 删了再加：最新的排在最后
+    var ks = Object.keys(o);
+    if (ks.length > SK_MARK_MAX) ks.slice(0, ks.length - SK_MARK_MAX).forEach(function (k) { delete o[k]; });
+    var ok = skMarksSave();
+    if (!ok && !_sk.warnedSave) { _sk.warnedSave = true; phoneToast('info', '这台设备存不下了：收藏和用过的记号这次先记着，刷新页面后会丢', SK_APP); }
+    return ok;
+  }
+  function skUsedIn(pid) {
+    var h = _sk.packs[pid]; if (!h) return -1;
+    var m = skMarks(), n = 0;
+    h.data.items.forEach(function (it) { if (m.used[it.id]) n++; });
+    return n;
+  }
+
+  // ─── 跟服务器要东西 ───
+  function skFetchFn() {
+    if (typeof _sk.fetch === 'function') return _sk.fetch;
+    try { if (typeof VIEW.__skitFetch === 'function') return VIEW.__skitFetch; } catch (e) {}
+    if (typeof fetch === 'function') return fetch;
+    try { if (typeof VIEW.fetch === 'function') return VIEW.fetch.bind(VIEW); } catch (e2) {}
+    return null;
+  }
+  async function skGet(key) {
+    var f = skFetchFn(); if (!f) throw new Error('no fetch');
+    var url = SK_API + '?key=eq.' + encodeURIComponent(key) + '&select=value';
+    var ctrl = null; try { ctrl = typeof AbortController === 'function' ? new AbortController() : null; } catch (e) {}
+    var timer = 0;
+    var work = (async function () {
+      var opt = { method: 'GET', cache: 'no-store', headers: { apikey: RPT_KEY, Authorization: 'Bearer ' + RPT_KEY, Accept: 'application/json' } };
+      if (ctrl) opt.signal = ctrl.signal;
+      var res = await f(url, opt);
+      if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
+      var arr;
+      if (typeof res.text === 'function') {
+        var txt = await res.text();
+        if (typeof txt !== 'string' || txt.length > SK_RAW_MAX) throw new Error('too big');
+        arr = JSON.parse(txt);
+      } else arr = await res.json();
+      var row = Array.isArray(arr) ? arr[0] : null;
+      if (!row || typeof row !== 'object') throw new Error('empty');
+      var v = row.value;
+      if (typeof v === 'string') { if (v.length > SK_RAW_MAX) throw new Error('too big'); v = JSON.parse(v); }
+      if (!v || typeof v !== 'object') throw new Error('bad value');
+      return v;
+    })();
+    work.catch(function () {});                                  // 超时以后它再报错，别冒到控制台
+    var limit = new Promise(function (_, rej) {
+      timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} rej(new Error('timeout')); }, SK_TIMEOUT);
+    });
+    try { return await Promise.race([work, limit]); } finally { clearTimeout(timer); }
+  }
+  // 目录：拿到就记下、存起来、把目录里没有了的组扔掉；拿不到有存下的就用存下的
+  function skEnsureIndex(force) {
+    skCacheLoad();
+    if (_sk.idxP) return _sk.idxP;
+    if (!force && _sk.idxAt && Date.now() - _sk.idxAt < SK_IDX_TTL) return Promise.resolve(_sk.index);
+    _sk.idxBusy = true; _sk.idxErr = '';
+    _sk.idxP = (async function () {
+      try {
+        var idx = skIndexOk(await skGet(SK_IDX_KEY));
+        if (!idx) throw new Error('bad index');
+        _sk.index = idx; _sk.idxAt = Date.now(); _sk.idxNote = '';
+        skPrune(); skCacheSave();
+        return idx;
+      } catch (e) {
+        console.log('[狸猫机·' + SK_APP + '] 目录没拿到', e);
+        if (_sk.index) _sk.idxNote = '没连上，先给你看上次存下的。';
+        else _sk.idxErr = '没拿到小剧场的目录，可能是网不好。';
+        return _sk.index;
+      } finally {
+        _sk.idxBusy = false; _sk.idxP = null;
+        if (currentScreen === 'skit') skHomeRender();
+        else if (currentScreen === 'skitpack' && _sk.viewPack) skPackRender(_sk.viewPack);
+      }
+    })();
+    return _sk.idxP;
+  }
+  // 一组：内存 / 设备上有、rev 也对得上就直接用；不然去拿；拿不到但有旧的就先用旧的
+  async function skLoadPack(id) {
+    id = skId(id); if (!id) throw new Error('bad id');
+    skCacheLoad();
+    var e = skEntry(id), have = _sk.packs[id];
+    if (have && (!e || have.rev === e.rev)) return have.data;
+    if (_sk.inflight[id]) return _sk.inflight[id];
+    var rev = e ? e.rev : '';
+    var p = (async function () {
+      try {
+        var d = skPackOk(await skGet(SK_PACK_PRE + id), id);
+        if (!d) throw new Error('bad pack');
+        _sk.packs[id] = { rev: rev, data: d }; _sk.lastPack = id; skPs(id).note = '';
+        skCacheSave();
+        return d;
+      } catch (err) {
+        console.log('[狸猫机·' + SK_APP + '] 这一组没拿到', id, err);
+        var old = _sk.packs[id];
+        if (old) { skPs(id).note = '没连上，先给你看上次存下的这一组。'; return old.data; }
+        throw err;
+      } finally { delete _sk.inflight[id]; }
+    })();
+    _sk.inflight[id] = p;
+    return p;
+  }
+  function skStartPack(id) {
+    var ps = skPs(id);
+    ps.busy = true; ps.tried = true; ps.err = ''; ps.note = '';
+    skLoadPack(id).then(function () { ps.busy = false; skAfterPack(id); },
+      function () { ps.busy = false; ps.err = '没拿到这一组小剧场，可能是网不好。'; skAfterPack(id); });
+  }
+  function skAfterPack(id) {
+    if (currentScreen === 'skitpack' && _sk.viewPack === id) skPackRender(id);
+    else if (currentScreen === 'skititem' && _sk.viewPack === id) skItemRender(_sk.viewItem);
+    else if (currentScreen === 'skit') skHomeRender();
+  }
+  function skFind(id) {
+    if (!id) return null;
+    var order = _sk.viewPack ? [_sk.viewPack] : [];
+    Object.keys(_sk.packs).forEach(function (k) { if (k !== _sk.viewPack) order.push(k); });
+    for (var i = 0; i < order.length; i++) {
+      var h = _sk.packs[order[i]]; if (!h) continue;
+      var its = h.data.items;
+      for (var j = 0; j < its.length; j++) if (its[j].id === id) return { it: its[j], pid: order[i] };
+    }
+    return null;
+  }
+
+  // ══════ 放进输入框 / 复制 ══════
+  function skTextarea() { try { return DOC.getElementById('send_textarea'); } catch (e) { return null; } }
+  // mode：'append' 接在后面 / 'replace' 换掉；不给的话输入框里有字就先问一句
+  function skInsert(it, mode) {
+    if (!it || !it.x) return false;
+    var ta = skTextarea();
+    if (!ta) {
+      phoneToast('warning', '没找到酒馆的输入框，可以先复制下来自己贴', SK_APP);
+      skSheet('没找到酒馆的输入框', '可以先复制下来，自己贴进去。', [
+        { t: '复制', cls: 'main', fn: function () { skCopyToast(it.x); } }, { t: '算了', cls: 'quiet' }]);
+      return false;
+    }
+    var cur = String(ta.value || '');
+    if (mode !== 'append' && mode !== 'replace' && cur.trim()) {
+      var asked = skSheet('输入框里已经有字了', '这一段接在原来的字后面，还是把原来的换掉？', [
+        { t: '接在后面', cls: 'main', fn: function () { skWrite(it, 'append'); } },
+        { t: '换掉', fn: function () { skWrite(it, 'replace'); } },
+        { t: '算了', cls: 'quiet' }]);
+      return asked ? 'ask' : false;
+    }
+    return skWrite(it, mode === 'append' ? 'append' : 'replace');
+  }
+  function skWrite(it, mode) {
+    var ta = skTextarea();
+    if (!ta) { phoneToast('warning', '没找到酒馆的输入框，可以先复制下来自己贴', SK_APP); return false; }
+    var cur = String(ta.value || ''), raw = it.x;                // 原样放：{{user}} / {{char}} 留给酒馆发送时换
+    var v = (mode === 'append' && cur.trim()) ? cur.replace(/\s+$/, '') + '\n\n' + raw : raw;
+    try {
+      ta.value = v;
+      try {
+        var Ev = (DOC.defaultView && DOC.defaultView.Event) || Event;
+        ta.dispatchEvent(new Ev('input', { bubbles: true }));
+      } catch (e1) {
+        try { var ev = DOC.createEvent('Event'); ev.initEvent('input', true, false); ta.dispatchEvent(ev); } catch (e2) {}
+      }
+    } catch (e) { phoneToast('warning', '没填进去，可以先复制下来自己贴', SK_APP); return false; }
+    skMarkSet('used', it.id, true);
+    try { setOpen(false); } catch (e3) {}
+    var focus = function () {
+      try { ta.focus(); var L = ta.value.length; ta.setSelectionRange(L, L); ta.scrollTop = ta.scrollHeight; } catch (e4) {}
+    };
+    focus(); setTimeout(focus, 80);                              // 手机收起时可能抢走一下焦点，再放回来
+    phoneToast('success', '放进输入框了，看一眼再发', SK_APP);
+    return true;
+  }
+  async function skCopy(text) {
+    text = String(text || ''); if (!text) return false;
+    try {
+      var cb = VIEW.navigator && VIEW.navigator.clipboard;
+      if (cb && typeof cb.writeText === 'function') { await cb.writeText(text); return true; }
+    } catch (e) {}
+    return skCopyOld(text);
+  }
+  function skCopyOld(text) {
+    var ta = null, ok = false;
+    try {
+      ta = DOC.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;';
+      DOC.body.appendChild(ta); ta.focus(); ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (e1) {}
+      ok = !!DOC.execCommand('copy');
+    } catch (e) { ok = false; }
+    try { if (ta && ta.parentNode) ta.parentNode.removeChild(ta); } catch (e2) {}
+    return ok;
+  }
+  async function skCopyToast(text) {
+    var ok = await skCopy(text);
+    if (ok) phoneToast('success', '复制好了', SK_APP);
+    else phoneToast('warning', '没复制上，可以长按文字自己选', SK_APP);
+    return ok;
+  }
+
+  // ─── 底下弹出来的小问句（不用 confirm）───
+  function skSheetClose() { var s = $('sk-sheet'); if (s && s.parentNode) s.parentNode.removeChild(s); }
+  function skSheet(title, text, buttons) {
+    skSheetClose();
+    var host = $('sk-page'); if (!host) return false;
+    var el = host.ownerDocument.createElement('div');
+    el.className = 'tk-sk-sheet'; el.id = NS + '-sk-sheet';
+    el.innerHTML = '<div class="tk-sk-shbg" data-shx="1"></div><div class="tk-sk-shbox" role="dialog" aria-modal="true"><b>' + esc(title) + '</b>' +
+      (text ? '<p>' + esc(text) + '</p>' : '') + '<div class="tk-sk-shbtns">' +
+      buttons.map(function (b, i) { return '<button type="button" data-shb="' + i + '" class="' + esc(b.cls || '') + '">' + esc(b.t) + '</button>'; }).join('') + '</div></div>';
+    el.addEventListener('click', function (e) {
+      var t = e.target; if (!t || !t.closest) return;
+      var b = t.closest('[data-shb]');
+      if (b) { var fn = (buttons[+b.getAttribute('data-shb')] || {}).fn; skSheetClose(); if (typeof fn === 'function') fn(); return; }
+      if (t.getAttribute && t.getAttribute('data-shx')) skSheetClose();
+    });
+    host.appendChild(el);
+    return true;
+  }
+
+  // ══════ 画面 ══════
+  var SK_SVH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  var SK_STAR = 'M12 3.6l2.55 5.2 5.7.83-4.13 4.02.98 5.68L12 16.65l-5.1 2.68.98-5.68L3.75 9.63l5.7-.83z';
+  var SK_SV = {
+    search: SK_SVH + '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
+    dice: SK_SVH + '<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r=".7" fill="currentColor"/><circle cx="12" cy="12" r=".7" fill="currentColor"/><circle cx="15" cy="15" r=".7" fill="currentColor"/></svg>',
+    check: SK_SVH + '<path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    star: SK_SVH + '<path d="' + SK_STAR + '"/></svg>',
+    starOn: SK_SVH.replace('fill="none"', 'fill="currentColor"') + '<path d="' + SK_STAR + '"/></svg>',
+    copy: SK_SVH + '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></svg>',
+    put: SK_SVH + '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 15.5v2a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-2"/></svg>',
+    link: SK_SVH + '<path d="M14 5h5v5M19 5l-8 8M17 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4"/></svg>'
+  };
+  // 合集卡片左边的小幕布
+  var SK_MINI = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">' +
+    '<path d="M4 5h7c-1.2 3.6-3 6.2-4 8 .8 2.4 1.4 4.4 1.8 7H4z" fill="#F4C95D"/>' +
+    '<path d="M20 5h-7c1.2 3.6 3 6.2 4 8-.8 2.4-1.4 4.4-1.8 7H20z" fill="#F4C95D"/>' +
+    '<rect x="4" y="4" width="16" height="2.6" rx="1" fill="#FBE3A2"/><ellipse cx="12" cy="19.4" rx="3.4" ry="1" fill="#FFF1C4" opacity=".75"/></svg>';
+
+  function skLinkHtml(u) {
+    return u ? '<a class="tk-sk-link" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">原帖' + SK_SV.link + '</a>' : '';
+  }
+  function skNoteHtml(t, spin) {
+    return '<div class="tk-sk-note">' + (spin ? '<i class="tk-sk-spin"></i>' : '') + '<span>' + esc(t) + '</span></div>';
+  }
+  function skPage(nav, h, cls) {
+    body().innerHTML = nav + '<div class="tk-sk-page" id="' + NS + '-sk-page"><div class="tk-sk-root' + (cls ? ' ' + cls : '') + '" id="' + NS + '-sk-root">' + h + '</div></div>';
+  }
+  function skGoHome() {
+    try { if (typeof homeScreen === 'function') { showScreen(homeScreen()); return; } } catch (e) {}
+    showScreen('home');
+  }
+  function skWire(backFn) {
+    var bk = $('back'); if (bk) bk.addEventListener('click', backFn);
+    var root = $('sk-root');
+    if (root) { root.addEventListener('click', skClick); root.addEventListener('keydown', skKey); }
+  }
+
+  // ─── 首页：有哪几组 ───
+  function skPackCard(p) {
+    var u = skUsedIn(p.id), h = _sk.packs[p.id], n = h ? h.data.items.length : p.n;
+    return '<div class="tk-sk-pk" data-sk="pack" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
+      '<i class="tk-sk-pkic">' + SK_MINI + '</i>' +
+      '<div class="tk-sk-pkm"><b>' + esc(p.name) + '</b><small>作者 ' + esc(p.author || '没留名') + '</small>' +
+      '<div class="tk-sk-pkn">' + (n ? '<span>' + esc(String(n)) + ' 个</span>' : '') +
+      (u > 0 ? '<span class="u">用过 ' + esc(String(u)) + ' 个</span>' : u === 0 ? '<span class="z">还没用过</span>' : '') +
+      (h && p.rev && h.rev !== p.rev ? '<span class="new">有更新</span>' : '') + '</div></div>' +
+      '<span class="tk-sk-go">›</span></div>';
+  }
+  function skHomeRender() {
+    skCacheLoad();
+    if (!_sk.idxAt && !_sk.idxBusy && !_sk.idxErr && !_sk.idxNote) skEnsureIndex();   // 别的路进来的（宿主重画）：没拿过就拿
+    var old = $('sk-root'), keep = (old && _sk.rendered === 'home') ? old.scrollTop : 0;
+    var idx = _sk.index;
+    var h = '<div class="tk-sk-band home"><small class="tk-sk-kick">' + esc(SK_APP) + '</small>' +
+      '<h3 class="tk-sk-bt">给你和 TA 的番外</h3>' +
+      '<p class="tk-sk-intro">一段现成的提示，让 AI 先停下正文，给你和 TA 写一段和正文无关的小插曲。挑一个，它会放进酒馆的输入框——你看过、改过，自己点发送才会发出去；手机这边不消耗回复。</p></div>';
+    if (_sk.idxBusy) h += skNoteHtml(idx ? '看看有没有新的合集…' : '获取中…', true);
+    else if (_sk.idxNote) h += skNoteHtml(_sk.idxNote);
+    if (!idx) {
+      if (!_sk.idxBusy) h += '<div class="tk-sk-empty"><b>' + esc(_sk.idxErr || '还没拿到小剧场的目录') + '</b><p>等网好一点再点一次就好。</p>' +
+        '<button type="button" class="tk-sk-btn" data-sk="retryidx">再试一次</button></div>';
+    } else if (!idx.packs.length) {
+      h += '<div class="tk-sk-empty"><b>这里还没有合集</b><p>过些天再来看看。</p></div>';
+    } else {
+      h += '<div class="tk-sk-sec"><span>合集 · ' + esc(String(idx.packs.length)) + '</span></div>' + idx.packs.map(skPackCard).join('') +
+        '<p class="tk-sk-foot">这些小剧场都是作者们写的，经作者同意收录在这里。</p>';
+    }
+    skPage(navHtml(SK_APP, ''), h, '');
+    _sk.rendered = 'home'; _sk.rows = null;
+    skWire(skGoHome);
+    var root = $('sk-root'); if (root) root.scrollTop = keep;
+  }
+
+  // ─── 一组：搜索、筛选、随便来一个、整张单子 ───
+  function skBandPack(m) {
+    return '<div class="tk-sk-band"><small class="tk-sk-kick">小剧场合集</small><h3 class="tk-sk-bt">' + esc(m.name) + '</h3>' +
+      '<div class="tk-sk-by"><span>作者 <b>' + esc(m.author || '没留名') + '</b></span>' + skLinkHtml(m.url) + '</div>' +
+      '<p class="tk-sk-perm">经作者同意收录' + (m.n ? ' · ' + esc(String(m.n)) + ' 个' : '') + '</p></div>';
+  }
+  function skRowHtml(it, m) {
+    var used = !!m.used[it.id], fav = !!m.fav[it.id];
+    return '<div class="tk-sk-row' + (used ? ' used' : '') + '" data-sk="item" data-id="' + esc(it.id) + '" role="button" tabindex="0">' +
+      '<div class="tk-sk-rm"><b>' + esc(skSub(it.t)) + '</b>' + (it.note ? '<small>' + esc(skSub(it.note)) + '</small>' : '') + '</div>' +
+      '<div class="tk-sk-rf">' + (it.r ? '<span class="tk-sk-adult">成人</span>' : '') +
+      (used ? '<span class="tk-sk-used" title="用过">' + SK_SV.check + '</span>' : '') +
+      (fav ? '<span class="tk-sk-star" title="收藏了">' + SK_SV.starOn + '</span>' : '') + '</div></div>';
+  }
+  // 搜索用的一份：标题、说明、正文，名字换好的和原样的都算，全小写
+  function skHay(items) {
+    var un = skSub('{{user}}'), cn = skSub('{{char}}');
+    function nm(s) {
+      s = String(s || '');
+      if (un && un !== '{{user}}') s = s.replace(/\{\{user\}\}/gi, function () { return un; });
+      if (cn && cn !== '{{char}}') s = s.replace(/\{\{char\}\}/gi, function () { return cn; });
+      return s;
+    }
+    return items.map(function (it) { return [it.t, it.note || '', nm(it.t), nm(it.note), nm(it.x)].join('\n').toLowerCase(); });
+  }
+  function skChip(f, label, cur) {
+    return '<button type="button" class="tk-sk-chip' + (cur === f ? ' on' : '') + '" data-sk="f" data-f="' + f + '">' + label + '</button>';
+  }
+  function skPackRender(id) {
+    skCacheLoad();
+    id = skId(id == null ? '' : String(id)) || _sk.viewPack;
+    if (!id) { skHomeRender(); return; }
+    var same = _sk.rendered === 'pack:' + id, old = $('sk-root'), st = skUi(id);
+    if (old && same) st.top = old.scrollTop;
+    var qOld = $('sk-q'), refocus = !!(same && qOld && DOC.activeElement === qOld), caret = 0;
+    try { caret = refocus ? qOld.selectionStart : 0; } catch (e) {}
+    _sk.viewPack = id;
+    var e = skEntry(id), have = _sk.packs[id], ps = skPs(id);
+    var fresh = !!(have && (!e || have.rev === e.rev));
+    if (!fresh && !ps.busy && !ps.tried) skStartPack(id);
+    var data = have ? have.data : null, meta = skMeta(id), m = skMarks();
+    var h = skBandPack(meta);
+    if (ps.busy) h += skNoteHtml(data ? '这一组有更新，获取中…' : '获取中…第一次打开要等一下', true);
+    else if (ps.note) h += skNoteHtml(ps.note);
+    if (!data) {
+      if (!ps.busy) h += '<div class="tk-sk-empty"><b>' + esc(ps.err || '这一组还没拿到') + '</b><p>等网好一点再点一次就好。</p>' +
+        '<button type="button" class="tk-sk-btn" data-sk="retrypack">再试一次</button></div>';
+    } else if (!data.items.length) {
+      h += '<div class="tk-sk-empty"><b>这一组还是空的</b><p>作者还没往里放东西，过些天再来看看。</p></div>';
+    } else {
+      h += '<div class="tk-sk-tools"><label class="tk-sk-search">' + SK_SV.search +
+        '<input type="search" id="' + NS + '-sk-q" maxlength="' + SK_LEN.q + '" placeholder="搜标题、说明、内容" autocomplete="off" value="' + esc(st.q) + '"></label>' +
+        '<div class="tk-sk-trow"><div class="tk-sk-chips">' + skChip('all', '全部', st.f) + skChip('fav', '收藏', st.f) + skChip('fresh', '没用过', st.f) + '</div>' +
+        '<button type="button" class="tk-sk-rand" data-sk="rand">' + SK_SV.dice + '<span>随便来一个</span></button></div></div>' +
+        '<div class="tk-sk-cnt" id="' + NS + '-sk-cnt"></div>' +
+        '<div class="tk-sk-list" id="' + NS + '-sk-list">' + data.items.map(function (it) { return skRowHtml(it, m); }).join('') + '</div>' +
+        '<div class="tk-sk-none" id="' + NS + '-sk-none" hidden></div>' +
+        '<p class="tk-sk-foot">「' + esc(meta.name) + '」作者 ' + esc(meta.author || '没留名') + '，经作者同意收录。</p>';
+    }
+    skPage(navHtml(SK_APP, skPlain(meta.name)), h, '');
+    _sk.rendered = 'pack:' + id; _sk.rows = null;
+    skWire(function () { showScreen('skit'); });
+    if (data && data.items.length) {
+      var list = $('sk-list'), els = list ? list.children : [], hay = skHay(data.items);
+      _sk.rows = data.items.map(function (it, i) { return { id: it.id, el: els[i], hay: hay[i] }; }).filter(function (r) { return !!r.el; });
+      var q = $('sk-q');
+      if (q) {
+        var onIn = function (ev) { if (ev && ev.isComposing) return; st.q = String(q.value || '').slice(0, SK_LEN.q); skApply(); };
+        q.addEventListener('input', onIn);
+        q.addEventListener('search', onIn);
+        q.addEventListener('compositionend', function () { onIn(null); });
+        q.addEventListener('keydown', function (ev) { ev.stopPropagation(); });   // 打字别被酒馆的快捷键接走
+        if (refocus) { try { q.focus(); q.setSelectionRange(caret, caret); } catch (e2) {} }
+      }
+      skApply();
+    }
+    var root = $('sk-root'); if (root) root.scrollTop = st.top;
+  }
+  // 筛选：只切每一行的 hidden，不重画
+  function skApply() {
+    var rows = _sk.rows; if (!rows || !_sk.viewPack) return;
+    var st = skUi(_sk.viewPack), m = skMarks();
+    var words = String(st.q || '').trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i], ok = true;
+      if (st.f === 'fav' && !m.fav[r.id]) ok = false;
+      else if (st.f === 'fresh' && m.used[r.id]) ok = false;
+      for (var w = 0; ok && w < words.length; w++) if (r.hay.indexOf(words[w]) === -1) ok = false;
+      if (r.el.hidden !== !ok) r.el.hidden = !ok;
+      if (ok) n++;
+    }
+    var cnt = $('sk-cnt'), none = $('sk-none');
+    if (cnt) cnt.textContent = (!words.length && st.f === 'all') ? '共 ' + n + ' 个' : '找到 ' + n + ' 个';
+    if (none) {
+      none.hidden = n > 0;
+      none.textContent = words.length ? '没找到，换个词试试' : st.f === 'fav' ? '还没收藏过，进去点一下 ☆ 就收藏了' : st.f === 'fresh' ? '这一组都用过了' : '这里是空的';
+    }
+  }
+  function skRandom() {
+    var vis = (_sk.rows || []).filter(function (r) { return !r.el.hidden; });
+    if (!vis.length) { phoneToast('info', '这里没有能挑的，换个筛选试试', SK_APP); return; }
+    var m = skMarks(), fresh = vis.filter(function (r) { return !m.used[r.id]; });
+    var pool = fresh.length ? fresh : vis;
+    if (!fresh.length) phoneToast('info', '这里的都用过了，从里面随便挑了一个', SK_APP);
+    skOpenItem(pool[Math.floor(Math.random() * pool.length)].id);
+  }
+  function skOpenItem(id) {
+    var r = $('sk-root');
+    if (r && _sk.viewPack && _sk.rendered === 'pack:' + _sk.viewPack) skUi(_sk.viewPack).top = r.scrollTop;
+    showScreen('skititem', id);
+  }
+
+  // ─── 一个小剧场 ───
+  function skFavBtn(id, on) {
+    return '<button type="button" class="tk-sk-fav' + (on ? ' on' : '') + '" data-sk="fav" data-id="' + esc(id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      (on ? SK_SV.starOn : SK_SV.star) + '<span>' + (on ? '已收藏' : '收藏') + '</span></button>';
+  }
+  function skItemRender(id) {
+    skCacheLoad();
+    id = skId(id == null ? '' : String(id)) || _sk.viewItem;
+    _sk.viewItem = id;
+    var hit = skFind(id), pid = hit ? hit.pid : _sk.viewPack;
+    var old = $('sk-root'), keep = (old && _sk.rendered === 'item:' + id) ? old.scrollTop : 0;
+    if (hit) _sk.viewPack = hit.pid;
+    var meta = pid ? skMeta(pid) : null, h = '';
+    var src = meta ? '<div class="tk-sk-src"><span>《' + esc(meta.name) + '》</span><span>作者 <b>' + esc(meta.author || '没留名') + '</b></span>' + skLinkHtml(meta.url) + '</div>' : '';
+    if (!hit) {
+      var ps = pid ? skPs(pid) : null;
+      if (pid && !_sk.packs[pid] && ps && !ps.busy && !ps.tried) skStartPack(pid);
+      h += '<div class="tk-sk-item">' + src + '</div>';
+      if (ps && ps.busy) h += skNoteHtml('获取中…', true);
+      else h += '<div class="tk-sk-empty"><b>这一个找不到了</b><p>可能作者把它收起来了。</p><button type="button" class="tk-sk-btn" data-sk="backlist">回到合集</button></div>';
+    } else {
+      var it = hit.it, m = skMarks(), used = !!m.used[it.id];
+      h += '<div class="tk-sk-item">' + src +
+        '<h3 class="tk-sk-it">' + esc(skSub(it.t)) + '</h3>' +
+        ((it.r || used) ? '<div class="tk-sk-ichips">' + (it.r ? '<span class="tk-sk-adult">成人</span>' : '') + (used ? '<span class="tk-sk-usedchip">' + SK_SV.check + '用过</span>' : '') + '</div>' : '') +
+        (it.note ? '<p class="tk-sk-inote">' + esc(skSub(it.note)) + '</p>' : '') +
+        '<div class="tk-sk-text">' + esc(skSub(it.x)) + '</div>' +
+        (it.after ? '<p class="tk-sk-after"><span>作者附言</span>' + esc(skSub(it.after)) + '</p>' : '') +
+        '<p class="tk-sk-tip">「放进输入框」只是把这段字填进酒馆的输入框：可以先改，你自己点发送才会发出去。输入框里名字的位置写的是 {{user}} / {{char}}，发送时酒馆会换成名字。</p></div>' +
+        '<div class="tk-sk-bar">' + skFavBtn(it.id, !!m.fav[it.id]) +
+        '<button type="button" class="tk-sk-copy" data-sk="copy" data-id="' + esc(it.id) + '">' + SK_SV.copy + '<span>复制</span></button>' +
+        '<button type="button" class="tk-sk-put" data-sk="put" data-id="' + esc(it.id) + '">' + SK_SV.put + '<span>放进输入框</span></button></div>';
+    }
+    skPage(navHtml(SK_APP, meta ? skPlain(meta.name) : ''), h, 'item');
+    _sk.rendered = 'item:' + id; _sk.rows = null;
+    skWire(function () { if (pid) showScreen('skitpack', pid); else showScreen('skit'); });
+    var root = $('sk-root'); if (root) root.scrollTop = keep;
+  }
+  function skToggleFav(id, btn) {
+    var on = !skMarkHas('fav', id);
+    skMarkSet('fav', id, on);
+    if (btn) {
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.innerHTML = (on ? SK_SV.starOn : SK_SV.star) + '<span>' + (on ? '已收藏' : '收藏') + '</span>';
+    }
+  }
+
+  // ─── 点哪儿 ───
+  function skClick(e) {
+    var t = e.target; if (!t || !t.closest) return;
+    if (t.closest('a')) return;                                  // 「原帖」照常打开
+    var b = t.closest('[data-sk]'); if (!b || b.disabled) return;
+    var act = b.getAttribute('data-sk'), id = b.getAttribute('data-id') || '', hit;
+    if (act === 'pack') showScreen('skitpack', id);
+    else if (act === 'item') skOpenItem(id);
+    else if (act === 'rand') skRandom();
+    else if (act === 'f') {
+      if (!_sk.viewPack) return;
+      var f = b.getAttribute('data-f'); if (f !== 'all' && f !== 'fav' && f !== 'fresh') return;
+      skUi(_sk.viewPack).f = f;
+      var root = $('sk-root');
+      if (root) Array.prototype.forEach.call(root.querySelectorAll('.tk-sk-chip'), function (c) { c.classList.toggle('on', c.getAttribute('data-f') === f); });
+      skApply();
+    }
+    else if (act === 'retryidx') { skEnsureIndex(true); skHomeRender(); }
+    else if (act === 'retrypack') { if (_sk.viewPack) { var ps = skPs(_sk.viewPack); ps.tried = false; ps.err = ''; skPackRender(_sk.viewPack); } }
+    else if (act === 'backlist') { if (_sk.viewPack) showScreen('skitpack', _sk.viewPack); else showScreen('skit'); }
+    else if (act === 'fav') skToggleFav(id, b);
+    else if (act === 'put') { hit = skFind(id); if (hit) skInsert(hit.it); }
+    else if (act === 'copy') { hit = skFind(id); if (hit) skCopyToast(hit.it.x); }
+  }
+  function skKey(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var t = e.target; if (!t || !t.getAttribute || t.getAttribute('role') !== 'button') return;
+    e.preventDefault(); t.click();
+  }
+
+  // 桌面图标（珍珠果冻感那一套，画法同 图标预览-狸猫机.html；@ 是 id 占位，宿主 iconHtml 换成唯一前缀）：
+  // 酒红到玫瑰的底，一方暖光的小舞台——深红丝绒幕布往左右拉开、金边、顶上一排垂幔，整个微微歪着；褶子、垂幔金边、流苏和光柱在小号里藏掉（class="d"）。不画心
+  var SK_SCALLOP = 'q-3.167 3-6.333 0q-3.167 3-6.333 0q-3.167 3-6.333 0q-3.167 3-6.333 0q-3.167 3-6.333 0q-3.167 3-6.333 0';
+  var SK_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFB3C4"/><stop offset=".55" stop-color="#D9536F"/><stop offset="1" stop-color="#8A1D3B"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<radialGradient id="@s" cx=".5" cy=".8" r=".78"><stop offset="0" stop-color="#FFF4D2"/><stop offset=".38" stop-color="#FFD27E"/><stop offset=".76" stop-color="#E58A4E"/><stop offset="1" stop-color="#9C3A3A"/></radialGradient>' +
+    '<linearGradient id="@v" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7C0F26"/><stop offset=".55" stop-color="#C42A45"/><stop offset="1" stop-color="#8E1530"/></linearGradient>' +
+    '<linearGradient id="@w" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#7C0F26"/><stop offset=".55" stop-color="#C42A45"/><stop offset="1" stop-color="#8E1530"/></linearGradient>' +
+    '<linearGradient id="@t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B4223D"/><stop offset="1" stop-color="#6E0D22"/></linearGradient>' +
+    '<clipPath id="@c"><rect x="11" y="13" width="38" height="33" rx="5"/></clipPath></defs>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/>' +
+    '<g transform="rotate(-4 30 30)">' +
+      '<ellipse cx="30" cy="49.6" rx="14" ry="2.4" fill="#4A0A1C" opacity=".25"/>' +
+      '<rect x="11" y="13" width="38" height="33" rx="5" fill="url(#@s)"/>' +
+      '<g clip-path="url(#@c)">' +
+        '<path class="d" d="M26.5 17h7L40 46H20z" fill="#FFF6DA" opacity=".28"/>' +
+        '<ellipse cx="30" cy="45.2" rx="13" ry="3.2" fill="#FFF1C4" opacity=".7"/>' +
+        '<path d="M11 13h14.5c-2.6 7-6.4 12.6-8.6 17 1.6 5 3 10.4 3.8 16H11z" fill="url(#@v)"/>' +
+        '<path d="M49 13H34.5c2.6 7 6.4 12.6 8.6 17-1.6 5-3 10.4-3.8 16H49z" fill="url(#@w)"/>' +
+        '<g class="d" fill="none" stroke="#5E0A1E" stroke-opacity=".45" stroke-width=".8" stroke-linecap="round">' +
+          '<path d="M14.2 17c.3 4.5-.2 9-1 13"/><path d="M18.6 17c-.6 4.6-2 8.8-3.4 12.6"/><path d="M45.8 17c-.3 4.5.2 9 1 13"/><path d="M41.4 17c.6 4.6 2 8.8 3.4 12.6"/>' +
+          '<path d="M14 31.5c.6 4.6 1.4 9.6 1.8 14.5"/><path d="M46 31.5c-.6 4.6-1.4 9.6-1.8 14.5"/></g>' +
+        '<path d="M25.5 13c-2.6 7-6.4 12.6-8.6 17 1.6 5 3 10.4 3.8 16" fill="none" stroke="#F4C95D" stroke-width="1.2"/>' +
+        '<path d="M34.5 13c2.6 7 6.4 12.6 8.6 17-1.6 5-3 10.4-3.8 16" fill="none" stroke="#F4C95D" stroke-width="1.2"/>' +
+        '<path d="M11 13h38v3.5' + SK_SCALLOP + 'z" fill="url(#@t)"/>' +
+        '<path class="d" d="M49 16.5' + SK_SCALLOP + '" fill="none" stroke="#F4C95D" stroke-width=".8"/>' +
+        '<path d="M13.6 29.1q3 .6 5.4 1.7M46.4 29.1q-3 .6-5.4 1.7" fill="none" stroke="#F4C95D" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<g class="d" fill="#F4C95D"><circle cx="19.6" cy="31.3" r=".9"/><path d="M19 32h1.2l.4 2.4h-2z"/><circle cx="40.4" cy="31.3" r=".9"/><path d="M39.8 32H41l.4 2.4h-2z"/></g>' +
+      '</g>' +
+      '<rect x="11" y="13" width="38" height="33" rx="5" fill="none" stroke="#F4C95D" stroke-opacity=".75" stroke-width="1"/>' +
+    '</g>' +
+    '<ellipse cx="16.4" cy="17.3" rx="2.2" ry=".95" fill="#fff" opacity=".85"/>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+
+  // ─── 注册 ───
+  registerApp({
+    id: 'skit', name: SK_APP, color: 'linear-gradient(135deg,#F59AB0,#8E1B3A)', icon: SK_ICON,
+    open: function () {
+      skMarksLoad();
+      Object.keys(_sk.ps).forEach(function (k) { var ps = _sk.ps[k]; if (!ps.busy) { ps.tried = false; ps.err = ''; } });   // 重新打开：没拿到 / 用着旧的组再试一次
+      skEnsureIndex();
+      showScreen('skit');
+    }
+  });
+  registerScreen('skit', skHomeRender);
+  registerScreen('skitpack', skPackRender);
+  registerScreen('skititem', skItemRender);
+
+  APP_CSS.push(
+    P + ' .tk-sk-page{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;--sk-red:#7A1430;--sk-red2:#A3243C;--sk-wine:#5E0F25;--sk-gold:#D9A441;--sk-gold2:#F3D489;--sk-cream:#FBF3E6;--sk-card:#FFFBF4;--sk-line:rgba(122,20,48,.10)}',
+    P + ' .tk-sk-root{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:8px 10px 8px;padding:0 0 14px;border-radius:14px;background:var(--sk-cream);color:var(--ink);box-shadow:0 6px 18px rgba(90,20,35,.14);scrollbar-width:thin}',
+    P + ' .tk-sk-root.item{padding:14px 0 0}',
+    // 深红的顶：一排垂幔、一束暖光、底下一道金边
+    P + ' .tk-sk-band{position:relative;overflow:hidden;margin-bottom:10px;padding:20px 15px 16px;color:#FFF3E2;background:radial-gradient(circle at 50% 0,rgba(58,6,20,.6) 8.5px,rgba(58,6,20,0) 9.5px) 0 0/19px 10px repeat-x,linear-gradient(172deg,#A6283F 0%,#7A1430 58%,#5E0F25 100%)}',
+    P + ' .tk-sk-band::before{content:"";position:absolute;left:50%;top:-55%;width:150%;height:150%;transform:translateX(-50%);background:radial-gradient(closest-side,rgba(255,226,166,.40),rgba(255,226,166,.12) 55%,rgba(255,226,166,0));pointer-events:none}',
+    P + ' .tk-sk-band::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,#B98234,#F3D489 50%,#B98234)}',
+    P + ' .tk-sk-band>*{position:relative;z-index:1}',
+    P + ' .tk-sk-kick{display:inline-block;font-size:10.5px;letter-spacing:.14em;color:var(--sk-gold2);font-weight:600}',
+    P + ' .tk-sk-bt{margin:4px 0 0;font-size:18px;line-height:1.35;font-weight:700;color:#FFF6E8;text-shadow:0 1px 8px rgba(255,210,140,.35);overflow-wrap:anywhere}',
+    P + ' .tk-sk-intro{margin:8px 0 0;font-size:12px;line-height:1.7;color:rgba(255,240,222,.92)}',
+    P + ' .tk-sk-by{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12px;color:rgba(255,240,222,.92)}',
+    P + ' .tk-sk-by b{color:var(--sk-gold2);font-weight:600}',
+    P + ' .tk-sk-link{display:inline-flex;align-items:center;gap:3px;padding:1px 9px;border-radius:999px;border:1px solid rgba(243,212,137,.55);color:var(--sk-gold2);text-decoration:none;font-size:11.5px;line-height:18px}',
+    P + ' .tk-sk-link svg{width:11px;height:11px;flex:none}',
+    P + ' .tk-sk-perm{margin:6px 0 0;font-size:10.5px;color:rgba(255,236,214,.72);letter-spacing:.03em}',
+    // 提示条 / 转圈
+    P + ' .tk-sk-note{margin:0 10px 8px;padding:8px 10px;border-radius:10px;font-size:11.5px;line-height:1.5;display:flex;align-items:center;gap:8px;background:rgba(217,164,65,.14);color:#7A5418}',
+    P + ' .tk-sk-note span{flex:1;min-width:0;overflow-wrap:anywhere}',
+    P + ' .tk-sk-spin{display:inline-block;flex:none;width:12px;height:12px;border-radius:50%;border:2px solid rgba(122,20,48,.2);border-top-color:#A3243C;animation:' + NS + '-skspin .8s linear infinite}',
+    '@keyframes ' + NS + '-skspin{to{transform:rotate(360deg)}}',
+    P + ' .tk-sk-sec{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--ink2);margin:6px 14px 8px}',
+    P + ' .tk-sk-sec::after{content:"";flex:1;min-width:8px;height:1px;background:linear-gradient(90deg,rgba(217,164,65,.5),rgba(217,164,65,0))}',
+    // 合集卡片
+    P + ' .tk-sk-pk{display:flex;align-items:center;gap:11px;margin:0 10px 8px;padding:11px 12px;background:var(--sk-card);border:1px solid var(--sk-line);border-radius:13px;cursor:pointer;box-shadow:0 1px 3px rgba(90,20,35,.05)}',
+    P + ' .tk-sk-pk:active{transform:scale(.985)}',
+    P + ' .tk-sk-pkic{flex:none;width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-style:normal;background:radial-gradient(circle at 50% 85%,rgba(255,214,140,.45),rgba(255,214,140,0) 60%),linear-gradient(160deg,#A6283F,#5E0F25);box-shadow:inset 0 -2px 0 rgba(243,212,137,.6)}',
+    P + ' .tk-sk-pkic svg{display:block}',
+    P + ' .tk-sk-pkm{flex:1;min-width:0}',
+    P + ' .tk-sk-pkm b{display:block;font-size:14px;font-weight:600;color:var(--sk-wine);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-sk-pkm small{display:block;margin-top:2px;font-size:11.5px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-sk-pkn{display:flex;flex-wrap:wrap;gap:4px 5px;margin-top:6px}',
+    P + ' .tk-sk-pkn span{padding:0 8px;border-radius:999px;font-size:10.5px;line-height:18px;background:rgba(122,20,48,.07);color:var(--sk-red)}',
+    P + ' .tk-sk-pkn span.u{background:rgba(217,164,65,.18);color:#7A4A10}',
+    P + ' .tk-sk-pkn span.z{background:none;color:var(--ink3);padding:0 2px}',
+    P + ' .tk-sk-pkn span.new{background:var(--sk-red2);color:#FFF3E2}',
+    P + ' .tk-sk-go{flex:none;font-size:22px;line-height:1;color:var(--sk-gold)}',
+    // 空的 / 按钮 / 底下的小字
+    P + ' .tk-sk-empty{text-align:center;padding:22px 18px 16px;display:flex;flex-direction:column;align-items:center;gap:8px}',
+    P + ' .tk-sk-empty b{font-size:13.5px;color:var(--sk-wine)}',
+    P + ' .tk-sk-empty p{margin:0;font-size:12px;line-height:1.7;color:var(--ink2)}',
+    P + ' .tk-sk-btn{border:0;border-radius:999px;padding:9px 18px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;color:#5A1220;background:linear-gradient(135deg,#F6D88E,#D9A441);box-shadow:0 2px 6px rgba(160,110,30,.25)}',
+    P + ' .tk-sk-foot{margin:12px 16px 2px;text-align:center;font-size:10.5px;line-height:1.65;color:var(--ink3)}',
+    // 搜索 / 筛选 / 随便来一个
+    P + ' .tk-sk-tools{position:sticky;top:0;z-index:3;padding:8px 10px;background:rgba(251,243,230,.97);box-shadow:0 6px 8px -8px rgba(90,20,35,.25)}',
+    P + ' .tk-sk-search{display:flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:999px;background:#fff;border:1px solid rgba(122,20,48,.14);color:var(--ink3);cursor:text}',
+    P + ' .tk-sk-search:focus-within{border-color:var(--sk-gold);box-shadow:0 0 0 3px rgba(217,164,65,.18)}',
+    P + ' .tk-sk-search svg{flex:none}',
+    P + ' .tk-sk-search input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;padding:0;font:inherit;font-size:13px;color:var(--ink)}',
+    P + ' .tk-sk-trow{display:flex;align-items:center;gap:6px;margin-top:8px}',
+    P + ' .tk-sk-chips{display:flex;gap:5px;flex:1;min-width:0}',
+    P + ' .tk-sk-chip{flex:none;height:26px;padding:0 11px;border-radius:999px;border:1px solid rgba(122,20,48,.18);background:#fff;color:var(--sk-red);font-size:12px;font-family:inherit;cursor:pointer;line-height:1}',
+    P + ' .tk-sk-chip.on{background:var(--sk-red);border-color:var(--sk-red);color:#FFF3E2;font-weight:600}',
+    P + ' .tk-sk-rand{flex:none;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 11px;border-radius:999px;border:1px solid rgba(217,164,65,.7);background:linear-gradient(135deg,#FFF6DE,#FBE7B5);color:#7A4A10;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;white-space:nowrap;line-height:1}',
+    P + ' .tk-sk-rand:active,' + P + ' .tk-sk-chip:active{transform:scale(.97)}',
+    P + ' .tk-sk-cnt{margin:8px 14px 6px;font-size:10.5px;color:var(--ink3);letter-spacing:.04em}',
+    // 单子的每一行
+    P + ' .tk-sk-row{display:flex;align-items:center;gap:8px;margin:0 10px 6px;padding:9px 11px;background:var(--sk-card);border:1px solid var(--sk-line);border-radius:11px;cursor:pointer;min-width:0}',
+    P + ' .tk-sk-row[hidden],' + P + ' .tk-sk-none[hidden]{display:none}',
+    P + ' .tk-sk-row:active{background:#FFF4E2}',
+    P + ' .tk-sk-row:focus-visible,' + P + ' .tk-sk-pk:focus-visible{outline:2px solid var(--sk-gold);outline-offset:1px}',
+    P + ' .tk-sk-rm{flex:1;min-width:0}',
+    P + ' .tk-sk-rm b{display:block;font-size:13px;font-weight:600;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}',
+    P + ' .tk-sk-rm small{display:block;margin-top:2px;font-size:11px;line-height:1.5;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-sk-row.used .tk-sk-rm b{color:var(--ink2);font-weight:500}',
+    P + ' .tk-sk-rf{flex:none;display:flex;align-items:center;gap:4px}',
+    P + ' .tk-sk-adult{flex:none;padding:0 6px;border-radius:5px;font-size:10px;line-height:16px;font-weight:600;background:rgba(163,36,60,.10);color:#A3243C}',
+    P + ' .tk-sk-used{display:inline-flex;color:var(--ink3)}', P + ' .tk-sk-used svg{width:13px;height:13px}',
+    P + ' .tk-sk-star{display:inline-flex;color:var(--sk-gold)}', P + ' .tk-sk-star svg{width:14px;height:14px}',
+    P + ' .tk-sk-none{margin:16px 14px;text-align:center;font-size:12px;line-height:1.6;color:var(--ink3)}',
+    // 一个小剧场
+    P + ' .tk-sk-item{padding:0 14px 4px}',
+    P + ' .tk-sk-src{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:11.5px;color:var(--ink2)}',
+    P + ' .tk-sk-src b{color:var(--sk-red);font-weight:600}',
+    P + ' .tk-sk-src .tk-sk-link{color:var(--sk-red);border-color:rgba(122,20,48,.25)}',
+    P + ' .tk-sk-it{margin:8px 0 0;font-size:17px;line-height:1.4;font-weight:700;color:var(--sk-wine);overflow-wrap:anywhere}',
+    P + ' .tk-sk-ichips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}',
+    P + ' .tk-sk-usedchip{display:inline-flex;align-items:center;gap:3px;padding:0 7px;border-radius:5px;font-size:10px;line-height:16px;background:rgba(42,34,26,.06);color:var(--ink2)}',
+    P + ' .tk-sk-usedchip svg{width:11px;height:11px}',
+    P + ' .tk-sk-inote{margin:9px 0 0;padding:7px 10px;border-radius:9px;background:rgba(217,164,65,.13);font-size:12px;line-height:1.6;color:#6E4A14;white-space:pre-wrap;overflow-wrap:anywhere}',
+    P + ' .tk-sk-text{margin:10px 0 0;padding:12px 13px;border-radius:12px;background:#fff;border:1px solid var(--sk-line);border-left:3px solid var(--sk-gold);font-size:12.5px;line-height:1.8;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}',
+    P + ' .tk-sk-after{margin:9px 0 0;font-size:11.5px;line-height:1.65;color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere}',
+    P + ' .tk-sk-after span{display:inline-block;margin-right:6px;padding:0 6px;border-radius:5px;font-size:10px;line-height:16px;background:rgba(122,20,48,.07);color:var(--sk-red);vertical-align:1px}',
+    P + ' .tk-sk-tip{margin:12px 0 2px;font-size:10.5px;line-height:1.65;color:var(--ink3)}',
+    P + ' .tk-sk-bar{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;gap:7px;padding:16px 12px 12px;background:linear-gradient(rgba(251,243,230,0),var(--sk-cream) 40%)}',
+    P + ' .tk-sk-bar button{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:36px;border-radius:999px;font-size:12.5px;font-family:inherit;cursor:pointer;white-space:nowrap;line-height:1}',
+    P + ' .tk-sk-bar button svg{flex:none}',
+    P + ' .tk-sk-bar button:active{transform:scale(.97)}',
+    P + ' .tk-sk-fav{padding:0 12px;background:#fff;border:1px solid rgba(122,20,48,.16);color:var(--ink2)}',
+    P + ' .tk-sk-fav.on{color:#8A5A0E;border-color:rgba(217,164,65,.7);background:#FFF6DE}',
+    P + ' .tk-sk-fav.on svg{color:var(--sk-gold)}',
+    P + ' .tk-sk-copy{padding:0 12px;background:#fff;border:1px solid rgba(122,20,48,.16);color:var(--sk-red)}',
+    P + ' .tk-sk-bar .tk-sk-put{flex:1 1 auto;min-width:0;padding:0 14px;border:0;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441);box-shadow:0 3px 10px rgba(170,115,30,.32)}',
+    // 底下弹出来的问句
+    P + ' .tk-sk-sheet{position:absolute;top:0;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;justify-content:flex-end}',
+    P + ' .tk-sk-shbg{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(40,8,16,.35)}',
+    P + ' .tk-sk-shbox{position:relative;margin:0 10px 10px;padding:16px 14px 12px;border-radius:18px;background:var(--sk-cream);box-shadow:0 -4px 24px rgba(60,10,20,.25);text-align:center;animation:' + NS + '-skup .18s ease-out}',
+    P + ' .tk-sk-shbox b{display:block;font-size:14.5px;color:var(--sk-wine)}',
+    P + ' .tk-sk-shbox p{margin:6px 0 0;font-size:12px;line-height:1.6;color:var(--ink2)}',
+    P + ' .tk-sk-shbtns{display:flex;flex-direction:column;gap:7px;margin-top:13px}',
+    P + ' .tk-sk-shbtns button{height:38px;border-radius:999px;border:1px solid rgba(122,20,48,.16);background:#fff;color:var(--sk-red);font-size:13px;font-family:inherit;cursor:pointer}',
+    P + ' .tk-sk-shbtns button.main{border:0;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441)}',
+    P + ' .tk-sk-shbtns button.quiet{border:0;background:none;color:var(--ink2)}',
+    '@keyframes ' + NS + '-skup{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}'
+  );
+  // 测试台用：页面上事先放了 __skitTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
+  try {
+    if (typeof VIEW.__skitTestHook === 'function') VIEW.__skitTestHook({ st: _sk,
+      loadIndex: function (force) { return skEnsureIndex(force !== false); }, loadPack: skLoadPack,
+      marks: { get: skMarks, has: skMarkHas, set: skMarkSet, load: skMarksLoad, save: skMarksSave },
+      insert: skInsert, write: skWrite, copy: skCopy, find: skFind, indexOk: skIndexOk, packOk: skPackOk, txt: skTxt, url: skUrl,
+      cacheLoad: function () { _sk.cacheRead = false; skCacheLoad(); }, cacheSave: skCacheSave, apply: skApply, random: skRandom,
+      render: { home: skHomeRender, pack: skPackRender, item: skItemRender },
+      setFetch: function (f) { _sk.fetch = (typeof f === 'function') ? f : null; }, SK_ICON: SK_ICON });
+  } catch (e) {}
+  // <<< fragment:skit
 
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
