@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.16.2';
+  var VERSION = '1.16.3';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -211,7 +211,7 @@
   }
   function avdWbWait() {
     if (_avdWb) return; _avdWb = 1;
-    wbEntries().then(function () { _avdWb = 2; try { if (isOpen()) showScreen(currentScreen, currentChatId); } catch (e) {} }, function () { _avdWb = 2; });
+    wbEntries().then(function () { _avdWb = 2; try { if (isOpen()) showScreen(currentScreen, currentChatId); } catch (e) {} floorAvPatch(); }, function () { _avdWb = 2; });
   }
   function avdAttr(name, hint) { return _avd.st === 'bad' || /\?/.test(hint) ? '' : ' data-avd="' + esc(name) + '" data-avh="' + esc(hint) + '"'; }
   // 这个人能用的图，按种类分好：男——男生脸 + 不分男女的 + 男生照片；女——反过来；看不出男女——只有不分男女的；长辈——长辈那一组
@@ -23803,7 +23803,20 @@
     setTimeout(floorPass, 500);
   }
   // 楼层观察器每跑一遍：① 手机的 ```chat 围栏画成气泡 ② 剪不掉的数据块在屏幕上藏起来
-  function floorPass() { renderFloorBubbles(); inlineBubbles(); hideStuck(); }
+  function floorPass() { renderFloorBubbles(); inlineBubbles(); floorAvPatch(); hideStuck(); }
+  // 正文里的气泡：画的时候默认头像还没定（世界书还在读 / 单子还没到）的，之后补上（12-04 真机：房客卡正文里曾修远还是「曾」）
+  function floorAvPatch() {
+    try {
+      DOC.querySelectorAll('#chat .tk-bubs .av').forEach(function (av) {
+        if (av.style.backgroundImage || av.hasAttribute('data-avd') || !av.title) return;
+        var ct = contactByName(av.title); if (!ct || !avdWants(ct)) return;
+        var h = avdHintOf(ct); if (h.indexOf('?') >= 0) return;
+        var u = avdFor(ct.name, h);
+        if (u) { av.style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; av.textContent = ''; }
+        else if (_avd.st !== 'bad') { av.setAttribute('data-avd', ct.name); av.setAttribute('data-avh', h); }
+      });
+    } catch (e) {}
+  }
 
   // ─── 正文里的消息行就地画成气泡（12-04 Fan 同意）───
   // 「写在正文里」时正文里是原样的 [消息|左|陈惟|23:22]：… 和 [新联系人|…]：…，以前楼底另写一段 ```chat 聊天记录画气泡，AI 看到前几楼的记录还会自己仿写一段。
