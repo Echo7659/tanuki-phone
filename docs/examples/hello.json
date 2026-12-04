@@ -1,0 +1,17 @@
+{
+ "type": "script",
+ "enabled": true,
+ "name": "👋你好（狸猫机 app 例子）",
+ "id": "5b0f6a0e-1c39-4d0e-9a51-7a1d2f6c0e01",
+ "content": "// 你好：最小的狸猫机 app（例子）。一页，一个按钮，点了手机弹一句话。\n(function () {\n  function esc(s) {\n    return String(s).replace(/[&<>\"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]; });\n  }\n  var app = {\n    id: 'hello',\n    name: '你好',\n    icon: '👋',\n    color: '#F3C7CD',\n    note: '最小的例子：点一下按钮，手机弹一句话',\n    open: function (screen, phone) {\n      screen.el.innerHTML =\n        '<div class=\"tp-card\">' +\n          '<div class=\"tp-title\">你好，' + esc(phone.user().name) + '</div>' +\n          '<p class=\"tp-hint\">这是一个最小的狸猫机 app。</p>' +\n          '<div class=\"tp-btns\"><button class=\"tp-btn pri\" data-act=\"hi\">打个招呼</button></div>' +\n        '</div>';\n      screen.el.querySelector('[data-act=\"hi\"]').addEventListener('click', function () {\n        phone.ui.toast('你好呀！');\n      });\n    }\n  };\n  (window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app);\n})();\n",
+ "info": "狸猫机「卡里的 app」最小的例子：一页、一个按钮，点了手机弹一句话。要狸猫机 1.16.0 或更新。说明：https://github.com/fannnnnnn5822/tanuki-phone/blob/main/docs/自己做app.md",
+ "button": {
+  "enabled": false,
+  "buttons": []
+ },
+ "data": {},
+ "export_with": {
+  "data": false,
+  "button": true
+ }
+}

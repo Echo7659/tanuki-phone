@@ -1,0 +1,322 @@
+# 狸猫机 app 开发说明（给 AI 看的 · 接口第 1 版 · 狸猫机 1.16.0 起）
+
+你要帮我（一位写角色卡的作者）给「狸猫机」写一个 app。这份说明就是你需要的全部信息：先读完，再照它写。
+
+## 1. 狸猫机是什么
+
+- SillyTavern（酒馆）里的一部悬浮小手机，本身是一个「酒馆助手」（JS-Slash-Runner）脚本。玩家在角色卡的故事里谈恋爱、过日子，这部手机就是玩家在故事里的那部手机：和卡里的人发消息、刷动态；手机里发生的事，写正文的 AI 也知道。
+- 桌面上有自带的 app（微信、微博、外卖、塔罗……）。作者可以另写一个酒馆助手脚本，给手机加自己的 app，叫「卡里的 app」。你要写的就是这样一个脚本。
+- 你写的整段代码会被原样粘进酒馆助手的一个新脚本。脚本跑在酒馆页面里一个看不见的 iframe 里（以模块方式运行，严格模式）；手机在酒馆页面上，也就是你脚本里的 `window.parent`。
+
+## 2. 交出来的是什么
+
+- 一整段 JavaScript，能直接粘进脚本。不是 HTML 文件，不要 `<script>` 标签。
+- 写成 ES5 最稳：`var`、`function`、字符串拼接。不用 import / export、不用打包工具、不引外部库。
+- 只有一个文件，整段包在 `(function () { ... })();` 里，变量都放在里面。
+- 不发网络请求（fetch、XMLHttpRequest、外部脚本、外部字体都不要）。需要 AI 就用 `phone.ai.ask`。图片可以用 https 地址或 data URL。
+- 界面上的字、给 AI 的要求，都用作者跟你说话的语言写。
+- 代码控制在 600 行以内。
+
+## 3. 登记：让 app 出现在手机桌面上
+
+脚本最后一行这样登记（先装手机还是先装你的脚本都行，手机醒来会把排着的都收下）：
+
+```js
+(window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app);
+```
+
+- 脚本关掉、换卡时，app 自己会从桌面上消失；再打开又回来。改了代码保存（脚本重载）= 换成新的那一份。
+- 手机版本太老（没有这个接口）时什么都不会发生，也不报错。要判断就看 `window.parent.TanukiPhone`：有它就是 1.16.0 以后的手机在跑，`TanukiPhone.api` 是接口版本（现在是 1）。
+
+## 4. app 的定义
+
+```js
+var app = {
+  id: 'jinriqian',        // 必填。小写英文字母开头，只用小写字母、数字、- 和 _，2 到 20 个字。定了别改（存的东西按它存）
+  name: '今日签',         // 必填。桌面上的名字，最多 12 个字
+  icon: '🎋',             // 一个 emoji 或一两个字；或者内联 SVG 字符串（'<svg viewBox="0 0 60 60">…</svg>'，画满整个方块，手机裁成圆角）；
+                          // 或者图片地址 / data URL。不写就用名字的第一个字
+  color: '#C8553D',       // 可选。图标底色（emoji、字那种图标用得上），写成 #RRGGBB
+  note: '一句话说这个 app 干什么',      // 可选，最多 60 字。设置里显示；手机替你找 AI 时也会告诉 AI
+  init: function (phone) {},             // 可选。登记成功后调一次：挂事件、加样式放这里
+  open: function (screen, phone) {},     // 必填。玩家点开 app 时调：在 screen.el 里画界面
+  badge: function () { return 0; },     // 可选。桌面图标右上角的数字（0 = 不显示）
+  onClose: function () {}                // 可选。玩家离开这个 app 时调
+};
+```
+
+- 这些 id 是手机自己在用的，换一个：chat weibo xhs ins forum swipe food news paw games skins toy tarot skit peek boudoir read live luxury settings ball desk home wallet phone tanuki system app apps wechat whatsapp line icons wizard xapp。
+- 每次打开都会重新调 `open`：要记住的东西放在你自己的变量或者 `phone.data` 里。手机合上再打开不算重新打开，页面原样留着。
+
+## 5. screen：这一页
+
+- `screen.el`：你的页面（一个 div），往里放 HTML、挂事件。它在一个隔开的 Shadow DOM 里：你的样式不会漏到酒馆，酒馆的样式也进不来。找自己的元素用 `screen.el.querySelector(...)`（你脚本里的 `document` 是你自己那个 iframe，找不到它们）。
+- `screen.setTitle('标题')`：改顶栏的标题。
+- `screen.push('标题', function (sub) { ... })`：打开一页子页面，`sub` 和 `screen` 一样用；玩家点左上角 ‹ 回上一页。也返回 `sub`。
+- `screen.back()`：回上一页（已经在第一页就回桌面）。`screen.close()`：回桌面。
+- `screen.isOpen()`：这一页还开着吗。等 AI、等存档这种晚一点才回来的，先看一眼再改界面。
+
+样式：
+
+- 直接在 HTML 里写 `<style>…</style>`，或者用 `phone.css('…')`（存一份，之后每一页都带上，`init` 里调一次就够）。只管你自己这几页。
+- 现成的几个样子，直接用：`tp-card`（白底圆角卡片）、`tp-title`（小标题）、`tp-hint`（灰色小字）、`tp-row`（一行横排）、`tp-btns`（一排按钮）、`tp-btn`（按钮）、`tp-btn pri`（主按钮，跟着手机的主色）、`tp-hand`（手写字：手机会自己加载一套手写体，没网时用系统里的行楷 / 楷体；手写体的字看着小，字号往大了写）。输入框、下拉框已经有干净的样子。
+- 颜色变量：`--tp-ink`（字）、`--tp-ink2`、`--tp-ink3`（浅一些的字）、`--tp-line`（细线）、`--tp-accent`（手机的主色）、`--tp-accent-soft`（主色的浅底）、`--tp-rose`。用法：`color: var(--tp-ink2)`。
+- 页面大约 300 像素宽（窄的手机上更窄），竖着排，宽度别写死。
+
+## 6. phone：手机给你的东西
+
+同步的直接返回；标着「→ Promise」的返回 Promise，失败时 reject 一个 Error：`e.message` 是能直接给玩家看的一句话，`e.code` 是原因（`off`：手机没在跑，或者这个 app 已经不在手机上了；别的写在各条下面）。
+
+**界面**
+
+- `phone.ui.toast(文字)`：屏幕上弹一行字，两三秒后消失。
+- `phone.ui.confirm(问题, 确定按钮的字?)` → Promise<true / false>：手机弹一张确认卡（「好 / 算了」）。
+- `phone.ui.pickContact(标题?)` → Promise<联系人 / null>：弹出通讯录让玩家选一个人；点了「算了」是 null。
+
+**只读的信息**
+
+- `phone.user()` → `{ name }`：玩家在故事里的名字。
+- `phone.contacts()` → `[{ id, name, relation, avatar }]`：通讯录里的人（`avatar` 是图片地址，可能是空的）。
+- `phone.groups()` → `[{ id, name, members: [联系人 id] }]`：群。
+- `phone.storyTime()` → `{ time: '21:40', date: '12月4日 星期四', day: '12月4日', fromStory: true }`：手机时钟，跟着故事里的时间走（`fromStory` 为 false 时是现实时间）。认「故事里的同一天」用 `day`。
+- `phone.recentStory(n)` → `[{ id, from: 'user' 或 'ai', text }]`：最近 n 楼正文（1 到 8，默认 3），思维链、状态栏这些已经去掉，只剩正文；每楼最多 1500 字，最新的在最后。
+
+**和故事打交道**
+
+- `phone.chat.stash(联系人id, 文字, { open: true })` → Promise<true>：把一段话攒进和这个人的私聊，**不发出去、不消耗回复**；默认顺手打开那个私聊，玩家补一句再点 ➤ 才发。手机会自己弹提示。文字最多 500 字。
+- `phone.ai.ask(要求, { story: true, contact: 联系人id })` → Promise<AI 写的字>：请 AI 写一段，**消耗玩家 1 次回复**。手机自己带上背景：玩家是谁、手机时钟、通讯录、最近的正文（`story: false` 就不带正文）；给了 `contact` 再带上这个人的设定和最近的私聊。你只写「要什么、写成什么样」。
+  - 第一次用时手机先问玩家：「〈app 名〉想找一次 AI（每次消耗 1 次回复）」，玩家选「允许这一次 / 这个聊天里都允许 / 不允许」。
+  - 只在玩家点了你 app 里的按钮之后调（点一下最多找一次），而且 app 要开着；同一时间只有一次。在 `init`、事件、定时器、循环里调都会被拒。
+  - 要求最多 4000 字；回来的字最多 8000 字，原样给你（AI 偶尔会多写一句或者格式不太对，解析时宽松一点）。
+  - `e.code`：`denied` 玩家没允许；`tap` 不是玩家点的；`busy` 上一次还没回来、或者手机正忙；`fast` 太快；`closed` app 没开着；`empty` AI 这次没写出来。
+- `phone.ai.later(要求, { contact: 联系人id })` → true / false：**顺带写，不消耗回复，也不用玩家点**。挂一条要求；手机下一次本来就要找 AI 的时候（玩家和谁私聊、群聊，刷动态）把它一起带上，AI 写回来的那一段用 `'later'` 事件交给你。什么时候回来说不准（玩家不用手机就一直不来），适合不急的、「过一阵 TA 回头看了一眼」的东西。
+  - 每个 app 同一时间挂一条，再挂就换掉旧的；几个 app 都挂着时轮着带。要求最多 1200 字，写回来的最多 2000 字。给了 `contact`，AI 以这个人的身份、照这个人的性子写。
+  - 要求里写清楚要几行、什么格式，回来以后照格式拆（宽松一点）。AI 这次没写就接着挂，等下一次；跟了 6 次还没写就放下。
+  - 挂着的不存档：换了聊天、脚本重载以后就没了。在 `init` 和 `'chat'` 事件里，按你自己存在 `phone.data` 里的东西重新挂。
+  - `phone.ai.cancelLater()` 拿下来；`phone.ai.laterPending()` → 挂着的那条要求（没有就是 `''`）。
+
+  ```js
+  phone.on('later', function (r) {
+    // r.text：AI 顺带写回来的；r.ask：当时挂的那条要求；r.from：是哪一次带上的（比如「和陆明彻私聊」）
+    phone.data.set('note', r.text);
+  });
+  phone.ai.later('{{user}}在冰箱上贴了一张便签：「周六买猫粮」。以你的身份在便签下面手写一句回应，不超过 15 个字，只写那一句。', { contact: c.id });
+  ```
+- `phone.story.happen(一件事)` → Promise<true>：把一件事挂进**下一轮正文**，写正文的 AI 会把它自然地写进去，**不消耗回复**。每个 app 同一时间挂一件，新的顶掉旧的；那一轮写完就用掉了。手机会自己弹提示。最多 600 字：用第三人称写清楚发生了什么，可以写 `{{user}}`、`{{char}}`。
+- `phone.story.cancel()` → Promise：把挂着的那件拿下来。`phone.story.pending()` → 挂着的那件的文字（没有就是 `''`）。
+
+**存东西**
+
+- `phone.data.get(键)`、`phone.data.set(键, 值)` → Promise<true>、`phone.data.all()`：跟着**这个聊天**存（换一个聊天是另一份；玩家点「清空本聊天的手机记录」会清掉）。值要能变成 JSON；存 `null` 就是删掉；每个 app 每个聊天最多约 64KB。
+- `phone.local.get(键)`、`phone.local.set(键, 值)` → true / false：存在**这台设备的浏览器里**（每个聊天、每张卡都是同一份），最多约 200KB。
+
+**事件**
+
+- `phone.on(事件, 函数)`、`phone.off(事件, 函数)`：`'floor'` 正文来了新的一楼（`{ id }`）；`'swipe'` 玩家翻了页（`{ id }`）；`'chat'` 换了聊天；`'open'` 玩家打开了这个 app；`'close'` 玩家离开了这个 app；`'later'` 顺带写的回来了（`{ text, ask, from }`，见 `ai.later`）。在 `init` 里挂。
+- 事件里只更新自己的东西（存档、角标）。找 AI 留给玩家去点。
+
+**其它**
+
+- `phone.css(样式)`：见上面「样式」。
+- `phone.refreshBadge()`：马上重算一次桌面图标上的数字（会调你的 `badge()`）。
+- `phone.close()`：回桌面。
+- `phone.id`：你的 app id；`phone.api`：接口版本（1）。
+- 你的代码出错时，手机在你的页面里显示「这个 app 出错了」和错误信息，别的地方照常能用；浏览器控制台里能看到详细的报错。
+
+## 7. 规矩
+
+1. 找 AI 很贵：每次消耗玩家 1 次回复。只在玩家点了写着「（消耗 1 次回复）」的按钮时找；回来的东西存进 `phone.data`，同一件事只找一次。能在本地做的（抽签、掷骰、计数、排版）都在本地做。不急的、想让 TA 自己冒出来的，用 `ai.later` 顺带写（不消耗回复）。
+2. 要影响故事，用 `story.happen`（不消耗回复，下一轮正文写到）或者 `chat.stash`（攒进私聊，玩家自己发）。
+3. 界面都写在 `screen.el` 里；提示和确认用 `phone.ui`（不用 `alert` / `confirm` / `prompt`）。
+4. id、class 的名字随便起（Shadow DOM 隔开了）；手机自己界面上的 class 别拿来用，以后可能会变。
+5. 字少、按钮大、手指好点；给玩家看的字放进 HTML 之前先转义（`&` `<` `>` `"`）。
+6. 写完自己查一遍：最后那行登记在；没有存档时 `open` 也不会出错；找 AI 的按钮上写着「消耗 1 次回复」；异步回来以后先看 `screen.isOpen()`。
+7. 接口不够用的时候，可以请狸猫机开放新接口。作者要的东西这份说明里没有（比如直接改正文、替玩家直接发消息、读世界书、联网），就照这份说明里有的接口来做：手机自己的元素、变量、内部函数会随更新变，绕过接口去碰它们，手机一更新 app 就坏，还可能弄乱玩家的存档。先用现有的接口把能做的部分做好，做不到的那一块直接告诉作者，再替作者写一段「接口需求」：这个 app 想做什么、缺的是哪一样（想要的名字、给它什么、拿回什么）、为什么现有的几样不够。作者把这段发给狸猫机的作者，请狸猫机开放新接口：发在 https://github.com/fannnnnnn5822/tanuki-phone/issues ，或者在手机里点 设置 →「给作者报错」。
+
+## 8. 例子一：你好（最小的 app）
+
+<!-- 例子开始：examples/hello.js -->
+```js
+// 你好：最小的狸猫机 app（例子）。一页，一个按钮，点了手机弹一句话。
+(function () {
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
+  }
+  var app = {
+    id: 'hello',
+    name: '你好',
+    icon: '👋',
+    color: '#F3C7CD',
+    note: '最小的例子：点一下按钮，手机弹一句话',
+    open: function (screen, phone) {
+      screen.el.innerHTML =
+        '<div class="tp-card">' +
+          '<div class="tp-title">你好，' + esc(phone.user().name) + '</div>' +
+          '<p class="tp-hint">这是一个最小的狸猫机 app。</p>' +
+          '<div class="tp-btns"><button class="tp-btn pri" data-act="hi">打个招呼</button></div>' +
+        '</div>';
+      screen.el.querySelector('[data-act="hi"]').addEventListener('click', function () {
+        phone.ui.toast('你好呀！');
+      });
+    }
+  };
+  (window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app);
+})();
+```
+<!-- 例子结束 -->
+
+## 9. 例子二：今日签（会碰到故事）
+
+摇签在本地、不消耗回复；「请 AI 解签」找一次 AI；「发给 TA」攒进私聊；「让它应验」挂进下一轮正文；每个聊天记得故事里今天摇到的那一支；今天还没摇时图标上亮个 1。
+
+<!-- 例子开始：examples/jinriqian.js -->
+```js
+// 今日签：每天在手机上摇一支签（狸猫机 app 例子）。
+// 摇签在手机里自己抽，不消耗回复；「请 AI 解签」消耗 1 次回复；「发给 TA」攒进和 TA 的私聊（玩家点 ➤ 才发）；
+// 「让它应验」：下一轮正文会写到它，不消耗回复。每个聊天记得故事里的今天摇到了哪一支。
+(function () {
+  // 签：[等级, 名字, 签诗, 一句白话]
+  var LOTS = [
+    ['上上签', '春风', '一夜东风吹客窗，门前桃李各成行', '等了很久的那件事，已经在路上了。'],
+    ['上上签', '归雁', '雁字回时月满楼，故人书信到心头', '有人在想你，今天会有消息。'],
+    ['上上签', '明灯', '夜行千里不须愁，前头自有一盏灯', '放心往前走，有人替你留着灯。'],
+    ['上上签', '花开', '枝头含笑等春来，一朝风暖满园开', '你准备了很久的，到时候了。'],
+    ['上签', '晴窗', '雨过山前天放晴，推窗一望万峰青', '烦心事今天会散开一些。'],
+    ['上签', '同舟', '两人共渡一江水，风浪虽多不湿衣', '身边那个人，比你以为的更靠得住。'],
+    ['上签', '新茶', '新茶一盏煮清泉，坐看云起不知年', '慢一点，好事会自己找上门。'],
+    ['上签', '青鸟', '青鸟衔书过小桥，一声轻唤胜春潮', '主动说一句，会有回音。'],
+    ['上签', '灯花', '昨夜灯花报喜来，今朝门外鹊声催', '留意今天的小巧合。'],
+    ['上签', '长街', '长街十里尽灯红，偶遇旧人笑语中', '出门走走，会碰到想见的人。'],
+    ['上签', '种豆', '春种一粒豆生芽，秋来满架挂云霞', '现在做的小事，以后会开花。'],
+    ['上签', '渡口', '渡口船来正好时，不迟不早恰相逢', '时机刚好，别再犹豫。'],
+    ['中签', '半月', '半轮明月半轮云，半是欢喜半是嗔', '有甜也有一点别扭，说开就好。'],
+    ['中签', '落子', '棋到中盘莫急收，一招闲子转乾坤', '先别急着下结论。'],
+    ['中签', '隔帘', '隔帘听雨不知声，心事千重说与谁', '心里那句话，找个人说出来。'],
+    ['中签', '回廊', '回廊九曲路三叉，左右徘徊看落花', '有个选择要做，听听自己的第一反应。'],
+    ['中签', '小舟', '小舟一叶泊寒汀，不进不退待潮生', '等一等，潮水会来的。'],
+    ['中签', '旧信', '翻出旧信墨犹香，当时一笑已茫茫', '想起一个人，可以问候一声。'],
+    ['中签', '晚风', '晚风吹散一天云，归鸟声中又黄昏', '今天就到这儿，对自己好一点。'],
+    ['中签', '雾桥', '雾里看桥桥不见，脚下一步一分明', '看不清远处没关系，先走好眼前这一步。'],
+    ['下签', '逆水', '逆水行舟力渐微，不如泊岸待风回', '今天别硬碰硬，退半步更好。'],
+    ['下签', '残灯', '一盏残灯照夜长，风吹帘动影彷徨', '有点累了，歇一歇再说。'],
+    ['下签', '迷途', '山深林密路难寻，回首来时是旧林', '绕回原点也不坏，换个方向试试。'],
+    ['下签', '冷雨', '冷雨敲窗夜未央，炉边一碗热汤香', '再难的一天，也有一碗热汤等着你。']
+  ];
+  var ICON = '<svg viewBox="0 0 60 60"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7C873"/><stop offset="1" stop-color="#D9822B"/></linearGradient></defs>' +
+    '<rect width="60" height="60" fill="url(#g)"/><g stroke="#7A3B12" stroke-width="2.4" stroke-linecap="round"><path d="M24 12l3 18"/><path d="M31 9v21"/><path d="M38 13l-3 17"/></g>' +
+    '<rect x="19" y="27" width="22" height="22" rx="4" fill="#B5462E"/><rect x="19" y="27" width="22" height="5" rx="2" fill="#8E3220"/>' +
+    '<text x="30" y="44" text-anchor="middle" font-size="10" fill="#FBE3B8" font-family="serif">签</text></svg>';
+  var CSS =
+    '.jq-top{text-align:center;padding:22px 8px 4px}' +
+    '.jq-tube{display:inline-block;font-size:64px;line-height:1;transform-origin:50% 90%}' +
+    '.jq-tube.shake{animation:jq-shake .6s ease-in-out}' +
+    '@keyframes jq-shake{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(6deg)}}' +
+    '.jq-day{margin:12px 0 4px;font-size:12px;color:var(--tp-ink2)}' +
+    '.jq-card{margin:6px auto 12px;max-width:270px;padding:18px 16px 16px;border-radius:16px;text-align:center;background:linear-gradient(180deg,#fff8ec,#fbe9d4);border:1px solid #edd3b1;box-shadow:0 6px 18px rgba(150,100,40,.14)}' +
+    '.jq-lv{display:inline-block;padding:2px 12px;border-radius:999px;background:#b8432f;color:#fff;font-size:12px;letter-spacing:.2em}' +
+    '.jq-card.mid .jq-lv{background:#9a7a3a}.jq-card.low .jq-lv{background:#6f6a78}' +
+    '.jq-name{margin:10px 0 6px;font-size:22px;font-weight:600;letter-spacing:.1em;color:#5a3a22}' +
+    '.jq-poem{font-size:14px;line-height:1.9;color:#4a3626}' +
+    '.jq-say{margin-top:10px;padding-top:10px;border-top:1px dashed #e2c7a4;font-size:12.5px;color:#7a5a3a}' +
+    '.jq-ai p{margin:0;font-size:13px;line-height:1.7}' +
+    '.jq-pend{display:flex;align-items:center;gap:8px;margin:4px 0 8px;padding:8px 10px;border-radius:10px;background:var(--tp-accent-soft);font-size:12px}' +
+    '.jq-pend span{flex:1;min-width:0}' +
+    '.jq-pend button{flex:none;border:0;background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}' +
+    '@media (prefers-reduced-motion:reduce){.jq-tube.shake{animation:none}}';
+
+  var P = null;   // init 时拿到的 phone，badge() 要用
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
+  }
+  function today() { return P.storyTime().day; }
+  // 这个聊天里、故事里今天摇到的那一支：{ day, i, ai }；今天还没摇就是 null
+  function drawn() { var t = P.data.get('today'); return t && t.day === today() ? t : null; }
+  function lotText(L, t) { return '🎋 今日签 · ' + L[0] + '「' + L[1] + '」\n' + L[2] + (t.ai ? '\n解：' + t.ai : ''); }
+
+  function render(screen) {
+    var el = screen.el, t = drawn();
+    if (!t) {
+      el.innerHTML =
+        '<div class="jq-top"><div class="jq-tube" id="tube">🎋</div>' +
+        '<div class="jq-day">' + esc(P.storyTime().date) + '</div>' +
+        '<p class="tp-hint">每天摇一支，看看今天的签。摇签不消耗回复。</p></div>' +
+        '<div class="tp-btns"><button class="tp-btn pri" data-a="draw">摇一支</button></div>';
+    } else {
+      var L = LOTS[t.i] || LOTS[0], pend = P.story.pending();
+      var lv = L[0] === '中签' ? ' mid' : L[0] === '下签' ? ' low' : '';
+      el.innerHTML =
+        '<div class="jq-card' + lv + '"><div class="jq-lv">' + esc(L[0]) + '</div><div class="jq-name">「' + esc(L[1]) + '」</div>' +
+        '<div class="jq-poem">' + esc(L[2]) + '</div><div class="jq-say">' + esc(L[3]) + '</div></div>' +
+        (t.ai ? '<div class="tp-card jq-ai"><div class="tp-title">解签</div><p>' + esc(t.ai) + '</p></div>' : '') +
+        '<div class="tp-btns">' +
+          (t.ai ? '' : '<button class="tp-btn pri" data-a="ask">请 AI 解签（消耗 1 次回复）</button>') +
+          '<button class="tp-btn" data-a="send">发给 TA</button>' +
+          '<button class="tp-btn" data-a="happen">' + (pend ? '换成这支应验' : '让它应验') + '</button>' +
+        '</div>' +
+        (pend ? '<div class="jq-pend"><span>下一轮正文会写到它</span><button data-a="cancel">算了</button></div>'
+              : '<p class="tp-hint">「让它应验」：下一轮正文里，这支签会悄悄应验一点，不消耗回复。</p>') +
+        '<p class="tp-hint">' + esc(t.day) + ' 摇到的；故事里到了明天，再来摇新的。</p>';
+    }
+    el.onclick = function (ev) {
+      var b = ev.target.closest('[data-a]'); if (!b || b.disabled) return;
+      var a = b.getAttribute('data-a'), cur = drawn();
+      if (a === 'draw') {
+        var tube = el.querySelector('#tube'); if (tube) tube.className = 'jq-tube shake';
+        b.disabled = true;
+        setTimeout(function () {
+          P.data.set('today', { day: today(), i: Math.floor(Math.random() * LOTS.length), ai: '' }).then(function () {
+            P.refreshBadge();
+            if (screen.isOpen()) render(screen);
+          });
+        }, 600);
+      } else if (a === 'ask' && cur) {
+        var L = LOTS[cur.i] || LOTS[0];
+        b.disabled = true; b.textContent = '在解…';
+        P.ai.ask('{{user}}今天在「今日签」里摇到一支签：' + L[0] + '「' + L[1] + '」，签诗是「' + L[2] + '」。\n' +
+          '请像一位说话温和的解签人那样，把这支签和{{user}}最近在故事里的事连起来解一解：三四句，一百字以内；话说七分，留一点让{{user}}自己想；' +
+          '最后一句给一个今天就能做到的小建议。只写解签的话，不加标题。').then(function (txt) {
+          cur.ai = txt.replace(/\s+/g, ' ').slice(0, 300);
+          return P.data.set('today', cur);
+        }).catch(function (e) {
+          P.ui.toast(e.message);
+        }).then(function () { if (screen.isOpen()) render(screen); });
+      } else if (a === 'send' && cur) {
+        P.ui.pickContact('把这支签发给谁？').then(function (c) {
+          if (c) P.chat.stash(c.id, lotText(LOTS[cur.i] || LOTS[0], cur));
+        });
+      } else if (a === 'happen' && cur) {
+        var L2 = LOTS[cur.i] || LOTS[0];
+        P.story.happen('{{user}}今天在手机上摇到一支签，' + L2[0] + '「' + L2[1] + '」：' + L2[2] + '。' +
+          '这支签说的事，在这一轮里悄悄应验一点：一个巧合、一句话、一个小插曲都行。').then(function () {
+          if (screen.isOpen()) render(screen);
+        }).catch(function (e) { P.ui.toast(e.message); });
+      } else if (a === 'cancel') {
+        P.story.cancel().then(function () { if (screen.isOpen()) render(screen); });
+      }
+    };
+  }
+
+  var app = {
+    id: 'jinriqian',
+    name: '今日签',
+    icon: ICON,
+    note: '每天摇一支签，可以请 AI 解签、发给 TA、让它在正文里应验',
+    init: function (phone) {
+      P = phone;
+      phone.css(CSS);
+      phone.on('floor', function () { phone.refreshBadge(); });   // 故事里可能到了第二天
+      phone.on('chat', function () { phone.refreshBadge(); });
+    },
+    open: function (screen, phone) { P = phone; render(screen); },
+    badge: function () { return P && !drawn() ? 1 : 0; }      // 今天还没摇：图标上亮个 1
+  };
+  (window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app);
+})();
+```
+<!-- 例子结束 -->
+
+## 10. 现在请你写
+
+先用一两句话复述你理解的 app（它在故事里碰到谁、碰到什么，哪些按钮会消耗回复），再给出完整代码，最后告诉作者怎么放进酒馆（有现在的接口做不到的部分，照第 7 节最后一条，在最后附上「接口需求」）：酒馆助手 → 脚本库 → 角色脚本 →「+ 脚本」→ 名字随便起，代码粘进「脚本内容」→ 确认 → 打开这个脚本的开关 → 打开手机看桌面。
+
+我要做的 app：……

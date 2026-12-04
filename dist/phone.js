@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.15.1';
+  var VERSION = '1.16.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -912,6 +912,7 @@
   //   重发成功只在这一页按线路记个数（_presetWon，给检查结果和报错看），不会因此改成每次都用预设（预设大好几倍、慢）：下一次照旧先用自带的说明。
   // opt.watch：这一次顺便让「围观的角色」（§8c）在最末尾写几句（只有私聊 / 群聊回复、信息流刷新带；opt.noWatch 一律不带）。
   //   围观块在交给调用方之前就剪掉，各 app 的解析器拿到的和以前一模一样；没写、写坏了都当没有，也不会为它重发。
+  //   同一批请求也带卡里的 app 挂着的「顺带写」（§11 ai.later，一次最多带一个 app）：<phone_app id="…"> 那块同样先剪掉，交给那个 app；没写就接着挂，等下一次。
   // opt.mainApi：走酒馆当前接的主模型，不用手机专用 API（建人物小卡用）。
   // opt.feature：哪个功能（「私聊（周言）」「翻糖 · 今天的人」…），被拒时弹出来的小卡里写着（§4r）。
   // 最后还是没拿到内容、而中间被拒过：把 AI 的原话交给 refusalReport（手机里弹一张小卡 + 浏览器本地记一笔），照旧返回 ''。
@@ -930,6 +931,8 @@
     var pp0 = presetParts(), ppR = null, route = opt.mainApi || !String(cfg.apiurl || '').trim() ? 'main' : 'indep';
     var rf = null;                         // 被拒的那一笔 { first, at, after, outcome, err, tried, why }：只给弹窗和本地记录，不进变量
     var wt = opt.watch && !opt.noWatch ? watchPlan() : null;
+    var xr = null; if (opt.watch && !opt.noWatch) { try { xr = extRidePlan(); } catch (eX) { xr = null; } }   // 卡里的 app 顺带要写的（§11 ai.later）：放在围观前面
+    if (xr) prompt = prompt + '\n\n' + xr.text;
     if (wt) prompt = prompt + '\n\n' + wt.text;
     // mode：这一次怎么收（从这一页学到的开始）；resent：照旧的那一次重发（空了 / 出错）用过没有；
     // swTool / swStream：改带工具、换流式 / 非流式，各最多一次；viaPreset：被拒后用预设重发的那一次（总共最多三个请求）
@@ -959,6 +962,8 @@
         at.kind = parts.kind; at.keys = parts.keys; at.calls = parts.calls; at.from = parts.from; at.got = !!String(parts.text || '').trim();
         var txt = parts.text, full = txt;
         var got = [];
+        var xgot = null;
+        if (xr) { try { var xx = extRideExtract(txt, xr); txt = xx.main; xgot = xx.text; } catch (eX2) { xgot = null; } }   // 先剪 app 那块：它要是写在没闭合的围观块后面，会被围观吞掉
         if (wt) { try { var wx = watchExtract(txt, wt.sel); txt = wx.main; got = wx.lines; } catch (ew) { got = []; } }
         var rawTxt = txt;
         txt = unwrapPreset(txt);
@@ -982,6 +987,7 @@
           _lastPath = viaPreset ? 'retry' : pp0 ? 'preset' : 'own';
           if (viaPreset) { _presetWon[route] = (_presetWon[route] || 0) + 1; console.log('[狸猫机] 用你的预设再问，拿到了内容（这一页第 ' + _presetWon[route] + ' 次）'); }
           if (got.length) { try { await watchStore(got, opt.watchFrom || ''); } catch (es) { console.log('[狸猫机] 围观的话没存上', es); } }
+          if (xr) { try { extRideDeliver(xr, xgot, opt.watchFrom || ''); } catch (eX3) { console.log('[狸猫机] 卡里的 app 顺带写的没交上', eX3); } }
           if (rep) { rep.text = txt; rep.path = _lastPath; }
           return txt;
         }
@@ -1366,8 +1372,9 @@
   function reflow() {
     if (!mounted) return;
     try {
-      var a = DOC.activeElement;
-      if (a && a.closest && a.closest('#' + NS + '-panel') && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT')) return;
+      var a = DOC.activeElement, inP = !!(a && a.closest && a.closest('#' + NS + '-panel'));
+      while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;   // 卡里的 app（§11）的页面在 Shadow DOM 里：看里面真正有焦点的那个
+      if (inP && a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.tagName === 'SELECT')) return;
     } catch (e) {}
     if (keyboardUp()) return;                       // 安卓键盘弹着：球和面板都别动，收了键盘再排
     placeBall(); if (isOpen()) setOpen(true, true);
@@ -1710,7 +1717,8 @@
   function pickCfg(a, withName) {
     var o = {}; if (!a || typeof a !== 'object') return o;
     if (Array.isArray(a.apps)) { var on = a.apps.map(String); o.apps = APP_ORDER.filter(function (id) { return id === 'chat' || on.indexOf(id) !== -1; }); }   // 聊天是手机的本体，永远在
-    if (Array.isArray(a.appsOff)) { var offs = a.appsOff.map(String); o.appsOff = APP_ORDER.filter(function (id) { return id !== 'chat' && offs.indexOf(id) !== -1; }); }
+    if (Array.isArray(a.appsOff)) { var offs = a.appsOff.map(String); o.appsOff = APP_ORDER.filter(function (id) { return id !== 'chat' && offs.indexOf(id) !== -1; })
+      .concat(offs.filter(function (k, i) { return isExtKey(k) && offs.indexOf(k) === i; }).slice(0, 60)); }   // 卡里的 app（§11）点灭的也记着
     if (a.chat === 'whatsapp' || a.chat === 'wechat' || a.chat === 'line') o.chat = a.chat;
     if (typeof a.color === 'string' && (a.color === '' || /^#[0-9a-f]{6}$/i.test(a.color))) o.color = a.color;
     if (typeof a.wall === 'string') { var w = cleanWall(a.wall); if (w || !a.wall.trim()) o.wall = w; }
@@ -1752,7 +1760,7 @@
   function notesCfgOf(n) {
     var o = {}; if (!n || typeof n !== 'object' || Array.isArray(n)) return o;
     Object.keys(n).slice(0, 40).forEach(function (k) {
-      if (!/^[a-z][a-z0-9_]{0,23}$/.test(k) || k === 'chat') return;
+      if (!/^[a-z][a-z0-9_-]{0,23}$/.test(k) || k === 'chat') return;
       var t = cleanText(n[k], APP_NOTE_MAX); if (t) o[k] = t;
     });
     return o;
@@ -1811,7 +1819,7 @@
       if (hasApps) return had.indexOf(id) !== -1 || APPS_ADDED_LATER.indexOf(id) !== -1;
       return true;
     });
-    _author.appsOff = APP_ORDER.filter(function (id) { return _author.apps.indexOf(id) === -1; });
+    _author.appsOff = APP_ORDER.filter(function (id) { return _author.apps.indexOf(id) === -1; }).concat(offs.filter(isExtKey));   // 卡里的 app（§11）：点灭过的一直记着（现在没登记也留着）
     _author.off = e.off === true;
     return _author;
   }
@@ -1857,6 +1865,7 @@
   function afterCfgChange() {
     _author = null; applyPeople();
     try { applySkin(); applyOff(); refreshSyncRule(); refreshInjection(); } catch (e) { console.log('[狸猫机] 设置生效时出错', e); }
+    try { extArmAll(); } catch (e) {}   // 卡里的 app（§11）：点灭了的 app 挂着的那件拿下来，点亮了再挂
   }
 
   // ─── 这个脚本装在哪：角色卡脚本（嵌在卡里）/ 预设脚本 / 全局脚本。按文档：getScriptId() 在哪一棵脚本树里 ───
@@ -1906,7 +1915,7 @@
   function isWhatsApp() { return chatSkin() === 'whatsapp'; }
   function chatAppName() { var k = chatSkin(); return k === 'whatsapp' ? 'WhatsApp' : k === 'line' ? 'LINE' : '微信'; }
   function packetName() { return chatSkin() === 'wechat' ? '微信红包' : '红包'; }
-  function enabledApps() { var on = authorCfg().apps; return APP_ORDER.filter(function (id) { return on.indexOf(id) !== -1 && APPS[id]; }); }
+  function enabledApps() { var on = authorCfg().apps; return APP_ORDER.filter(function (id) { return on.indexOf(id) !== -1 && APPS[id]; }).concat(extOnKeys()); }   // 卡里的 app（§11）排在自带的后面
   function multiApp() { return enabledApps().length > 1; }
   function homeScreen() { return multiApp() ? 'desk' : 'home'; }
   // 主色只换四个变量：自己的气泡（主色兑白）、气泡上的字、强调色、强调色的浅底。壳和别的颜色不动。
@@ -2034,6 +2043,7 @@
   }
   // 自带的那张（不问图标包）：mk 是加在最外层上的属性
   function iconSvgOf(a, sm, mk) {
+    if (a && typeof a.iconHtml === 'function') return a.iconHtml(sm, mk);   // 卡里的 app（§11）：作者给的图 / emoji / 名字的第一个字，自己画
     var ic = String((typeof a.icon === 'function' ? a.icon() : a.icon) || '');
     if (ic.indexOf('class="tk-ic"') !== -1) { var pre = 'tki' + (++_icN) + '-'; return ic.replace(/@/g, pre).replace('class="tk-ic"', 'class="tk-ic' + (sm ? ' tk-ic-sm' : '') + '"' + (mk || '')); }
     var col = typeof a.color === 'function' ? a.color() : a.color;
@@ -2070,6 +2080,7 @@
   function iconsCfgOf(o) {
     var out = {}; if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
     (ICON_IDS || APP_ORDER.concat(['settings', 'ball'])).forEach(function (k) { if (Object.prototype.hasOwnProperty.call(o, k)) { var v = cleanIcon(o[k]); if (v) out[k] = v; } });
+    Object.keys(o).slice(0, 80).forEach(function (k) { if (isExtKey(k) && !out[k]) { var v = cleanIcon(o[k]); if (v) out[k] = v; } });   // 卡里的 app（§11）
     return out;
   }
   // 拿一个 json：三个域名轮着试（6 秒），404 = 这一版仓库里还没有，别的域名也一样
@@ -2131,7 +2142,7 @@
     im.src = multi ? urlAt(h) : urlAt;
     return '';
   }
-  function packKeyOf(appId) { return appId === 'chat' ? 'chat-' + chatSkin() : appId; }
+  function packKeyOf(appId) { return appId === 'chat' ? 'chat-' + chatSkin() : isExtKey(appId) ? extIdOf(appId) : appId; }   // 卡里的 app（§11）：包里按作者起的 id 找
   // 某套包里某一张：现在就能画的地址（没拿到 pack.json / 图还没到 / 拿不到 → ''，并在后台去拿）
   function packImgSrc(pid, key) {
     var p = icpPack(pid); if (!p || p.st !== 'ok') return '';
@@ -2317,7 +2328,7 @@
   var DOCK_MAX = 4;
   function orderListOf(a) {
     return (Array.isArray(a) ? a : []).map(function (x) { return String(x == null ? '' : x); })
-      .filter(function (x, i, arr) { return /^[a-z][a-z0-9_]{0,23}$/.test(x) && arr.indexOf(x) === i; }).slice(0, 40);
+      .filter(function (x, i, arr) { return /^[a-z][a-z0-9_-]{0,23}$/.test(x) && arr.indexOf(x) === i; }).slice(0, 60);
   }
   function orderCfgOf(o) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
@@ -2343,6 +2354,7 @@
   function deskLayout() { return deskLayoutFor(enabledApps(), playerOrder() || authorCfg().order || null); }
   function deskIconHtml(id) { return id === 'settings' ? deskAppHtml('settings', DESK_SETTINGS, 'gear') : (APPS[id] ? deskAppHtml(id, APPS[id]) : ''); }
   function renderDesk() {
+    extTouch();                         // 卡里的 app（§11）：队列里新来的收下、脚本没了的拿掉
     var L = deskLayout();
     if (_deskDrag) deskDragAbort();
     var h = '<div class="tk-desk2' + (_deskEdit ? ' tk-edit' : '') + '" id="' + NS + '-desk">' +
@@ -2543,6 +2555,7 @@
       '<div class="tk-pills" id="' + NS + '-au-chat">' + pill(a.chat !== 'whatsapp' && a.chat !== 'line', 'wechat', '微信') + pill(a.chat === 'whatsapp', 'whatsapp', 'WhatsApp') + pill(a.chat === 'line', 'line', 'LINE') + '</div>' +
       '<p><b>还装哪些 app</b>（点亮＝装上）</p>' +
       '<div class="tk-pills" id="' + NS + '-au-apps">' + APP_ORDER.filter(function (id) { return id !== 'chat' && APPS[id]; }).map(function (id) { return pill(a.apps.indexOf(id) !== -1, id, '<i class="tk-pic">' + iconHtml(APPS[id], true) + '</i>' + esc(appName(APPS[id]))); }).join('') + '</div>' +
+      extPillsHtml(a, pill) +                                         // 卡里的 app（§11）
       appNotesHtml(a) +
       '<p class="tk-hint">桌面上长按图标，可以拖着换位置；你排的顺序每张卡都用（作者排好写进卡里的，是你没排过时的样子）。</p>' +
       '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-au-order"' + (playerOrder() ? '>恢复默认排列' : ' disabled>现在就是默认排列') + '</button></div>' +
@@ -2642,13 +2655,20 @@
     chatBox.querySelectorAll('.tk-pill').forEach(function (pl) {       // 微信 / WhatsApp / LINE 三选一
       pl.addEventListener('click', function () { one(chatBox, pl); saved(savePlayerCfg({ chat: pl.dataset.v })); });
     });
+    // 自带的和卡里的（§11）两排一起存：appsOff = 点灭的自带 app + 点灭的卡里的 app + 以前点灭、现在没登记的卡里的 app
+    function appsSave() {
+      var apps = ['chat']; appBox.querySelectorAll('.tk-pill.on').forEach(function (q) { apps.push(q.dataset.v); });
+      var xb = $('au-xapps'), xoff = [];
+      if (xb) xb.querySelectorAll('.tk-pill:not(.on)').forEach(function (q) { xoff.push(q.dataset.v); });
+      var keep = (authorCfg().appsOff || []).filter(function (k) { return isExtKey(k) && !APPS[k]; });
+      saved(savePlayerCfg({ apps: apps, appsOff: APP_ORDER.filter(function (id) { return apps.indexOf(id) === -1; }).concat(xoff, keep) }));
+    }
     appBox.querySelectorAll('.tk-pill').forEach(function (pl) {
-      pl.addEventListener('click', function () {
-        pl.classList.toggle('on');
-        var apps = ['chat']; appBox.querySelectorAll('.tk-pill.on').forEach(function (q) { apps.push(q.dataset.v); });
-        noteVis();
-        saved(savePlayerCfg({ apps: apps, appsOff: APP_ORDER.filter(function (id) { return apps.indexOf(id) === -1; }) }));
-      });
+      pl.addEventListener('click', function () { pl.classList.toggle('on'); noteVis(); appsSave(); });
+    });
+    var xBox = $('au-xapps');
+    if (xBox) xBox.querySelectorAll('.tk-pill').forEach(function (pl) {
+      pl.addEventListener('click', function () { pl.classList.toggle('on'); appsSave(); });
     });
     // 每个 app 的一两句（1.10.0）：跟着上面点亮的 app 出现 / 藏起；打字停一下就存（和别的项一样存在玩家那层，「写进卡里」时进卡）
     function noteVis() {
@@ -3986,8 +4006,10 @@
         '<div class="tk-wz-qa" id="' + NS + '-wzq-' + st.k + '"' + (open ? '' : ' hidden') + '>' + d.q.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') +
           (d.skins && typeof skOpen === 'function' ? '<button type="button" class="tk-wz-link" id="' + NS + '-wz-skins">去「小商城」挑气泡 ›</button>' : '') + '</div></div>';
     });
+    h += extWizCardHtml();                                  // 卡里的 app（§11）：复制给 AI 的开发说明
     body().innerHTML = h + '</div>';
     var l2 = $('wz'); if (l2 && y) l2.scrollTop = y;
+    extWizBind();
     $('back').addEventListener('click', function () { var f = _wizFrom; _wizFrom = null; showScreen(f && f !== 'wizard' && f !== 'wizsend' ? f : 'settings'); });
     body().querySelectorAll('.tk-wz-row:not(.tk-wz-setup)').forEach(function (row) {
       row.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('.tk-wz-q')) return; wizGo(row.dataset.k); });
@@ -4040,8 +4062,8 @@
 
   // ─── 第 8 步「发出去」：只读的一页。作者只有一条路（12-03 Fan：「让作者放角色卡然后导出比较好，不要搞其他」）：
   //     狸猫机放进这张卡的角色脚本 → 配好 →「写进卡里」→ 导出卡。手机还不在卡里时，这一页说先放进去 ───
-  var WIZ_TRAVEL = ['狸猫机本身（在这张卡的角色脚本里）', '手机的名字', '通讯录和群（相册里选的头像会嵌进卡里）', '装了哪些 app、聊天用微信 / WhatsApp / LINE、钱包和开局金额', '每个 app 下面写的那一两句', '主色、背景图、气泡皮肤、图标（图标包和单独换的图）', '围观的角色、翻糖的两个选择', '每个人用什么声音（只有音色，不带语音密钥）', '桌面图标的排列（玩家自己排过就用玩家的）'];
-  var WIZ_STAY = ['玩家自己在这张卡上改的设置（存在玩家自己的酒馆里）', '手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球、读多少正文（玩家的浏览器里）', '聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、小狸Live 里的话（跟着每一个聊天）', '玩家买到的气泡皮肤和图标包'];
+  var WIZ_TRAVEL = ['狸猫机本身（在这张卡的角色脚本里）', '手机的名字', '通讯录和群（相册里选的头像会嵌进卡里）', '装了哪些 app、聊天用微信 / WhatsApp / LINE、钱包和开局金额', '每个 app 下面写的那一两句', '主色、背景图、气泡皮肤、图标（图标包和单独换的图）', '围观的角色、翻糖的两个选择', '每个人用什么声音（只有音色，不带语音密钥）', '桌面图标的排列（玩家自己排过就用玩家的）', '卡里的 app（你自己做的、放在这张卡脚本库里的那几个脚本）'];
+  var WIZ_STAY = ['玩家自己在这张卡上改的设置（存在玩家自己的酒馆里）', '手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球、读多少正文（玩家的浏览器里）', '聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、小狸Live 里的话（跟着每一个聊天）', '玩家买到的气泡皮肤和图标包', '卡里的 app 存的东西（跟着每一个聊天，或者在玩家的浏览器里）'];
   function wizSetupOl() {
     return '<ol class="tk-wz-ol"><li>拿到「狸猫机-在线版.json」（github.com/' + esc(SCRIPT_REPO) + '）。</li>' +
       '<li>打开这张卡 → 酒馆助手 → 脚本库 →「角色脚本」→ 导入它，再把它的开关打开。</li>' +
@@ -20349,6 +20371,7 @@
     // 从作者向导点进去的一趟：在这一步用得到的那几页里怎么走都行；一走出去（回首页 / 桌面 / 别的页）就回到向导
     if (name === 'wizard' || name === 'wizsend') _wizTrip = null;
     else if (_wizTrip && _wizTrip.ok.indexOf(name) === -1) { _wizTrip = null; name = 'wizard'; id = null; }
+    extLeaving(name, id);                                  // 卡里的 app（§11）：离开它那一页就算关上（同一页只是手机合上又打开不算）
     if (name !== 'desk') { _deskEdit = false; if (_deskDrag) deskDragAbort(); }
     if (_chatBack && !(name === 'chat' && id === _chatBack.id)) _chatBack = null;
     var fromDesk = currentScreen === 'desk' && name !== 'desk';
@@ -20381,7 +20404,7 @@
         wizEntryHtml() +
         authorCardHtml() +
         '<div class="tk-card"><h3>悬浮球</h3>' +
-          '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机。这一项对所有卡都一样。</p>' +
+          '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机；剧情里来的消息也跟着改成写在正文里（下面「正文联动」那一项），不开手机也看得见。这一项对所有卡都一样。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.ball !== false ? ' on' : '') + '" id="' + NS + '-ball-on">显示</span><span class="tk-pill' + (c.ball === false ? ' on' : '') + '" id="' + NS + '-ball-off">不显示，只用「' + esc(BTN) + '」按钮</span></div>' +
         '</div>' +
         phoneCardHtml() +
@@ -20484,7 +20507,11 @@
       });
     });
     $('ball-on').addEventListener('click', function () { var f = readForm(); f.ball = true; saveCfg(f); $('ball-on').classList.add('on'); $('ball-off').classList.remove('on'); applyOff(); });
-    $('ball-off').addEventListener('click', function () { var f = readForm(); f.ball = false; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff(); });
+    // 关悬浮球时「正文里的消息怎么写」跟着换成「写在正文里」（Fan 12-04）：不开手机也看得见剧情里来的消息。再打开球不换回去
+    $('ball-off').addEventListener('click', function () {
+      var f = readForm(), il = f.inline !== true; f.ball = false; f.inline = true; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff();
+      if (il) { $('il-on').classList.add('on'); $('il-off').classList.remove('on'); refreshSyncRule(); }
+    });
     $('fo-on').addEventListener('click', function () { var f = readForm(); f.fold = true; saveCfg(f); $('fo-on').classList.add('on'); $('fo-off').classList.remove('on'); setFloorFold(true); });
     $('fo-off').addEventListener('click', function () { var f = readForm(); f.fold = false; saveCfg(f); $('fo-off').classList.add('on'); $('fo-on').classList.remove('on'); setFloorFold(false); });
     $('fl-on').addEventListener('click', function () { var f = readForm(); f.floor = true; saveCfg(f); $('fl-on').classList.add('on'); $('fl-off').classList.remove('on'); });
@@ -20507,13 +20534,14 @@
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
     $('b-clear').addEventListener('click', async function () {
-      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡都会清掉。')) return;
-      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir)$/.test(k)) delete p[k]; }); });   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
+      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、卡里的 app 存的东西都会清掉。')) return;
+      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok)$/.test(k)) delete p[k]; }); });   // xd / xh / xhl / xok：卡里的 app（§11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       _walPend = [];
       watchCancelAdopt();
       if (typeof newsDisarm === 'function') newsDisarm();   // 同城（§4n）：挂着的「让这件事发生」一起拿掉
       if (typeof pawDisarm === 'function') pawDisarm();     // 狸猫魔爪（§4p）：挂着的那一爪一起收回
+      extDisarmAll();                                       // 卡里的 app（§11）：挂着的那件一起拿下来
       refreshInjection(); syncBadge(); note('已清空', 'ok');
     });
   }
@@ -20582,7 +20610,7 @@
   // 以前的关系小字、🪪 小卡、🔄 重来都挪走了：小卡在资料页，重来是对方最近一轮下面的「↻ 重新回」（syncRedo）和资料页里的一行。
   // 从别的页（小游戏大厅）打开一个私聊时记一下，‹ 回那一页；别的走法（资料页、聊天列表…）一律清掉
   var _chatBack = null;
-  function chatBackTo(screen, id) { _chatBack = { s: screen, id: id }; }
+  function chatBackTo(screen, id, sid) { _chatBack = { s: screen, id: id, sid: sid }; }   // sid：回去那一页自己的 id（卡里的 app 那一页要，§11）
   function renderChatUI(title, avHtml, chatId, queueFn, sendFn) {
     var isG = chatId.indexOf('g_') === 0;
     var gmOn = !isG && typeof gmChatOn === 'function' && gmChatOn();   // ＋ 里的「玩游戏」：只在私聊、小游戏装着的时候有（§4f，群聊没有游戏）
@@ -20609,7 +20637,7 @@
         '<div class="tk-send' + (generating ? ' busy' : '') + '" id="' + NS + '-send" title="发送" aria-label="发送">' + TKI.send + '</div></div>';
     renderMessages(chatId);
     renderStickers();
-    $('back').addEventListener('click', function () { var bk = _chatBack && _chatBack.id === (isG ? chatId.slice(2) : chatId) ? _chatBack.s : 'home'; _chatBack = null; showScreen(bk); });
+    $('back').addEventListener('click', function () { var cb = _chatBack && _chatBack.id === (isG ? chatId.slice(2) : chatId) ? _chatBack : null; _chatBack = null; showScreen(cb ? cb.s : 'home', cb ? cb.sid : undefined); });
     $('send').addEventListener('click', sendFn);
     $('stkbtn').addEventListener('click', function () {
       closeMore();
@@ -21639,6 +21667,7 @@
     if (!inline) return head +
       '- 这一轮剧情里如果有人新给{{user}}的手机发来消息：正文和其余规定内容照常写完，然后在整条回复的最末尾加一个数据块，只列这一轮新发来的消息。\n' +
       SYNC_WHEN +
+      '- 数据块只记{{user}}这部手机上的消息；镜头跟着别人时，别人手机上收发的消息写进正文叙述里就好。\n' +
       '- 〈手机记录〉里已经有的消息是旧的，数据块里不再列；这一轮没有新消息就不写数据块。正文、规划里都不用提这个数据块。\n' +
       '- 只记对方已经发出的内容，{{user}}回不回、回什么留给{{user}}。每轮最多 4 位发信人，每人 1～4 条，口吻和已知信息符合这个人。\n' +
       '- 格式（标签完整闭合，里面只有一个合法的 JSON 数组）：<phone_inbox>[{"from":"发信人","text":"消息内容"}]</phone_inbox>\n' +
@@ -21653,7 +21682,8 @@
           '[语音|左|发信人|时长|短/中/长|HH:MM]：说的话\n' +
           '[转账|左|发信人|HH:MM|备注]：￥金额\n' +
           '[图片|左|发信人|HH:MM]：画面\n' +
-          '[表情|左|发信人|表情包名称]\n') +
+          '[表情|左|发信人|表情包名称]\n' +
+          '- 镜头跟着别人时，别人手机上的消息写成一行的话，发信人那一格写「发信人→收信人」：[消息|左|发信人→收信人|HH:MM]：内容\n') +
       SYNC_WHEN +
       '- 只写对方已经发出的消息，{{user}}回不回、回什么留给{{user}}；〈手机记录〉里已经有的消息不再写。\n' +
       (own ? '- 发信人用通讯录里的名字原样写。\n'
@@ -21833,12 +21863,15 @@
   }
   function inlItem(kind, f, body) {
     if (f.length && /^(左|右|左\/右)$/.test(f[0])) f = f.slice(1);
-    var from = String(f[0] || '').replace(/^A=/, '').trim().slice(0, 24);
+    var from = String(f[0] || '').replace(/^A=/, '').trim(), to = '', ar = from.match(/^(.+?)\s*(?:→|->|➡)\s*(.+)$/);
+    if (ar) { from = ar[1].trim(); to = ar[2].trim().slice(0, 24); }
+    from = from.slice(0, 24);
     if (!from || INL_PLACEHOLDER.test(from)) return null;
+    if (to && !inlIsUser(from) && !inlIsUser(to)) return null;   // 「发信人→收信人」、两头都不是{{user}}：别人手机上的消息（镜头跟着别人时），正文照写，手机不收（12-04）
     var ti = -1; for (var i = f.length - 1; i >= 1; i--) if (INL_TIME_RE.test(f[i])) { ti = i; break; }
     var it = { from: from, text: '', il: 1 }, tm = ti >= 0 ? f[ti].match(INL_TIME_RE) : null;
     if (tm && +tm[1] < 24 && +tm[2] < 60) it.time = pad2(+tm[1]) + ':' + tm[2];
-    if (inlIsUser(from)) it.u = 1;
+    if (inlIsUser(from)) { it.u = 1; if (to) it.to = to; }
     var after = ti >= 0 ? f.slice(ti + 1) : [], base = kind.replace(/^群/, ''), j;
     body = String(body || '').slice(0, 500);
     if (base === '消息') {
@@ -21873,24 +21906,28 @@
     re = /```[\s\S]*?```/g; while ((m = re.exec(s))) skip.push([m.index, m.index + m[0].length]);
     re = /<!--[\s\S]*?-->/g; while ((m = re.exec(s))) skip.push([m.index, m.index + m[0].length]);
     INBOX_RE.lastIndex = 0; while ((m = INBOX_RE.exec(s))) skip.push([m.index, m.index + m[0].length]);
-    var lines = s.split('\n'), pos = 0, grp = '', who = {};
+    var lines = s.split('\n'), pos = 0, grp = '', who = {}, nar = 0, seen = {};
     for (var i = 0; i < lines.length; i++) {
       var at = pos, ln = lines[i].replace(/\r$/, ''); pos += lines[i].length + 1;
-      if (inSpans(skip, at) || ln.indexOf('[') < 0) continue;
+      if (inSpans(skip, at) || ln.indexOf('[') < 0) { if (/\S/.test(ln)) nar++; continue; }
       if (INL_GEND_RE.test(ln)) { grp = ''; continue; }
-      var lm = ln.match(INL_LINE_RE); if (!lm) continue;
+      var lm = ln.match(INL_LINE_RE); if (!lm) { nar++; continue; }
       var kind = lm[1], f = lm[2].split('|').map(function (x) { return x.trim(); });
       var body = String(lm[3] || '').replace(/<\/?[A-Za-z_][^>]*>[\s\S]*$/, '').trim();
       if (kind === '群聊') { grp = String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24); continue; }
       if (kind === '新联系人') { var nn = String(f[0] || '').trim().slice(0, 24), wb = cleanWho(body); if (nn && wb && !inlIsUser(nn)) who[nn] = wb; continue; }
       var it = inlItem(kind, f, body); if (!it) continue;
       if (grp) it.group = grp;
+      // 同一个人、同一分钟、同一句，隔着叙述又写一遍：换个视角重述（发的那边写一遍、收的那边又写一遍），只收一次；紧挨着连发的照收（12-04 喵赛亚真机）
+      var ik = [it.u ? '' : it.from, it.to || '', grp, it.time || '', it.k || '', it.text].join('\u0001');
+      if (it.time && seen[ik] != null && seen[ik] !== nar) continue;
+      seen[ik] = nar;
       items.push(it);
       if (items.length >= 40) break;
     }
     items.forEach(function (it, n) {
       if (!it.u && who[it.from]) it.who = who[it.from];
-      if (!it.u || it.group) return;
+      if (!it.u || it.group || it.to) return;
       var to = '', j;
       for (j = n - 1; j >= 0 && !to; j--) if (!items[j].u && !items[j].group) to = items[j].from;
       for (j = n + 1; j < items.length && !to; j++) if (!items[j].u && !items[j].group) to = items[j].from;
@@ -23476,6 +23513,7 @@
   function phLive() { var reg = phReg(); for (var i = 0; i < reg.length; i++) { try { if (reg[i].live && reg[i].ping()) return reg[i]; } catch (e) {} } return null; }
   // 收干净：球、面板、样式、正文气泡的观察器和样式、计时器、窗口监听、往主线的注入
   function teardown() {
+    try { extSleep(); } catch (e) {}                               // 卡里的 app（§11）：开着的那一页关上、挂着的那件拿下来、对外的入口交出去
     unmount();
     try { if (_bubObs) _bubObs.disconnect(); _bubObs = null; } catch (e) {}
     if (_bubTimer) { clearTimeout(_bubTimer); _bubTimer = null; }
@@ -23505,6 +23543,7 @@
     try { if (typeof newsArm === 'function') newsArm(); } catch (e) {}   // 同城（§4n）：按这个聊天的存档重挂「让这件事发生」那一件
     try { if (typeof pawArm === 'function') pawArm(); } catch (e) {}     // 狸猫魔爪（§4p）：按这个聊天的存档重挂挂着的那一爪
     try { watchArm(); } catch (e) {}                                // 采纳过、正文还没用掉的那句（刚载入 / 刷新过 / 另一份收摊了）：按这个聊天的存档重挂
+    try { extWake(); } catch (e) { console.log('[狸猫机] 卡里的 app 没接上', e); }   // 卡里的 app（§11）：挂上对外的入口、收下队列里的、按存档重挂挂着的那件
     console.log('[狸猫机] ' + phLabel(INST) + ' 在跑' + (why ? '（' + why + '）' : '') + '，这张卡：' + cardKey() + '，' + CONTACTS.length + ' 个人 / ' + GROUPS.length + ' 个群');
   }
   function phSleep(why) {
@@ -23787,6 +23826,1375 @@
       }
     });
   }
+
+  // ══════════════════════════════════════
+  //  §11  卡里的 app：给作者开的接口（1.16.0）
+  //  Fan 12-04：「就是我们做好接口和说明文档，别个自己去外面AI 造脚本，一起放在脚本里面就可以起作用对吗」→「好的开始吧」
+  //  作者拿 docs/给AI的开发说明.md 去问外面的 AI（网页版 Claude / DeepSeek / Gemini…），把写出来的整段代码放进卡的酒馆助手脚本
+  //  （和狸猫机放在一起，或者全局脚本），打开开关，手机桌面上就多一个 app；导出卡时脚本跟着走。手机里不做代码编辑器、不做骨架。
+  //  作者的脚本和别的卡脚本一样可信（同一个酒馆、同一个页面），这里不做沙箱，只管四件事：
+  //    它的样式不漏到酒馆、酒馆的样式也不进来（每一页是一个 Shadow DOM）；它不能偷偷花玩家的回复（找 AI 由手机弹确认、要玩家刚在 app 里点过、
+  //    同一时间只有一次）；它出错不连累手机（调它的每一处都包着 try）；它的脚本没了，桌面上的图标跟着走。
+  //
+  //  对外的名字（都在酒馆页面 window.parent 上；名字里没有 tanuki_phone，测试卡改名时不动它们，两种打包一样）：
+  //    TanukiPhoneApps   队列（数组）。作者脚本：(window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app)
+  //                      先装哪个都行：手机醒来时把队列里的都收下；醒着时数组的 push 换成醒着那份的，push 一下马上收。
+  //    TanukiPhone       { api: 1, version, registerApp(app), unregisterApp(id), apps() }：醒着那份手机挂上，歇了就拿掉
+  //    __tanukiPhoneExt  所有份手机共用的登记处 { v, apps: { id: 条目 }, order, live, seq, chat }：全局一份、卡里一份时谁醒着谁画。
+  //                      条目里的 phone（交给作者的那个对象）只做转交：转给现在醒着的那份（live.run），所以换了一份醒着也照样能用
+  //  app 的 id 在手机里叫 'x_' + id（桌面排列、设置里点灭、单独换图标都按它存），和自带的 app 永远不撞；图标包里的图按作者的 id 找。
+  //  作者脚本的 iframe 没了（关掉脚本、换卡、改了代码重载）：它的 app 从桌面上拿掉，开着的那一页回桌面；脚本再登记就回来。同一个 id 再登记 = 换成新的那份。
+  //  聊天变量（跟着聊天走，「清空本聊天的手机记录」一起清）：xd { id: { 键: 值 } } app 自己存的；xh { id: { text, at } } 挂着的「让这件事发生」；
+  //    xhl { id: { text, at, fl, sws } } 最近一次用掉的那件（带着它的那一楼翻页 / 删掉时退回去）；xok { id: 1 } 这个聊天里允许它找 AI。
+  //  浏览器本地：VAR_NS + '_x_' + id（app 自己存的，每台设备一份）。
+  //  「让这件事发生」和同城 / 狸猫魔爪是同一套（nwArm / nwFilter / nwOnStart / nwOnReceived）：injectPrompts in_chat 深度 0，手机自己找 AI 时不带，
+  //    正文这一轮拼到了、新楼落地才算用掉；每个 app 同一时间挂一件，新的顶掉旧的。
+  //  给 AI 的开发说明整份带在下面 EXT_AI_DOC 里（断网也能复制）：改 docs/给AI的开发说明.md 以后跑 _dev/sync_api_doc.py 同步过来。
+  // ══════════════════════════════════════
+  var EXT_API = 1;
+  var EXT_HUB = '__tanukiPhoneExt', EXT_Q = 'TanukiPhoneApps', EXT_PUB = 'TanukiPhone';
+  var EXT_ID_RE = /^[a-z][a-z0-9_-]{1,19}$/;
+  // 不给作者用的 id：现在自带的 app 和手机自己的几个名字。定死在 v1：以后再加自带的 app 也不会把已经有的卡里的 app 顶掉（手机里本来就隔着 'x_'）
+  var EXT_RESERVED = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'luxury',
+    'settings', 'ball', 'desk', 'home', 'wallet', 'phone', 'tanuki', 'system', 'app', 'apps', 'wechat', 'whatsapp', 'line', 'icons', 'wizard', 'xapp'];
+  var EXT_NAME_MAX = 12, EXT_NOTE_MAX = 60, EXT_TITLE_MAX = 24, EXT_ICON_MAX = 60000, EXT_CSS_MAX = 60000;
+  var EXT_DATA_MAX = 65536, EXT_LOCAL_MAX = 200000, EXT_TEXT_MAX = 500, EXT_HAPPEN_MAX = 600, EXT_TOAST_MAX = 140, EXT_CONFIRM_MAX = 200;
+  var EXT_ASK_MAX = 4000, EXT_ANS_MAX = 8000, EXT_TAP_MS = 30000, EXT_GAP_MS = 1200, EXT_SUBS_MAX = 20;
+  var EXT_CTX = { recent: 2400, older: 800, persona: 800, who: 1200, dm: 8 };   // 找 AI 时带的背景：最近的正文 / 更早的摘要 / {{user}} / 那个人的档案 / 和 TA 最近几条私聊
+  var EXT_EVENTS = ['floor', 'swipe', 'chat', 'open', 'close', 'later'];
+  // 顺带写（ai.later，12-04 做标签条时加的；Fan 的规矩「手机本来就要找 AI 的时候，别的东西可以顺带写进同一次」）：要求最多多少字、写回来的最多多少字、一个要求最多跟几次请求
+  var EXT_RIDE_MAX = 1200, EXT_RIDE_ANS = 2000, EXT_RIDE_TRIES = 6, _xRideRot = 0;
+  var EXT_SKIP_TYPES = ['extension', 'first_message', 'command', 'quiet', 'impersonate'];
+  var EXT_ASYNC = ['ui.confirm', 'ui.pickContact', 'chat.stash', 'ai.ask', 'story.happen', 'story.cancel', 'data.set'];
+  var EXT_DOC_URL = 'https://github.com/' + SCRIPT_REPO + '/blob/main/docs/' + encodeURIComponent('自己做app') + '.md';
+  // _xReady：这一节的变量都初始化好了（前面的代码可能更早调到这里的函数）；_xs：现在开着的那一页；_xrt：每个 app 找 AI 的状态（只在这一份里）
+  var _xReady = false, _xs = null, _xrt = {}, _xRedrawT = 0, _xReopen = '', _xChatT = 0;
+  var EXT_HOLD_MS = 1500, _xHold = null;   // 开着的 app 脚本重载时，那一页留多久等新代码（extDropNow）
+  // 「让这件事发生」：armed { id: 挂着的那件 }（内存里的才算数）；gen 正文这一次生成 { ids: { id: { seen, late } }, calls, ended }；
+  // everStart 这一页见过「开始生成」事件；loose { id: true } 没有那个事件的环境里 filter 放行过；drop { id:at } 刚用掉 / 刚取消的
+  var _xh = { armed: {}, gen: null, everStart: false, loose: {}, drop: {} };
+
+  function extKey(id) { return 'x_' + id; }
+  function isExtKey(k) { return /^x_[a-z][a-z0-9_-]{1,19}$/.test(String(k == null ? '' : k)); }   // 前面的代码也会调：只用字面量
+  function extIdOf(k) { return isExtKey(k) ? String(k).slice(2) : ''; }
+  function extErr(code, msg) { var er = new Error(msg); er.code = code; return er; }
+  function extWarn(e, where, er) { console.warn('[狸猫机] 卡里的 app「' + (e ? e.name : '?') + '」在' + where + '里出错了：', er); }
+  function extCall(e, where, fn) { try { return extThen(e, where, fn(), null); } catch (er) { extWarn(e, where, er); return undefined; } }
+  // 作者用 async 写的 open / init / 子页面画法：返回的 Promise 出错也一样记下来，那一页上显示「这个 app 出错了」
+  function extThen(e, where, r, pg) {
+    if (r && typeof r.then === 'function') { try { r.then(null, function (er) { extWarn(e, where, er); if (pg && pg.el && pg.el.isConnected) extErrBox(pg, er); }); } catch (x) {} }
+    return r;
+  }
+
+  // ─── 登记处和队列（都在酒馆页面上，几份手机共用）───
+  function extHub() {
+    var h = null;
+    try { h = VIEW[EXT_HUB]; } catch (e) {}
+    if (!h || typeof h !== 'object' || !h.apps || typeof h.apps !== 'object') {
+      h = { v: 1, apps: {}, order: [], live: null, seq: 0, chat: '' };
+      try { VIEW[EXT_HUB] = h; } catch (e) {}
+    }
+    if (!Array.isArray(h.order)) h.order = [];
+    return h;
+  }
+  function extQueue() {
+    var q = null;
+    try { q = VIEW[EXT_Q]; } catch (e) { return []; }
+    if (!Array.isArray(q)) {
+      if (q != null) console.warn('[狸猫机] window.parent.' + EXT_Q + ' 不是数组，换成了空的。卡里的 app 这样登记：(window.parent.' + EXT_Q + ' = window.parent.' + EXT_Q + ' || []).push(app)');
+      q = []; try { VIEW[EXT_Q] = q; } catch (e) {}
+    }
+    return q;
+  }
+  // 醒着那份的 push：先照常放进去，再马上收（歇着 / 已经收摊的那份留下的就只放不收，等下一份醒来收）
+  var _xPush = function () {
+    var r = Array.prototype.push.apply(this, arguments);
+    try { if (_live && _xReady) extDrain(); } catch (x) { console.warn('[狸猫机] 收卡里的 app 时出错', x); }
+    return r;
+  };
+  function extHook() {
+    var q = extQueue();
+    if (q.push !== _xPush) { try { Object.defineProperty(q, 'push', { value: _xPush, configurable: true, writable: true, enumerable: false }); } catch (x) { try { q.push = _xPush; } catch (x2) {} } }
+    return q;
+  }
+  function extDrain() {
+    var q = extHook(); if (!q.length) return 0;
+    var items = Array.prototype.splice.call(q, 0, q.length), n = 0;
+    items.forEach(function (d) { if (extRegister(d)) n++; });
+    return n;
+  }
+
+  // ─── 哪个脚本登记的：拿 app 对象（或者它的 open）的原型和页面上每个同源 iframe 的 Object / Function 比，对上的那个 iframe 就是它的脚本 ───
+  function extProtoHas(o, target, depth) {
+    try { var p = Object.getPrototypeOf(o); for (var i = 0; p && i < depth; i++) { if (p === target) return true; p = Object.getPrototypeOf(p); } } catch (e) {}
+    return false;
+  }
+  function extOwnerOf(def) {
+    var fn = def && def.open;
+    var hit = function (w) {
+      try { return extProtoHas(def, w.Object.prototype, 4) || (typeof fn === 'function' && extProtoHas(fn, w.Function.prototype, 3)); } catch (e) { return false; }
+    };
+    if (hit(VIEW)) return { win: VIEW, frame: null, top: true };
+    var fs = DOC.getElementsByTagName('iframe');
+    for (var i = 0; i < fs.length; i++) {
+      var w = null; try { w = fs[i].contentWindow; if (!w || !w.Object) continue; } catch (e) { continue; }   // 别的域的 iframe 碰不到，跳过
+      if (hit(w)) return { win: w, frame: fs[i], top: false };
+    }
+    return null;
+  }
+  // 还在吗：iframe 还挂在页面上、里面还是登记时那个页面（酒馆助手改了脚本代码会让同一个 iframe 换一页）。认不出是谁的：当它在
+  function extAlive(e) {
+    if (!e || e.gone) return false;
+    if (e.top || !e.frame) return true;
+    try { return !!e.frame.isConnected && e.frame.contentWindow === e.win; } catch (x) { return false; }
+  }
+  // 脚本收摊（关掉 / 换卡 / 重载）：交给现在醒着的那份拿掉；没有醒着的就只从登记处拿掉
+  function extWatchOwner(e) {
+    if (!e.win || e.top) return;
+    var H = extHub();
+    try {
+      e.win.addEventListener('pagehide', function () {
+        if (H.apps[e.id] !== e) return;
+        var l = H.live;
+        if (l && typeof l.drop === 'function') { try { l.drop(e); return; } catch (x) {} }
+        e.gone = true; delete H.apps[e.id];
+        var i = H.order.indexOf(e.id); if (i >= 0) H.order.splice(i, 1);
+      });
+    } catch (x) {}
+  }
+
+  // ─── 认 app 的定义 ───
+  function extColor(c) {
+    var s = String(c == null ? '' : c).trim();
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(s)) return s;
+    if (/^rgba?\(\s*[\d.\s,%]+\)$/i.test(s)) return s;
+    return '';
+  }
+  // 图标：内联 SVG（当成一张图画进圆角方块，里面的样式和 id 碰不到酒馆）/ 图片地址或 data URL / 一个 emoji 或一两个字；都不是就画名字的第一个字
+  function extIcon(v) {
+    var s = String(v == null ? '' : v).trim(); if (!s) return null;
+    if (/^<svg[\s>]/i.test(s)) {
+      if (s.length > EXT_ICON_MAX) return null;
+      if (!/\sxmlns=/.test(s.slice(0, 600))) s = s.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+      return { k: 'img', u: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s) };
+    }
+    if (/^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/i.test(s)) return s.length <= EXT_ICON_MAX ? { k: 'img', u: s } : null;
+    if (/^(https?:)?\/\//i.test(s) || /^\/[^\/]/.test(s)) { var u = safeUrl(s); return u ? { k: 'img', u: u } : null; }
+    if (s.length <= 16 && !/[<>"'`\\\/a-z0-9]/i.test(s)) return { k: 'txt', t: s };
+    return null;
+  }
+  function extNorm(def) {
+    if (!def || typeof def !== 'object') return { why: '交进来的不是一个 app（要一个对象：{ id, name, icon, open… }）' };
+    var raw = String(def.id == null ? '' : def.id).trim(), id = raw.toLowerCase();
+    if (!EXT_ID_RE.test(id)) return { why: 'id「' + raw.slice(0, 30) + '」不对：小写英文字母开头，只用小写字母、数字、- 和 _，2 到 20 个字' };
+    if (EXT_RESERVED.indexOf(id) !== -1) return { why: 'id「' + id + '」是手机自带的 app 在用的名字，换一个' };
+    if (typeof def.open !== 'function') return { why: '「' + id + '」没有 open(screen, phone)' };
+    return { ok: true, id: id, name: cleanText(def.name, EXT_NAME_MAX) || id, note: cleanText(def.note, EXT_NOTE_MAX), color: extColor(def.color), icon: extIcon(def.icon) };
+  }
+
+  // ─── 登记 / 拿掉 ───
+  function extRegister(def) {
+    if (!_xReady) return false;
+    var n; try { n = extNorm(def); } catch (er) { n = { why: '读这个 app 的定义时出错：' + ((er && er.message) || er) }; }
+    if (!n.ok) { console.warn('[狸猫机] 卡里的 app 没装上：' + n.why); return false; }
+    var H = extHub(), old = H.apps[n.id];
+    if (old && old.def === def && extAlive(old)) return true;           // 同一个对象又交了一次
+    var own = extOwnerOf(def);
+    // 认不出是哪个页面登记的：多半是那个脚本已经收摊了、它排在队列里的这一份没人收（比如当时没有手机在跑，后来换了卡）。装上就是个空壳，不装
+    if (!own) { console.warn('[狸猫机] 卡里的 app「' + n.name + '」没装上：认不出是哪个脚本登记的（那个脚本多半已经关了）'); return false; }
+    var e = { id: n.id, key: extKey(n.id), def: def, name: n.name, note: n.note, color: n.color, icon: n.icon, css: '', subs: {},
+      win: own ? own.win : null, frame: own ? own.frame : null, top: !!(own && own.top), seq: (H.seq = (H.seq || 0) + 1), at: Date.now(), gone: false };
+    e.phone = extFacade(e);
+    var held = !!(_xHold && _xHold.id === n.id && Date.now() - _xHold.at < EXT_HOLD_MS && currentScreen === 'xapp' && extIdOf(currentChatId) === n.id);
+    var wasOpen = !!(old && _xs && _xs.e === old) || held;
+    if (held) _xHold = null;
+    if (old) extDropNow(old, '换成了新的一份', true);
+    H.apps[n.id] = e;
+    if (H.order.indexOf(n.id) === -1) H.order.push(n.id);
+    extWatchOwner(e);
+    extSyncApps();
+    console.log('[狸猫机] 卡里的 app「' + e.name + '」' + (old ? '换成了新的一份' : '装上了') + '（id ' + e.id + '）');
+    if (typeof def.init === 'function') extCall(e, ' init()', function () { def.init(e.phone); });
+    extArmOne(e.id);
+    extRedrawSoon(wasOpen ? e.id : '');
+    return true;
+  }
+  // replacing：同一个 id 换成新的一份（登记处那一格已经是新的，这里只收拾旧的）
+  function extDropNow(e, why, replacing) {
+    if (!e || e.gone) return;
+    var H = extHub(), wasOpen = !!(_xs && _xs.e === e);
+    e.gone = true;
+    if (wasOpen) extCloseScreen(replacing ? 'replaced' : 'gone');
+    if (!replacing) {
+      if (H.apps[e.id] === e) delete H.apps[e.id];
+      var i = H.order.indexOf(e.id); if (i >= 0 && !H.apps[e.id]) H.order.splice(i, 1);
+      extDisarm(e.id); delete APPS[e.key];
+      console.log('[狸猫机] 卡里的 app「' + e.name + '」拿掉了（' + why + '）');
+      // 开着的时候它的脚本没了：多半是作者改了代码、酒馆助手在重载这个脚本（同一个 iframe 先收摊、再跑新代码）。
+      // 这一页先留 EXT_HOLD_MS，同一个 id 这期间又登记就原地换成新的；没等到再回桌面
+      if (wasOpen && _live) { _xHold = { id: e.id, at: Date.now() }; var w = $('xwrap'); if (w) w.innerHTML = '<div class="tk-xhold">重新载入…</div>'; }
+    }
+    extRedrawSoon();
+  }
+  function extUnregister(id) {
+    var e = extEntry(String(id == null ? '' : id).trim().toLowerCase()); if (!e) return false;
+    extDropNow(e, '作者的脚本拿掉了它'); return true;
+  }
+  // 登记处里的一个（它的脚本没了就顺手拿掉，返回 null）
+  function extEntry(id) {
+    if (!_xReady) return null;
+    var H = extHub(), e = H.apps[id];
+    if (!e) return null;
+    if (!extAlive(e)) { extDropNow(e, '作者的脚本已经关了'); return null; }
+    return e;
+  }
+  function extList() { if (!_xReady) return []; var H = extHub(); return H.order.slice().map(function (id) { return extEntry(id); }).filter(Boolean); }
+  function extKeys() { return extList().map(function (e) { return e.key; }); }
+  function extHidden(id) { try { return (authorCfg().appsOff || []).indexOf(extKey(id)) !== -1; } catch (x) { return false; } }
+  function extOn(id) { return !!extEntry(id) && !extHidden(id) && !phoneOff(); }
+  // 桌面上要摆的（设置里没点灭的），排在自带的后面（enabledApps 接上）
+  function extOnKeys() {
+    if (!_xReady) return [];
+    extSyncApps();
+    return extList().filter(function (e) { return APPS[e.key] && !extHidden(e.id); }).map(function (e) { return e.key; });
+  }
+  function extPrune() { var H = extHub(); Object.keys(H.apps).forEach(function (id) { var e = H.apps[id]; if (e && !extAlive(e)) extDropNow(e, '作者的脚本已经关了'); }); }
+  // 这一份手机的 APPS 跟着登记处走（每份手机有自己的 APPS；登记处是共用的）
+  function extSyncApps() {
+    if (!_xReady) return;
+    var H = extHub();
+    Object.keys(APPS).forEach(function (k) { var a = APPS[k]; if (a && a.ext && (!H.apps[a.ext] || H.apps[a.ext].gone)) delete APPS[k]; });
+    H.order.forEach(function (id) { if (H.apps[id] && !H.apps[id].gone && !APPS[extKey(id)]) APPS[extKey(id)] = extAdaptor(id); });
+  }
+  // 交给桌面 / 设置 / 图标那几处的样子（和自带 app 的 registerApp 定义一个形状）
+  function extAdaptor(id) {
+    var cur = function () { var H = extHub(); return H.apps[id] && !H.apps[id].gone ? H.apps[id] : null; };
+    return { id: extKey(id), ext: id,
+      name: function () { var e = cur(); return e ? e.name : id; },
+      color: function () { var e = cur(); return (e && e.color) || ''; },
+      icon: '', iconHtml: function (sm, mk) { var e = cur(); return e ? extIconHtml(e, sm, mk) : ''; },
+      open: function () { extOpen(id); },
+      badge: function () { return extBadge(id); } };
+  }
+  function extTouch() { if (!_live || !_xReady) return; try { extDrain(); extPrune(); extSyncApps(); } catch (x) { console.warn('[狸猫机] 看卡里的 app 时出错', x); } }
+  // 登记 / 拿掉以后：桌面开着就重画；开着的那一页没了就回桌面（同一个 id 换了新的一份就用新的重开）
+  function extRedrawSoon(reopenId) {
+    if (reopenId) _xReopen = reopenId;
+    if (_xRedrawT || !_live) return;
+    _xRedrawT = setTimeout(function () {
+      _xRedrawT = 0; var ro = _xReopen; _xReopen = '';
+      if (!_live || !_xReady) return;
+      extSyncApps();
+      if (currentScreen === 'xapp') {
+        var id = extIdOf(currentChatId);
+        if (_xs && !_xs.closed) return;
+        if (ro && ro === id && extEntry(id)) { if (isOpen()) showScreen('xapp', extKey(id)); return; }
+        if (_xHold && _xHold.id === id) {                                  // 等它的脚本重载完（见 extDropNow）
+          var left = EXT_HOLD_MS - (Date.now() - _xHold.at);
+          if (left > 0) { setTimeout(function () { extRedrawSoon(); }, left + 20); return; }
+          _xHold = null;
+        }
+        currentScreen = homeScreen(); currentChatId = null;
+        if (isOpen()) showScreen(currentScreen);
+        return;
+      }
+      if (currentScreen === 'desk') {
+        if (!multiApp()) { currentScreen = homeScreen(); if (isOpen()) showScreen(currentScreen); return; }
+        if (isOpen() && !_deskEdit && !_deskDrag) renderDesk();
+      }
+    }, 30);
+  }
+
+  // ─── 图标 ───
+  function extInk(bg) {
+    var m = String(bg || '').match(/^#([0-9a-f]{3}|[0-9a-f]{6})/i); if (!m) return '#fff';
+    var h = m[1].length === 3 ? m[1].replace(/(.)/g, '$1$1') : m[1], c = hexRgb('#' + h);
+    return (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 > 170 ? '#5a4658' : '#fff';
+  }
+  function extIconHtml(e, sm, mk) {
+    var pre = 'tkx' + (++_icN) + '-', ic = e.icon, img = !!(ic && ic.k === 'img');
+    var bg = e.color || (img ? '#ffffff' : themeFor(e.name)), inner;
+    if (img) inner = '<image href="' + esc(ic.u) + '" x="0" y="0" width="60" height="60" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + pre + 'c)"/>';
+    else {
+      var t = ic && ic.k === 'txt' ? ic.t : String(e.name || e.id).charAt(0), big = ic && ic.k === 'txt';
+      inner = '<text x="30" y="31.5" text-anchor="middle" dominant-baseline="central" font-size="' + (big ? (t.length > 2 ? 17 : 30) : 26) + '" font-weight="600" fill="' + extInk(bg) + '" ' +
+        'font-family="-apple-system,PingFang SC,Microsoft YaHei,Noto Sans SC,sans-serif">' + esc(t) + '</text>';
+    }
+    return '<svg class="tk-ic tk-icx' + (img ? ' tk-icimg' : '') + (sm ? ' tk-ic-sm' : '') + '" viewBox="0 0 60 60" aria-hidden="true"' + (mk || '') + '>' +
+      '<defs><clipPath id="' + pre + 'c"><path d="' + ICON_SHAPE + '"/></clipPath>' +
+      (img ? '' : '<radialGradient id="' + pre + 'g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>') +
+      '</defs><path d="' + ICON_SHAPE + '" fill="' + esc(bg) + '"/>' + inner + (img ? '' : '<path d="' + ICON_SHAPE + '" fill="url(#' + pre + 'g)"/>') +
+      '<path class="tk-icln" d="' + ICON_SHAPE + '" fill="none"/></svg>';
+  }
+  function extBadge(id) {
+    var e = extEntry(id); if (!e || typeof e.def.badge !== 'function') return 0;
+    var n = extCall(e, ' badge()', function () { return Number(e.def.badge()); });
+    return n > 0 ? Math.min(999, Math.floor(n)) : 0;
+  }
+  function extRefreshBadge(e) {
+    var el = DOC.querySelector('#' + NS + '-desk .tk-app[data-app="' + e.key + '"]'); if (!el) return false;
+    var n = extBadge(e.id), b = null, sp = null;
+    [].slice.call(el.children).forEach(function (c) { if (c.tagName === 'B') b = c; if (c.tagName === 'SPAN') sp = c; });
+    if (!n) { if (b && b.parentNode) b.parentNode.removeChild(b); return true; }
+    if (!b) { b = DOC.createElement('b'); el.insertBefore(b, sp); }
+    b.textContent = n > 99 ? '99+' : String(n);
+    return true;
+  }
+
+  // ─── 交给作者的 phone：每个登记一份，只做转交（转给现在醒着的那份手机；没有醒着的就给个「不在」）───
+  function extOffline(name) {
+    var m = '狸猫机现在没在跑（这张卡关掉了手机，或者手机的脚本没开）';
+    if (EXT_ASYNC.indexOf(name) !== -1) { try { return (VIEW.Promise || Promise).reject(extErr('off', m)); } catch (x) { return undefined; } }
+    if (name === 'contacts' || name === 'groups' || name === 'recentStory') return [];
+    if (name === 'data.all') return {};
+    if (name === 'story.pending' || name === 'ai.laterPending') return '';
+    if (name === 'ui.toast' || name === 'ai.later' || name === 'ai.cancelLater' || name === 'local.set' || name === 'close' || name === 'refreshBadge' || name === 'css') return false;
+    return name === 'data.get' || name === 'local.get' ? undefined : null;
+  }
+  function extFacade(e) {
+    var H = extHub();
+    function f(name) {
+      return function () {
+        var l = H.live, a = Array.prototype.slice.call(arguments);
+        if (l && typeof l.run === 'function') return l.run(e, name, a);
+        return extOffline(name);
+      };
+    }
+    return {
+      id: e.id, api: EXT_API,
+      ui: { toast: f('ui.toast'), confirm: f('ui.confirm'), pickContact: f('ui.pickContact') },
+      user: f('user'), contacts: f('contacts'), groups: f('groups'), storyTime: f('storyTime'), recentStory: f('recentStory'),
+      chat: { stash: f('chat.stash') },
+      ai: { ask: f('ai.ask'), later: f('ai.later'), cancelLater: f('ai.cancelLater'), laterPending: f('ai.laterPending') },
+      story: { happen: f('story.happen'), cancel: f('story.cancel'), pending: f('story.pending') },
+      data: { get: f('data.get'), set: f('data.set'), all: f('data.all') },
+      local: { get: f('local.get'), set: f('local.set') },
+      on: function (ev, fn) {
+        ev = String(ev == null ? '' : ev);
+        if (EXT_EVENTS.indexOf(ev) === -1 || typeof fn !== 'function') { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.on 认这几个事件 ' + EXT_EVENTS.join(' / ') + '，第二个要是函数'); return false; }
+        var L = e.subs[ev] || (e.subs[ev] = []);
+        if (L.indexOf(fn) !== -1) return true;
+        if (L.length >= EXT_SUBS_MAX) { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：「' + ev + '」上挂的函数太多了（最多 ' + EXT_SUBS_MAX + ' 个），这个没挂上'); return false; }
+        L.push(fn); return true;
+      },
+      off: function (ev, fn) {
+        var L = e.subs[String(ev == null ? '' : ev)]; if (!L) return false;
+        if (!fn) { var had = L.length > 0; L.length = 0; return had; }
+        var i = L.indexOf(fn); if (i >= 0) L.splice(i, 1); return i >= 0;
+      },
+      css: function (text) {
+        e.css = String(text == null ? '' : text).slice(0, EXT_CSS_MAX);
+        var l = H.live; if (l && typeof l.run === 'function') { try { l.run(e, 'css', []); } catch (x) {} }
+        return true;
+      },
+      close: f('close'), refreshBadge: f('refreshBadge')
+    };
+  }
+  // 醒着这份真正干活的地方（登记处 live 指着它）
+  var _xImpl = { version: VERSION, run: function (e, name, a) { return extRunApi(e, name, a || []); }, drop: function (e) { extDropNow(e, '作者的脚本关了'); } };
+  function extRunApi(e, name, a) {
+    var async = EXT_ASYNC.indexOf(name) !== -1;
+    if (!_live || extEntry(e.id) !== e) {
+      var m = '这个 app 已经不在手机上了（它的脚本关了，或者换成了新的一份）';
+      return async ? Promise.reject(extErr('off', m)) : extOffline(name);
+    }
+    try {
+      switch (name) {
+        case 'ui.toast': phoneToast('info', cleanText(a[0], EXT_TOAST_MAX) || '…', e.name); return true;
+        case 'ui.confirm': return extConfirm(e, a[0], a[1]);
+        case 'ui.pickContact': return extPick(e, a[0]);
+        case 'user': return { name: userName() };
+        case 'contacts': return allContacts().map(function (c) { return { id: c.id, name: c.name, relation: c.relation || '', avatar: catUrl(c.avatar) || '' }; });
+        case 'groups': return GROUPS.map(function (g) { return { id: g.id, name: g.name, members: g.members.slice() }; });
+        case 'storyTime': return extTime();
+        case 'recentStory': return extRecent(a[0]);
+        case 'chat.stash': return extStash(e, a[0], a[1], a[2]);
+        case 'ai.ask': return extAsk(e, a[0], a[1]);
+        case 'ai.later': return extLater(e, a[0], a[1]);
+        case 'ai.cancelLater': { var had = !!e.later; e.later = null; return had; }
+        case 'ai.laterPending': return e.later && e.later.q ? e.later.q : '';
+        case 'story.happen': return extHappen(e, a[0]);
+        case 'story.cancel': return extCancel(e);
+        case 'story.pending': return extPendingText(e.id);
+        case 'data.get': return extDataGet(e.id, a[0]);
+        case 'data.set': return extDataSet(e.id, a[0], a[1]);
+        case 'data.all': return jclone(extDataObj(e.id));
+        case 'local.get': return extLocalGet(e.id, a[0]);
+        case 'local.set': return extLocalSet(e.id, a[0], a[1]);
+        case 'close': if (_xs && !_xs.closed && _xs.e === e) { showScreen(homeScreen()); return true; } return false;
+        case 'refreshBadge': return extRefreshBadge(e);
+        case 'css': if (_xs && !_xs.closed && _xs.e === e) _xs.stack.forEach(function (p) { if (p.own) p.own.textContent = e.css || ''; }); return true;
+      }
+    } catch (er) {
+      extWarn(e, ' phone.' + name + '()', er);
+      return async ? Promise.reject(er) : extOffline(name);
+    }
+    return undefined;
+  }
+  // 公开的入口（醒着那份挂在 window.parent.TanukiPhone）
+  var _xPub = {
+    api: EXT_API, version: VERSION,
+    registerApp: function (def) { if (_live && _xReady) return extRegister(def); extQueue().push(def); return false; },
+    unregisterApp: function (id) { return _live && _xReady ? extUnregister(id) : false; },
+    apps: function () { return extList().map(function (e) { return { id: e.id, name: e.name, on: !extHidden(e.id) }; }); }
+  };
+
+  // ─── 读的东西 ───
+  function extTime() {
+    var s = {}; try { s = storyClock() || {}; } catch (x) {}
+    var t = hhmm(), d = storyDateStr(), day = '';
+    try { day = storyDayKey(); } catch (x) {}
+    if (!day) { var n = new Date(); day = (n.getMonth() + 1) + '月' + n.getDate() + '日'; }
+    return { time: t, date: d, day: day, fromStory: !!s.time };
+  }
+  function extRecent(n) {
+    n = Math.max(1, Math.min(8, parseInt(n, 10) || 3));
+    var last = -1; try { last = getLastMessageId(); } catch (x) {}
+    if (!(last >= 0)) return [];
+    var msgs = []; try { msgs = getChatMessages(Math.max(0, last - n + 1) + '-' + last) || []; } catch (x) { msgs = []; }
+    return msgs.map(function (m) {
+      var t = ''; try { t = storyClean(String((m && m.message) || '')); } catch (x) {}
+      if (t.length > 1500) t = t.slice(0, 1499) + '…';
+      return { id: m && m.message_id != null ? Number(m.message_id) : -1, from: m && m.role === 'user' ? 'user' : 'ai', text: t };
+    }).filter(function (x) { return x.text; });
+  }
+
+  // ─── 存的东西 ───
+  function extDKey(k) { k = String(k == null ? '' : k).trim(); return k && k.length <= 60 && !/[\x00-\x1f]/.test(k) ? k : ''; }
+  function extDataObj(id) { var x = phoneData().xd, o = x && x[id]; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }
+  function extDataGet(id, k) { k = extDKey(k); if (!k) return undefined; var o = extDataObj(id); return Object.prototype.hasOwnProperty.call(o, k) ? jclone(o[k]) : undefined; }
+  function extJson(v) { if (v === undefined || v === null) return undefined; var s = JSON.stringify(v); if (s === undefined) throw extErr('value', '存不进去：这个值不能变成 JSON（函数、DOM 之类）'); return s; }
+  function extDataSet(id, k, v) {
+    k = extDKey(k); if (!k) return Promise.reject(extErr('key', '键要是 1 到 60 个字的字符串'));
+    var s; try { s = extJson(v); } catch (er) { return Promise.reject(er.code ? er : extErr('value', '存不进去：' + ((er && er.message) || er))); }
+    var next = Object.assign({}, extDataObj(id)); if (s === undefined) delete next[k]; else next[k] = JSON.parse(s);
+    if (JSON.stringify(next).length > EXT_DATA_MAX) return Promise.reject(extErr('full', '存不下了：每个 app 在一个聊天里最多存约 64KB'));
+    return updatePhone(function (p) {
+      var xd = p.xd && typeof p.xd === 'object' && !Array.isArray(p.xd) ? p.xd : {}, o = xd[id] && typeof xd[id] === 'object' ? xd[id] : {};
+      if (s === undefined) delete o[k]; else o[k] = JSON.parse(s);
+      if (Object.keys(o).length) xd[id] = o; else delete xd[id];
+      if (Object.keys(xd).length) p.xd = xd; else delete p.xd;
+    }).then(function () { return true; });
+  }
+  function extLsKey(id) { return VAR_NS + '_x_' + id; }
+  function extLocalObj(id) { try { var s = VIEW.localStorage.getItem(extLsKey(id)), o = s ? JSON.parse(s) : {}; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (x) { return {}; } }
+  function extLocalGet(id, k) { k = extDKey(k); if (!k) return undefined; var o = extLocalObj(id); return Object.prototype.hasOwnProperty.call(o, k) ? jclone(o[k]) : undefined; }
+  function extLocalSet(id, k, v) {
+    k = extDKey(k); if (!k) return false;
+    var s; try { s = extJson(v); } catch (er) { console.warn('[狸猫机] 卡里的 app：phone.local.set 存不进去', er); return false; }
+    var o = extLocalObj(id); if (s === undefined) delete o[k]; else o[k] = JSON.parse(s);
+    var all = JSON.stringify(o); if (all.length > EXT_LOCAL_MAX) { console.warn('[狸猫机] 卡里的 app：phone.local 存不下了（每个 app 最多约 200KB）'); return false; }
+    try { if (Object.keys(o).length) VIEW.localStorage.setItem(extLsKey(id), all); else VIEW.localStorage.removeItem(extLsKey(id)); return true; } catch (x) { return false; }
+  }
+
+  // ─── 攒进私聊（和同城「发给 TA」同一条路：histAppend 攒一条、不发，玩家点 ➤ 才发）───
+  function extStash(e, cid, text, o) {
+    o = o && typeof o === 'object' ? o : {};
+    cid = String(cid == null ? '' : cid);
+    var c = null; allContacts().forEach(function (x) { if (x.id === cid) c = x; });
+    if (!c) return Promise.reject(extErr('contact', '通讯录里没有这个人（id：' + cid.slice(0, 40) + '）'));
+    var t = cleanText(text, EXT_TEXT_MAX, true);
+    if (!t) return Promise.reject(extErr('empty', '要攒的话是空的'));
+    var m = { sender: 'user', text: t, time: hhmm(), d: stampD(), id: phoneUid('u') };
+    return histAppend(c.id, [m], 1).then(function () {
+      phoneToast('success', '攒进和 ' + c.name + ' 的聊天了，补一句再点 ➤ 发', e.name);
+      if (o.open !== false && isOpen() && _xs && !_xs.closed && _xs.e === e) { try { chatBackTo('xapp', c.id, e.key); } catch (x) {} showScreen('chat', c.id); }
+      return true;
+    });
+  }
+
+  // ─── 手机自己的小卡（从屏幕底下升上来）：找 AI 的确认、ui.confirm 都用它。点的是手机的按钮（只认真的点击），app 碰不到 ───
+  function extSheet(S, o) {
+    return new Promise(function (res) {
+      var sc = DOC.querySelector('#' + NS + '-panel .tk-screen');
+      if (!sc || !extScreenOn(S)) { res(o.dflt); return; }
+      if (S.sheet) { try { S.sheet(o.dflt); } catch (x) {} }
+      var box = DOC.createElement('div'); box.className = 'tk-xask'; box.id = NS + '-xask';
+      box.innerHTML = '<div class="tk-xask-card" role="dialog" aria-modal="true" aria-label="' + esc(o.title) + '">' +
+        '<div class="tk-xask-top">' + (o.icon ? '<i class="tk-xask-ic">' + o.icon + '</i>' : '') + '<b>' + esc(o.title) + '</b></div>' +
+        (o.text ? '<p>' + esc(o.text) + '</p>' : '') +
+        '<div class="tk-xask-b">' + o.btns.map(function (b) { return '<button type="button" class="tk-btn' + (b[2] ? ' pri' : '') + '" data-k="' + b[0] + '">' + esc(b[1]) + '</button>'; }).join('') + '</div></div>';
+      var done = function (k) { if (box.parentNode) box.parentNode.removeChild(box); if (S.sheet === done) S.sheet = null; res(k); };
+      box.addEventListener('click', function (ev) {
+        var b = ev.target && ev.target.closest ? ev.target.closest('[data-k]') : null;
+        if (!b || !box.contains(b) || !ev.isTrusted) return;
+        done(b.getAttribute('data-k'));
+      });
+      box.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') done(o.dflt); });
+      S.sheet = done;
+      sc.appendChild(box);
+      try { box.querySelector('.tk-btn').focus(); } catch (x) {}
+    });
+  }
+  function extConfirm(e, text, okLabel) {
+    var S = _xs;
+    if (!S || S.e !== e || !extScreenOn(S) || !isOpen()) return Promise.resolve(false);
+    var t = cleanText(text, EXT_CONFIRM_MAX, true) || '确定吗？';
+    return extSheet(S, { title: t, btns: [['yes', cleanText(okLabel, 8) || '好', true], ['no', '算了']], dflt: 'no' }).then(function (k) { return k === 'yes'; });
+  }
+  function extPick(e, title) {
+    var S = _xs;
+    if (!S || S.e !== e || !extScreenOn(S) || !isOpen()) return Promise.resolve(null);
+    return new Promise(function (res) {
+      var fin = false, out = function (c) { if (fin) return; fin = true; res(c ? { id: c.id, name: c.name, relation: c.relation || '', avatar: catUrl(c.avatar) || '' } : null); };
+      var ok = pickContact(function (c) { out(c); }, { title: cleanText(title, 40) || '选一个人', app: e.name, empty: '通讯录里还没有人', onClose: function () { setTimeout(function () { out(null); }, 0); } });
+      if (!ok) out(null);
+    });
+  }
+
+  // ─── 找一次 AI：要 app 开着、玩家刚在 app 里点过（每点一下最多一次）、手机这会儿不忙；第一次由手机问玩家要不要；走 phoneGenerate，算一次回复 ───
+  function extRt(id) { return _xrt[id] || (_xrt[id] = { busy: false, lastEnd: 0, usedTap: 0 }); }
+  function extAsk(e, prompt, o) {
+    o = o && typeof o === 'object' ? o : {};
+    var S = _xs, R = extRt(e.id), now = Date.now();
+    var no = function (code, msg, log) { if (log) console.warn('[狸猫机] 卡里的 app「' + e.name + '」想找 AI，没发：' + log); return Promise.reject(extErr(code, msg)); };
+    if (!S || S.e !== e || !extScreenOn(S) || !isOpen()) return no('closed', '要在 app 开着、玩家点了以后才能找 AI', 'app 没开着（找 AI 只能在玩家点了 app 里的按钮之后）');
+    if (R.busy) return no('busy', '上一次还在等 AI，等它回来再点', '上一次还没回来（同一时间只能一次）');
+    if (!S.tap || now - S.tap > EXT_TAP_MS || S.tap <= R.usedTap) return no('tap', '要玩家先点一下才能找 AI', '玩家没点（每次找 AI 要玩家刚在 app 里点过一下，一下最多一次；循环 / 定时 / 事件里自己找 AI 都不发）');
+    if (now - (R.lastEnd || 0) < EXT_GAP_MS) return no('fast', '太快了，等一下再点', '离上一次太近');
+    if (generating) return no('busy', '手机正忙（有人在回消息），等它忙完再点', '');
+    var q = String(prompt == null ? '' : prompt).trim();
+    if (!q) return no('empty', '要问 AI 的话是空的', '');
+    if (q.length > EXT_ASK_MAX) q = q.slice(0, EXT_ASK_MAX);
+    R.usedTap = S.tap; R.busy = true;
+    return (async function () {
+      try {
+        if (!(phoneData().xok || {})[e.id]) {
+          var k = await extSheet(S, { title: '「' + e.name + '」想找一次 AI（每次消耗 1 次回复）', text: '这是卡里的 app，作者做的；手机替它去问。',
+            icon: APPS[e.key] ? iconHtml(APPS[e.key], true) : '', btns: [['once', '允许这一次', true], ['chat', '这个聊天里都允许'], ['no', '不允许']], dflt: 'no' });
+          if (k !== 'once' && k !== 'chat') throw extErr('denied', '玩家没允许这一次找 AI');
+          if (k === 'chat') await updatePhone(function (p) { var x = p.xok && typeof p.xok === 'object' && !Array.isArray(p.xok) ? p.xok : {}; x[e.id] = 1; p.xok = x; });
+        }
+        if (!extScreenOn(S)) throw extErr('closed', 'app 已经关了，这一次没问');
+        if (generating) throw extErr('busy', '手机正忙（有人在回消息），等它忙完再点');
+        var full = await extAskPrompt(e, q, o), raw = '';
+        generating = true;
+        try { raw = await phoneGenerate(full, { raw: true, noWatch: true, app: e.key, feature: e.name + '（卡里的 app）' }); }
+        finally { generating = false; }
+        raw = String(raw || '').trim();
+        if (!raw) throw extErr('empty', 'AI 这次没写出来，可以再点一次');
+        return raw.length > EXT_ANS_MAX ? raw.slice(0, EXT_ANS_MAX) : raw;
+      } finally { R.busy = false; R.lastEnd = Date.now(); }
+    })();
+  }
+  // 给 AI 的那一段：和手机自己的 app 一样带上 {{user}}、手机时钟、通讯录、最近的正文（phoneGenerate 再加手机那段说明和小黑板），最后是 app 自己的要求
+  async function extAskPrompt(e, q, o) {
+    var L = [], me = '', clock = '';
+    try { me = String(substitudeMacros('{{persona}}') || ''); if (me.indexOf('{{') !== -1) me = ''; } catch (x) {}
+    me = me.trim(); if (me.length > EXT_CTX.persona) me = me.slice(0, EXT_CTX.persona - 1) + '…';
+    try { if (storyClock().time) clock = storyDateStr() + ' ' + hhmm(); } catch (x) {}
+    L.push('{{user}}在手机里的「' + e.name + '」app 里点了一下，这个 app 请你写一段内容。' + (e.note ? '这个 app 是：' + e.note : ''));
+    L.push('「' + e.name + '」是这张卡的作者另外做的 app：写什么、写成什么样，照最后「app 的要求」来；中间的故事和人是给你参考的背景。');
+    if (clock) L.push('', '【手机时钟】故事里现在是 ' + clock);
+    if (me) L.push('', '【{{user}}是谁】', me);
+    var ppl = allContacts().slice(0, 20).map(function (c) { return c.name + (c.relation ? '（' + c.relation + '）' : ''); });
+    if (ppl.length) L.push('', '【{{user}}通讯录里的人】' + ppl.join('、'));
+    if (o.story !== false) { var ctx = mainContext({ recent: EXT_CTX.recent, older: EXT_CTX.older }); if (ctx) L.push('', '【故事到现在（越往后越新，最后一段是刚发生的）】', ctx); }
+    if (o.contact != null && o.contact !== '') {
+      var c = findContact(String(o.contact));
+      if (c) {
+        var per = ''; try { per = String(await personaOf(c) || ''); } catch (x) {}
+        if (per.length > EXT_CTX.who) per = per.slice(0, EXT_CTX.who - 1) + '…';
+        var dm = ''; try { dm = histText(getHistory(c.id).filter(storyMsg), EXT_CTX.dm); } catch (x) {}
+        L.push('', '【这一次和' + c.name + '有关】' + (c.relation ? c.name + '是{{user}}的' + c.relation + '。' : ''));
+        if (per) L.push(per);
+        if (dm) L.push('', '【{{user}}和' + c.name + '最近的私聊】', dm);
+      }
+    }
+    L.push('', '【app 的要求】', q);
+    L.push('', '只写 app 要的内容，照它要的样子写，开头不加客套和说明。');
+    return L.join('\n');
+  }
+
+  // ─── 让这件事发生：挂进下一轮正文（同城 nwArm 那一套，每个 app 一件）───
+  function extInjId(id) { return VAR_NS + '_x_' + id; }
+  function extPendOf(id) { var x = phoneData().xh, p = x && x[id]; return p && p.text ? p : null; }
+  function extLastOf(id) { var x = phoneData().xhl, l = x && x[id]; if (!l || !l.text) return null; if (!Array.isArray(l.sws)) l.sws = []; return l; }
+  function extHWrite(fn) {
+    return updatePhone(function (p) {
+      var h = p.xh && typeof p.xh === 'object' && !Array.isArray(p.xh) ? p.xh : {}, l = p.xhl && typeof p.xhl === 'object' && !Array.isArray(p.xhl) ? p.xhl : {};
+      fn(h, l);
+      if (Object.keys(h).length) p.xh = h; else delete p.xh;
+      if (Object.keys(l).length) p.xhl = l; else delete p.xhl;
+    });
+  }
+  function extHappenNote(e, t) {
+    return '[幕后提示（来自玩家：在手机的「' + e.name + '」app 里点的）：\n' + t + '\n' +
+      '把它当成这一轮故事里真的发生了、或者正在发生的事，自然地写进这一轮；在场的人照各自的性子接住它。正文里只写发生的事，这段提示本身不用提。]';
+  }
+  function extArmWith(e, p) {
+    try { uninjectPrompts([extInjId(e.id)]); } catch (x) {}
+    delete _xh.armed[e.id];
+    if (!_live || !p || !p.text || !extOn(e.id)) return false;
+    var id = e.id;
+    try {
+      injectPrompts([{ id: extInjId(id), position: 'in_chat', depth: 0, role: 'system', content: extHappenNote(e, p.text), should_scan: false, filter: function () { return extHFilter(id); } }]);
+      _xh.armed[id] = p;
+      return true;
+    } catch (er) { console.log('[狸猫机] 卡里的 app「' + e.name + '」那件事没挂进下一轮', er); return false; }
+  }
+  function extArmOne(id) {
+    var e = extEntry(id); if (!e) return;
+    var p = extPendOf(id); if (p && _xh.drop[id + ':' + p.at]) p = null;
+    extArmWith(e, p);
+  }
+  function extArmAll() { if (!_live || !_xReady) return; extList().forEach(function (e) { extArmOne(e.id); }); }
+  function extDisarm(id) { try { uninjectPrompts([extInjId(id)]); } catch (x) {} delete _xh.armed[id]; }
+  function extDisarmAll() {
+    if (!_xReady) return;
+    var ids = Object.keys(_xh.armed); Object.keys(extHub().apps).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
+    ids.forEach(extDisarm);
+    _xh.gen = null; _xh.loose = {};
+  }
+  // 酒馆拼提示词时问一句：正文这一轮在生成 → 带上（打个勾）；手机自己在找 AI → 不带
+  function extHFilter(id) {
+    try {
+      if (!_live || !_xh.armed[id] || !extOn(id)) return false;
+      var g = _xh.gen;
+      if (g && !g.ended) { g.calls++; var r = g.ids[id] || (g.ids[id] = { late: true }); r.seen = true; return true; }
+      if (generating) return false;
+      _xh.loose[id] = true;
+      return true;
+    } catch (x) { return false; }
+  }
+  function extFloor(mid) { try { return typeof floorId === 'function' ? floorId(mid) : Number(mid); } catch (e) { return Number(mid); } }
+  function extSwipeOf(fl) { try { var m = getChatMessages(String(fl)); return m && m[0] && m[0].swipe_id != null ? Number(m[0].swipe_id) : 0; } catch (e) { return 0; } }
+  function extOnStart(type, opt, dry) {
+    if (!_live || dry === true || type === 'quiet') return;
+    _xh.everStart = true;
+    var ids = {}; Object.keys(_xh.armed).forEach(function (id) { ids[id] = { seen: false }; });
+    _xh.gen = { ids: ids, calls: 0, ended: false };
+  }
+  function extOnEnd() { if (_xh.gen) _xh.gen.ended = true; }
+  function extOnReceived(mid, type) {
+    if (!_live) return;
+    if (type && EXT_SKIP_TYPES.indexOf(String(type)) !== -1) return;
+    var g = _xh.gen; _xh.gen = null;
+    Object.keys(_xh.armed).forEach(function (id) {
+      var p = _xh.armed[id]; if (!p) return;
+      var r = g ? g.ids[id] : null;
+      var ok = g ? !!(r && (r.seen || (g.calls === 0 && !r.late))) : (!_xh.everStart && !!_xh.loose[id]);
+      delete _xh.loose[id];
+      if (ok) extConsume(id, p, mid);
+    });
+  }
+  function extConsume(id, p, mid) {
+    var fl = extFloor(mid), sw = extSwipeOf(fl);
+    extDisarm(id); _xh.drop[id + ':' + p.at] = 1;
+    return extHWrite(function (h, l) {
+      if (h[id] && h[id].at === p.at) delete h[id];
+      var was = l[id] && l[id].at === p.at && l[id].fl === fl && Array.isArray(l[id].sws) ? l[id].sws : [];
+      l[id] = { text: p.text, at: p.at, fl: fl, sws: was.concat([sw]).filter(function (x, i, a) { return a.indexOf(x) === i; }) };
+    });
+  }
+  // 带着它的那一楼翻到了没写它的一页 / 被删掉：回到「下一轮会发生」（这个 app 另挂了一件时不动它）
+  function extRepend(e, L) {
+    var cur = _xh.armed[e.id]; if (cur && cur.at !== L.at) return;
+    var p = { text: L.text, at: L.at };
+    delete _xh.drop[e.id + ':' + p.at];
+    if (!extArmWith(e, p)) return;
+    extHWrite(function (h) { h[e.id] = p; });
+  }
+  function extOnSwiped(mid) {
+    if (!_live) return;
+    var fl = extFloor(mid), sw = extSwipeOf(fl);
+    extList().forEach(function (e) {
+      var L = extLastOf(e.id); if (!L || L.fl !== fl) return;
+      if (L.sws.indexOf(sw) === -1) extRepend(e, L);
+      else if (_xh.armed[e.id] && _xh.armed[e.id].at === L.at) { extDisarm(e.id); _xh.drop[e.id + ':' + L.at] = 1; extHWrite(function (h) { if (h[e.id] && h[e.id].at === L.at) delete h[e.id]; }); }
+    });
+  }
+  function extOnDeleted() {
+    if (!_live) return;
+    var last = null; try { last = getLastMessageId(); } catch (x) {}
+    extList().forEach(function (e) {
+      var L = extLastOf(e.id);
+      if (!L || L.fl == null || last == null || last >= L.fl || _xh.armed[e.id]) return;
+      extRepend(e, L);
+    });
+  }
+  function extHappen(e, text) {
+    var t = cleanText(text, EXT_HAPPEN_MAX, true);
+    if (!t) return Promise.reject(extErr('empty', '要发生的事是空的'));
+    if (phoneOff()) return Promise.reject(extErr('off', '这张卡关掉了手机'));
+    if (extHidden(e.id)) return Promise.reject(extErr('hidden', '「' + e.name + '」在设置里点灭了'));
+    var p = { text: t, at: Date.now() }, had = _xh.armed[e.id];
+    delete _xh.drop[e.id + ':' + p.at];
+    if (!extArmWith(e, p)) return Promise.reject(extErr('fail', '没挂上，下一轮写不进去'));
+    phoneToast('success', (had ? '换成了这一件，' : '') + '下一轮正文会写到它（不消耗回复，发出去之前还能取消）', e.name);
+    return extHWrite(function (h) { h[e.id] = p; }).then(function () { return true; });
+  }
+  function extCancel(e) {
+    var p = _xh.armed[e.id] || extPendOf(e.id);
+    extDisarm(e.id); if (p) _xh.drop[e.id + ':' + p.at] = 1;
+    return extHWrite(function (h) { delete h[e.id]; }).then(function () { return !!p; });
+  }
+  function extPendingText(id) { var p = _xh.armed[id] || extPendOf(id); if (p && _xh.drop[id + ':' + p.at] && !_xh.armed[id]) p = null; return p && p.text ? p.text : ''; }
+
+  // ─── 顺带写（ai.later）：app 挂一条要求，手机下一次本来就要找 AI 的时候（私聊 / 群聊回复、刷信息流：phoneGenerate 的 opt.watch）带上，
+  //     写回来的那块先剪下来，用「later」事件交给 app。不花回复、不用玩家点；每个 app 同一时间挂一条（新的换掉旧的），一次请求最多带一个 app（多了轮着来）。
+  //     挂着的只在内存里、只算这个聊天：换聊天就拿掉（app 在「chat」事件里按自己的存档重新挂），脚本重载也一样（init 里重新挂）。
+  function extLater(e, q, o) {
+    o = o && typeof o === 'object' ? o : {};
+    var t = String(q == null ? '' : q).trim();
+    if (!t) { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.ai.later 的要求是空的'); return false; }
+    if (t.length > EXT_RIDE_MAX) t = t.slice(0, EXT_RIDE_MAX);
+    var c = null;
+    if (o.contact != null && o.contact !== '') { c = findContact(String(o.contact)); if (!c) console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.ai.later 的 contact「' + o.contact + '」通讯录里没有，按不指定人挂上'); }
+    e.later = { q: t, contact: c ? c.id : '', at: Date.now(), tries: 0 };
+    return true;
+  }
+  function extRidePlan() {
+    if (!_xReady || !_live) return null;
+    var L = extList().filter(function (e) { return e.later && e.later.q && extOn(e.id); });
+    if (!L.length) return null;
+    var e = L[_xRideRot % L.length]; _xRideRot = (_xRideRot + 1) % L.length;
+    var r = e.later; r.tries = (r.tries || 0) + 1;
+    var c = r.contact ? findContact(r.contact) : null;
+    var who = c ? '这一段以' + c.name + (c.relation ? '（{{user}}的' + c.relation + '）' : '') + '的身份、照' + c.name + '的性子写。' : '';
+    var text = '【另外：手机上的「' + e.name + '」app 请你顺带写一小段】\n' +
+      '{{user}}手机里有一个这张卡的作者做的 app「' + e.name + '」' + (e.note ? '（' + e.note + '）' : '') + '。' + who + '它的要求：\n' + r.q + '\n' +
+      '上面的任务照它自己的要求和格式完整写完以后，另起一行，把这一小段写在 <phone_app id="' + e.id + '"> 和 </phone_app> 之间，只出现一次' +
+      '（要是还要写 <围观> 块，这一段放在它前面）。上面任务的内容里不提这个 app。';
+    return { e: e, id: e.id, r: r, text: text };
+  }
+  // 剪 <phone_app id="…">…</phone_app>：没闭合就剪到 <围观> 或者结尾；套了围栏的连空围栏一起去掉。只认这一次带的那个 id，别的 id 的块也剪掉不交
+  var EXT_RIDE_RE = /[<＜]\s*phone_app\b([^>＞]*)[>＞]([\s\S]*?)(?:[<＜]\s*\/\s*phone_app\s*[>＞]|(?=[<＜]\s*围观)|$)/gi;
+  function extRideExtract(raw, xr) {
+    var s = String(raw == null ? '' : raw), res = { main: s, text: null };
+    if (!/phone_app/i.test(s)) return res;
+    var keep = [];
+    var body = s.replace(/<(think|thinking)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, function (m) { keep.push(m); return '\u0000T' + (keep.length - 1) + '\u0000'; });
+    var mine = [];
+    body = body.replace(EXT_RIDE_RE, function (_, attr, inner) {
+      var m = String(attr || '').match(/id\s*=\s*["'“”]?\s*([a-z][a-z0-9_-]{1,19})/i);
+      if (m && m[1].toLowerCase() === xr.id) mine.push(inner);
+      return '\n';
+    });
+    body = body.replace(/```[^\n`]*\n\s*```/g, '\n').replace(/\n{3,}/g, '\n\n');
+    res.main = body.replace(/\u0000T(\d+)\u0000/g, function (_, i) { return keep[+i]; }).replace(/\s+$/, '');
+    if (mine.length) {
+      var t = mine.join('\n').replace(/^\s*```[^\n`]*\n?/, '').replace(/\n?```\s*$/, '').trim();
+      if (t) res.text = t.length > EXT_RIDE_ANS ? t.slice(0, EXT_RIDE_ANS) : t;
+    }
+    return res;
+  }
+  function extRideDeliver(xr, text, from) {
+    var e = xr.e;
+    if (!text) {                                                       // 这次没写：接着挂，跟够次数就放下
+      if (e.later === xr.r && xr.r.tries >= EXT_RIDE_TRIES) { e.later = null; console.log('[狸猫机] 卡里的 app「' + e.name + '」顺带要写的跟了 ' + EXT_RIDE_TRIES + ' 次都没写，放下了'); }
+      return false;
+    }
+    if (e.later === xr.r) e.later = null;
+    var cur = extEntry(e.id);                                          // 等的时候脚本重载了：交给新的那一份
+    if (!cur) return false;
+    extFire(cur, 'later', { text: text, ask: xr.r.q, from: from || '' });
+    try { extRefreshBadge(cur); } catch (x) {}
+    return true;
+  }
+
+  // ─── 事件 ───
+  function extFire(e, ev, info) {
+    var L = e && e.subs && e.subs[ev]; if (!L || !L.length) return;
+    L.slice().forEach(function (fn) {
+      var o = { type: ev }; Object.keys(info || {}).forEach(function (k) { o[k] = info[k]; });
+      try { fn(o); } catch (er) { extWarn(e, '「' + ev + '」事件', er); }
+    });
+  }
+  function extFireAll(ev, info) { extList().forEach(function (e) { extFire(e, ev, info); }); }
+  function extChatSig() {
+    var id = ''; try { var st = VIEW.SillyTavern, c = st && st.getContext ? st.getContext() : null; id = c && c.chatId ? String(c.chatId) : ''; } catch (x) {}
+    return cardKey() + '|' + id;
+  }
+
+  // ─── app 的那一页：顶栏（‹ 和标题）+ 一张纸，纸上每一页是一个 Shadow DOM ───
+  var EXT_BASE_CSS = [
+    ':host{display:block;--tp-ink:var(--ink,#2a221a);--tp-ink2:var(--ink2,#6a5d50);--tp-ink3:var(--ink3,#a2978b);--tp-line:var(--line,rgba(42,34,26,.10));' +
+      '--tp-accent:var(--sky,#5B93D6);--tp-accent-soft:var(--sky-soft,rgba(91,147,214,.16));--tp-rose:var(--rose,#F3C7CD);--tp-paper:#fffaf3;' +
+      '--tp-hand:"Long Cang","Xingkai SC","STXingkai","华文行楷","Kaiti SC","STKaiti","KaiTi","楷体",cursive;' +
+      'color:var(--tp-ink);font-family:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC","Helvetica Neue",sans-serif;font-size:13.5px;line-height:1.55;text-align:left;-webkit-text-size-adjust:100%}',
+    '*,*::before,*::after{box-sizing:border-box}',
+    '.tp-root{padding:12px 12px 16px;overflow-wrap:anywhere}',
+    'h1,h2,h3,h4,p{margin:0 0 .5em}', 'h1{font-size:18px}', 'h2{font-size:16px}', 'h3{font-size:14px}',
+    'a{color:var(--tp-accent)}', 'img,video{max-width:100%}',
+    'button{font:inherit;color:inherit}',
+    'input,textarea,select{font:inherit;font-size:13.5px;color:var(--tp-ink);-webkit-text-fill-color:var(--tp-ink);background:#fff;border:1px solid rgba(42,34,26,.18);border-radius:10px;padding:7px 10px;max-width:100%;outline:none;color-scheme:light}',
+    'input:focus,textarea:focus,select:focus{border-color:var(--tp-accent)}', 'textarea{resize:vertical;min-height:60px}',
+    '.tp-card{background:#fff;border:1px solid var(--tp-line);border-radius:14px;padding:12px;margin:0 0 10px;box-shadow:0 2px 8px rgba(70,40,15,.06)}',
+    '.tp-title{font-size:15px;font-weight:600;margin:0 0 6px}',
+    '.tp-hint{font-size:11.5px;line-height:1.5;color:var(--tp-ink3)}',
+    '.tp-hand{font-family:var(--tp-hand);font-weight:400;letter-spacing:.02em}',
+    '.tp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+    '.tp-btns{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}',
+    '.tp-btn{flex:1 1 auto;min-width:88px;min-height:36px;padding:6px 14px;border-radius:11px;border:1px solid var(--tp-line);background:#fff;color:var(--tp-ink);font-size:13px;line-height:1.3;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .12s}',
+    '.tp-btn.pri{background:var(--tp-accent);color:#fff;border-color:transparent;box-shadow:0 2px 8px rgba(60,90,140,.2)}',
+    '.tp-btn:active{transform:scale(.97)}', '.tp-btn:disabled{opacity:.5;cursor:default;transform:none}',
+    '.tp-btn:focus-visible{outline:2px solid var(--tp-accent);outline-offset:2px}',
+    '.tp-err{margin:4px 0;padding:12px;border-radius:12px;background:#fff3f4;border:1px solid #f3c9cf;color:#8a2f3c;display:flex;flex-direction:column;gap:4px}',
+    '.tp-err b{font-size:13.5px}', '.tp-err small{font-size:11.5px;line-height:1.5;color:#9b4a55;white-space:pre-wrap}',
+    '@media (prefers-reduced-motion:reduce){.tp-btn{transition:none}}'
+  ].join('\n');
+  // 手写字（.tp-hand）：页面里第一次出现这个 class 时，往酒馆页面上挂一份龙藏体（Long Cang，OFL，jsDelivr 上按字切好的小块，只下载用到的字）；
+  // Shadow DOM 里的 @font-face 不生效，所以挂在酒馆页面的 head 里（字体名只有它自己用）。没网时退到系统的行楷 / 楷体
+  var EXT_HAND_URL = 'https://cdn.jsdelivr.net/npm/@fontsource/long-cang@5.3.0/index.css', _xHand = false;
+  function extHandLoad() {
+    if (_xHand) return; _xHand = true;
+    try {
+      if (DOC.querySelector('link[data-tp-hand]')) return;
+      var l = DOC.createElement('link'); l.rel = 'stylesheet'; l.href = EXT_HAND_URL; l.setAttribute('data-tp-hand', '1');
+      (DOC.head || DOC.documentElement).appendChild(l);
+    } catch (x) {}
+  }
+  function extHandWatch(root) {
+    if (_xHand) return;
+    var has = function () { try { return !!root.querySelector('.tp-hand'); } catch (x) { return false; } };
+    try {
+      var mo = new MutationObserver(function () { if (_xHand) { mo.disconnect(); return; } if (has()) { mo.disconnect(); extHandLoad(); } });
+      mo.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    } catch (x) {}
+  }
+  function extOpen(id) {
+    if (!extEntry(id)) { phoneToast('info', '这个 app 已经不在了', phoneName()); showScreen(homeScreen()); return; }
+    showScreen('xapp', extKey(id));
+  }
+  function extScreenOn(S) { return !!S && S === _xs && !S.closed && currentScreen === 'xapp' && !!S.wrap && S.wrap.isConnected; }
+  function extNavSync(S) { var top = S.stack[S.stack.length - 1], h = $('xtitle'); if (h && top) h.textContent = top.title; }
+  function extErrBox(pg, er) {
+    var msg = String((er && (er.message || er)) || '没说是什么错').slice(0, 300);
+    try { pg.el.innerHTML = '<div class="tp-err" role="alert"><b>这个 app 出错了</b><small>' + esc(msg) + '</small><small>手机别的地方照常能用。把上面这句告诉做这个 app 的作者，或者帮你写它的 AI。</small></div>'; } catch (x) {}
+  }
+  function extPage(S, title) {
+    var host = DOC.createElement('div'); host.className = 'tk-xpage';
+    var root = null;
+    try { if (host.attachShadow) root = host.attachShadow({ mode: 'open' }); } catch (x) { root = null; }
+    var own = null;
+    if (root) {                                    // 没有 Shadow DOM 的老浏览器：不放样式（放了会漏到酒馆里），app 照样能用，只是素一点
+      var base = DOC.createElement('style'); base.textContent = EXT_BASE_CSS; root.appendChild(base);
+      own = DOC.createElement('style'); own.setAttribute('data-tp', 'own'); own.textContent = S.e.css || ''; root.appendChild(own);
+      extHandWatch(root);
+    }
+    var el = DOC.createElement('div'); el.className = 'tp-root'; el.setAttribute('data-app', S.id);
+    (root || host).appendChild(el);
+    S.stack.forEach(function (p) { p.host.hidden = true; });
+    S.wrap.appendChild(host);
+    var pg = { host: host, root: root || host, el: el, own: own, title: title || S.e.name };
+    pg.screen = extScreenObj(S, pg);
+    S.stack.push(pg);
+    extNavSync(S);
+    return pg;
+  }
+  function extScreenObj(S, pg) {
+    return {
+      el: pg.el,
+      setTitle: function (t) { pg.title = cleanText(t, EXT_TITLE_MAX) || S.e.name; extNavSync(S); return true; },
+      push: function (title, render) {
+        if (!extScreenOn(S)) return null;
+        var np = extPage(S, cleanText(title, EXT_TITLE_MAX) || S.e.name);
+        if (typeof render === 'function') { try { extThen(S.e, ' push() 的那一页', render(np.screen), np); } catch (er) { extWarn(S.e, ' push() 的那一页', er); extErrBox(np, er); } }
+        return np.screen;
+      },
+      back: function () { if (extScreenOn(S)) extBack(S); },
+      close: function () { if (extScreenOn(S)) showScreen(homeScreen()); },
+      isOpen: function () { return extScreenOn(S) && S.stack.indexOf(pg) !== -1; }
+    };
+  }
+  function extBack(S) {
+    if (!extScreenOn(S)) { showScreen(homeScreen()); return; }
+    if (S.sheet) return;                                   // 上面还盖着手机的小卡：先回答它
+    if (S.stack.length > 1) {
+      var p = S.stack.pop(); if (p.host.parentNode) p.host.parentNode.removeChild(p.host);
+      S.stack[S.stack.length - 1].host.hidden = false; extNavSync(S); return;
+    }
+    showScreen(homeScreen());
+  }
+  function extRender(key) {
+    var id = extIdOf(key), e = extEntry(id);
+    if (!e) { _xs = null; showScreen(homeScreen()); return; }
+    if (_xs && !_xs.closed && _xs.key === key && _xs.e === e && _xs.wrap && _xs.wrap.isConnected) { extNavSync(_xs); return; }   // 手机合上又打开：这一页原样留着
+    extCloseScreen('reopen');
+    body().innerHTML = '<div class="tk-nav tk-xnav"><div class="tk-back" id="' + NS + '-back" role="button" tabindex="0" aria-label="返回">‹</div><h2 id="' + NS + '-xtitle"></h2></div>' +
+      '<div class="tk-xwrap" id="' + NS + '-xwrap"></div>';
+    var S = _xs = { id: id, key: key, e: e, stack: [], closed: false, wrap: $('xwrap'), tap: 0, sheet: null };
+    var bk = $('back');
+    bk.addEventListener('click', function () { extBack(S); });
+    bk.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); extBack(S); } });
+    // 玩家在 app 里点了一下（只认真的点击 / 回车 / 空格）：找 AI 要这个
+    ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach(function (t) { S.wrap.addEventListener(t, function (ev) { if (ev.isTrusted) S.tap = Date.now(); }, { capture: true, passive: true }); });
+    S.wrap.addEventListener('keydown', function (ev) { if (ev.isTrusted && (ev.key === 'Enter' || ev.key === ' ')) S.tap = Date.now(); }, true);
+    // 打字别被酒馆的快捷键接走（Shadow DOM 里的输入框，酒馆看见的焦点是外面那一层）
+    ['keydown', 'keyup', 'keypress'].forEach(function (t) { S.wrap.addEventListener(t, function (ev) { ev.stopPropagation(); }); });
+    var pg = extPage(S, e.name);
+    try { extThen(e, ' open()', e.def.open(pg.screen, e.phone), pg); } catch (er) { extWarn(e, ' open()', er); extErrBox(pg, er); }
+    extFire(e, 'open', {});
+  }
+  registerScreen('xapp', extRender);
+  // showScreen 换页之前（宿主 hook）：离开 app 那一页 = 关上（同一页只是手机合上又打开不算）
+  function extLeaving(name, id) {
+    var S = _xs; if (!S || S.closed) return;
+    if (name === 'xapp' && id === S.key && currentScreen === 'xapp' && S.wrap && S.wrap.isConnected) return;
+    extCloseScreen('leave');
+  }
+  function extCloseScreen(why) {
+    var S = _xs; if (!S || S.closed) return;
+    S.closed = true; _xs = null;
+    if (S.sheet) { try { S.sheet('no'); } catch (x) {} }
+    var e = S.e;
+    extFire(e, 'close', { why: why || '' });
+    if (e.def && typeof e.def.onClose === 'function') extCall(e, ' onClose()', function () { e.def.onClose(); });
+  }
+
+  // ─── 醒来 / 歇下（宿主 phWake / teardown 的 hook）───
+  function extWake() {
+    if (!_xReady) return;
+    var H = extHub();
+    H.live = _xImpl;
+    try { VIEW[EXT_PUB] = _xPub; } catch (x) {}
+    extTouch();
+    extArmAll();
+    var sig = extChatSig();
+    if (H.chat && H.chat !== sig) setTimeout(function () { if (!_live) return; extList().forEach(function (e) { e.later = null; }); extFireAll('chat', {}); }, 300);   // 换了一份醒着、聊天也换了（卡里那份收摊、全局那份醒来）
+    H.chat = sig;
+  }
+  function extSleep() {
+    if (!_xReady) return;
+    var H = extHub();
+    extCloseScreen('sleep');
+    extDisarmAll();
+    if (H.live === _xImpl) H.live = null;
+    try { if (VIEW[EXT_PUB] === _xPub) delete VIEW[EXT_PUB]; } catch (x) {}
+    try { var q = VIEW[EXT_Q]; if (q && q.push === _xPush) delete q.push; } catch (x) {}
+    _xrt = {};
+  }
+
+  // ─── 设置里那一行 / 作者向导里那一张 ───
+  function extPillsHtml(a, pill) {
+    if (!_xReady) return '';
+    extSyncApps();
+    var ks = extKeys().filter(function (k) { return APPS[k]; }); if (!ks.length) return '';
+    var off = a.appsOff || [];
+    return '<p><b>卡里的 app</b>（不是手机自带的：这张卡或者你装的脚本带来的，作者自己做的。点亮＝放在桌面上）</p>' +
+      '<div class="tk-pills" id="' + NS + '-au-xapps">' + ks.map(function (k) {
+        var ad = APPS[k], e = extEntry(extIdOf(k));
+        return pill(off.indexOf(k) === -1, k, '<i class="tk-pic">' + iconHtml(ad, true) + '</i>' + esc(appName(ad)), e && e.note ? ' title="' + esc(e.note) + '"' : '');
+      }).join('') + '</div>';
+  }
+  function extWizCardHtml() {
+    var n = _xReady ? extKeys().length : 0;
+    return '<div class="tk-card tk-wz-xapp" id="' + NS + '-wz-xapp"><h3>想给卡做自己的 app？</h3>' +
+      '<p>把「给 AI 的开发说明」复制给外面的 AI（网页版 Claude、DeepSeek、Gemini 都行），再告诉它你想要什么 app。它写好的整段代码，放进这张卡的脚本库（角色脚本里新建一个），打开开关，手机桌面上就有了；导出卡时跟着走。</p>' +
+      '<div class="tk-btns"><button type="button" class="tk-btn pri" id="' + NS + '-wz-xcopy">复制给 AI 的开发说明</button><button type="button" class="tk-btn" id="' + NS + '-wz-xdoc">看完整说明</button></div>' +
+      '<p class="tk-hint" id="' + NS + '-wz-xnote">' + (n ? '这张卡现在有 ' + n + ' 个卡里的 app。' : '') + '</p></div>';
+  }
+  function extWizBind() {
+    var c = $('wz-xcopy'), d = $('wz-xdoc');
+    if (c) c.addEventListener('click', extCopyDoc);
+    if (d) d.addEventListener('click', function () { try { VIEW.open(EXT_DOC_URL, '_blank', 'noopener'); } catch (x) {} });
+  }
+  // 复制：先走剪贴板；不让用就用一个看不见的输入框 execCommand；再不行就把整份摊开，请作者自己长按复制
+  function extCopyDoc() {
+    var txt = EXT_AI_DOC, note = $('wz-xnote');
+    var ok = function () {
+      if (note) { note.textContent = '复制好了（约 ' + Math.round(txt.length / 1000) + ' 千字）。贴给外面的 AI，在最后一行写上你想要的 app。'; note.className = 'tk-hint tk-xok'; }
+      phoneToast('success', '复制好了', phoneName());
+    };
+    var fallback = function () {
+      var done = false, ta = DOC.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0';
+      DOC.body.appendChild(ta);
+      try { ta.select(); ta.setSelectionRange(0, txt.length); done = !!DOC.execCommand('copy'); } catch (x) {}
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+      if (done) { ok(); return; }
+      var box = $('wz-xapp');
+      if (box && !$('wz-xtxt')) { var t2 = DOC.createElement('textarea'); t2.id = NS + '-wz-xtxt'; t2.className = 'tk-wz-xtxt'; t2.readOnly = true; t2.value = txt; box.appendChild(t2); try { t2.focus(); t2.select(); } catch (x) {} }
+      if (note) { note.textContent = '这个浏览器不让手机直接复制：下面摊开了，长按（或者 Ctrl+A、Ctrl+C）复制。'; note.className = 'tk-hint'; }
+    };
+    try { var cb = VIEW.navigator && VIEW.navigator.clipboard; if (cb && cb.writeText) { cb.writeText(txt).then(ok, fallback); return; } } catch (x) {}
+    fallback();
+  }
+
+  APP_CSS.push(
+    // app 的那张纸（壁纸上浮着，和设置、通讯录那些页一个路子）；每一页自己滚
+    P + ' .tk-xwrap{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;margin:6px 10px 8px;border-radius:14px;background:rgba(255,251,246,.95);border:1px solid rgba(120,80,40,.09);' +
+      'box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 4px 14px rgba(70,40,15,.08);overflow:hidden}',
+    P + ' .tk-xpage{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}',
+    P + ' .tk-xpage[hidden]{display:none}',
+    P + ' .tk-xhold{margin:auto;font-size:12px;color:var(--ink3)}',
+    // 卡里的 app 的图标：字 / emoji 那种有一层珍珠光，边上一圈淡白线（图片那种和图标包一样一圈很细的深线）
+    P + ' .tk-icx:not(.tk-icimg) .tk-icln{stroke:rgba(255,255,255,.42);stroke-width:1.1}',
+    // 手机自己的小卡（找 AI 的确认 / ui.confirm）：从屏幕底下升上来，盖住整个屏幕
+    P + ' .tk-xask{position:absolute;inset:0;z-index:92;display:flex;align-items:flex-end;background:rgba(36,20,32,.34);animation:' + NS + '-xin .16s ease-out both}',
+    '@keyframes ' + NS + '-xin{from{opacity:0}to{opacity:1}}',
+    P + ' .tk-xask-card{width:100%;display:flex;flex-direction:column;gap:10px;padding:16px 14px 14px;border-radius:22px 22px 0 0;background:#fffaf7;color:var(--ink);box-shadow:0 -10px 30px rgba(40,16,40,.25)}',
+    P + ' .tk-xask-top{display:flex;align-items:center;gap:10px}',
+    P + ' .tk-xask-ic{flex:none;width:38px;height:38px;font-style:normal;display:block}', P + ' .tk-xask-ic .tk-ic{display:block;width:38px;height:38px}',
+    P + ' .tk-xask-top b{flex:1;min-width:0;font-size:14px;line-height:1.45;color:#6b3a62;overflow-wrap:anywhere}',
+    P + ' .tk-xask-card p{margin:0;font-size:11.5px;line-height:1.55;color:var(--ink2)}',
+    P + ' .tk-xask-b{display:flex;flex-direction:column;gap:7px}', P + ' .tk-xask-b .tk-btn{flex:none;width:100%;height:38px}',
+    P + ' .tk-xask .tk-btn:focus{outline:none}', P + ' .tk-xask .tk-btn:focus-visible{outline:2px solid #f08cb8;outline-offset:2px}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-xask{animation:none}}',
+    // 作者向导最下面那张
+    P + ' .tk-wz-xapp{background:linear-gradient(135deg,rgba(255,247,236,.97),rgba(238,245,255,.95))!important}',
+    P + ' .tk-wz-xapp p{color:var(--ink2)!important}', P + ' .tk-hint.tk-xok{color:#3f7a49}',
+    P + ' .tk-wz-xtxt{width:100%;height:150px;font:11px/1.45 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:6px;resize:vertical;background:#fff;color:var(--ink)}'
+  );
+
+  try {
+    // 新楼 / 翻页 / 删楼 / 换聊天：「让这件事发生」那一件跟着走，再告诉各 app（醒着的那份才做）
+    if (tavern_events.GENERATION_STARTED) eventOn(tavern_events.GENERATION_STARTED, function (t, o, d) { if (_xReady) extOnStart(t, o, d); });
+    if (tavern_events.GENERATION_ENDED) eventOn(tavern_events.GENERATION_ENDED, function () { if (_xReady) extOnEnd(); });
+    if (tavern_events.GENERATION_STOPPED) eventOn(tavern_events.GENERATION_STOPPED, function () { if (_xReady) extOnEnd(); });
+    eventOn(tavern_events.MESSAGE_RECEIVED, function (mid, type) {
+      if (!_live || !_xReady) return;
+      extOnReceived(mid, type);
+      if (type === 'quiet') return;
+      setTimeout(function () { if (_live) extFireAll('floor', { id: Number(mid) }); }, 500);
+    });
+    if (tavern_events.MESSAGE_SWIPED) eventOn(tavern_events.MESSAGE_SWIPED, function (mid) {
+      if (!_live || !_xReady) return;
+      extOnSwiped(mid);
+      setTimeout(function () { if (_live) extFireAll('swipe', { id: Number(mid) }); }, 400);
+    });
+    if (tavern_events.MESSAGE_DELETED) eventOn(tavern_events.MESSAGE_DELETED, function () { if (_live && _xReady) extOnDeleted(); });
+    eventOn(tavern_events.CHAT_CHANGED, function () {
+      if (!_live || !_xReady) return;
+      extCloseScreen('chat'); extDisarmAll(); _xrt = {}; _xh.drop = {};
+      clearTimeout(_xChatT);
+      _xChatT = setTimeout(function () { _xChatT = 0; if (!_live) return; extTouch(); extArmAll(); extHub().chat = extChatSig(); extList().forEach(function (e) { e.later = null; }); extFireAll('chat', {}); }, 700);
+    });
+  } catch (e) {}
+
+  // ─── 给 AI 的开发说明（作者向导里「复制」用；_dev/sync_api_doc.py 从 release-staging/docs/给AI的开发说明.md 生成，别在这里手改）───
+  // >>> EXT_AI_DOC
+  var EXT_AI_DOC = [
+    '# 狸猫机 app 开发说明（给 AI 看的 · 接口第 1 版 · 狸猫机 1.16.0 起）',
+    '',
+    '你要帮我（一位写角色卡的作者）给「狸猫机」写一个 app。这份说明就是你需要的全部信息：先读完，再照它写。',
+    '',
+    '## 1. 狸猫机是什么',
+    '',
+    '- SillyTavern（酒馆）里的一部悬浮小手机，本身是一个「酒馆助手」（JS-Slash-Runner）脚本。玩家在角色卡的故事里谈恋爱、过日子，这部手机就是玩家在故事里的那部手机：和卡里的人发消息、刷动态；手机里发生的事，写正文的 AI 也知道。',
+    '- 桌面上有自带的 app（微信、微博、外卖、塔罗……）。作者可以另写一个酒馆助手脚本，给手机加自己的 app，叫「卡里的 app」。你要写的就是这样一个脚本。',
+    '- 你写的整段代码会被原样粘进酒馆助手的一个新脚本。脚本跑在酒馆页面里一个看不见的 iframe 里（以模块方式运行，严格模式）；手机在酒馆页面上，也就是你脚本里的 `window.parent`。',
+    '',
+    '## 2. 交出来的是什么',
+    '',
+    '- 一整段 JavaScript，能直接粘进脚本。不是 HTML 文件，不要 `<script>` 标签。',
+    '- 写成 ES5 最稳：`var`、`function`、字符串拼接。不用 import / export、不用打包工具、不引外部库。',
+    '- 只有一个文件，整段包在 `(function () { ... })();` 里，变量都放在里面。',
+    '- 不发网络请求（fetch、XMLHttpRequest、外部脚本、外部字体都不要）。需要 AI 就用 `phone.ai.ask`。图片可以用 https 地址或 data URL。',
+    '- 界面上的字、给 AI 的要求，都用作者跟你说话的语言写。',
+    '- 代码控制在 600 行以内。',
+    '',
+    '## 3. 登记：让 app 出现在手机桌面上',
+    '',
+    '脚本最后一行这样登记（先装手机还是先装你的脚本都行，手机醒来会把排着的都收下）：',
+    '',
+    '```js',
+    '(window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app);',
+    '```',
+    '',
+    '- 脚本关掉、换卡时，app 自己会从桌面上消失；再打开又回来。改了代码保存（脚本重载）= 换成新的那一份。',
+    '- 手机版本太老（没有这个接口）时什么都不会发生，也不报错。要判断就看 `window.parent.TanukiPhone`：有它就是 1.16.0 以后的手机在跑，`TanukiPhone.api` 是接口版本（现在是 1）。',
+    '',
+    '## 4. app 的定义',
+    '',
+    '```js',
+    'var app = {',
+    '  id: \'jinriqian\',        // 必填。小写英文字母开头，只用小写字母、数字、- 和 _，2 到 20 个字。定了别改（存的东西按它存）',
+    '  name: \'今日签\',         // 必填。桌面上的名字，最多 12 个字',
+    '  icon: \'🎋\',             // 一个 emoji 或一两个字；或者内联 SVG 字符串（\'<svg viewBox="0 0 60 60">…</svg>\'，画满整个方块，手机裁成圆角）；',
+    '                          // 或者图片地址 / data URL。不写就用名字的第一个字',
+    '  color: \'#C8553D\',       // 可选。图标底色（emoji、字那种图标用得上），写成 #RRGGBB',
+    '  note: \'一句话说这个 app 干什么\',      // 可选，最多 60 字。设置里显示；手机替你找 AI 时也会告诉 AI',
+    '  init: function (phone) {},             // 可选。登记成功后调一次：挂事件、加样式放这里',
+    '  open: function (screen, phone) {},     // 必填。玩家点开 app 时调：在 screen.el 里画界面',
+    '  badge: function () { return 0; },     // 可选。桌面图标右上角的数字（0 = 不显示）',
+    '  onClose: function () {}                // 可选。玩家离开这个 app 时调',
+    '};',
+    '```',
+    '',
+    '- 这些 id 是手机自己在用的，换一个：chat weibo xhs ins forum swipe food news paw games skins toy tarot skit peek boudoir read live luxury settings ball desk home wallet phone tanuki system app apps wechat whatsapp line icons wizard xapp。',
+    '- 每次打开都会重新调 `open`：要记住的东西放在你自己的变量或者 `phone.data` 里。手机合上再打开不算重新打开，页面原样留着。',
+    '',
+    '## 5. screen：这一页',
+    '',
+    '- `screen.el`：你的页面（一个 div），往里放 HTML、挂事件。它在一个隔开的 Shadow DOM 里：你的样式不会漏到酒馆，酒馆的样式也进不来。找自己的元素用 `screen.el.querySelector(...)`（你脚本里的 `document` 是你自己那个 iframe，找不到它们）。',
+    '- `screen.setTitle(\'标题\')`：改顶栏的标题。',
+    '- `screen.push(\'标题\', function (sub) { ... })`：打开一页子页面，`sub` 和 `screen` 一样用；玩家点左上角 ‹ 回上一页。也返回 `sub`。',
+    '- `screen.back()`：回上一页（已经在第一页就回桌面）。`screen.close()`：回桌面。',
+    '- `screen.isOpen()`：这一页还开着吗。等 AI、等存档这种晚一点才回来的，先看一眼再改界面。',
+    '',
+    '样式：',
+    '',
+    '- 直接在 HTML 里写 `<style>…</style>`，或者用 `phone.css(\'…\')`（存一份，之后每一页都带上，`init` 里调一次就够）。只管你自己这几页。',
+    '- 现成的几个样子，直接用：`tp-card`（白底圆角卡片）、`tp-title`（小标题）、`tp-hint`（灰色小字）、`tp-row`（一行横排）、`tp-btns`（一排按钮）、`tp-btn`（按钮）、`tp-btn pri`（主按钮，跟着手机的主色）、`tp-hand`（手写字：手机会自己加载一套手写体，没网时用系统里的行楷 / 楷体；手写体的字看着小，字号往大了写）。输入框、下拉框已经有干净的样子。',
+    '- 颜色变量：`--tp-ink`（字）、`--tp-ink2`、`--tp-ink3`（浅一些的字）、`--tp-line`（细线）、`--tp-accent`（手机的主色）、`--tp-accent-soft`（主色的浅底）、`--tp-rose`。用法：`color: var(--tp-ink2)`。',
+    '- 页面大约 300 像素宽（窄的手机上更窄），竖着排，宽度别写死。',
+    '',
+    '## 6. phone：手机给你的东西',
+    '',
+    '同步的直接返回；标着「→ Promise」的返回 Promise，失败时 reject 一个 Error：`e.message` 是能直接给玩家看的一句话，`e.code` 是原因（`off`：手机没在跑，或者这个 app 已经不在手机上了；别的写在各条下面）。',
+    '',
+    '**界面**',
+    '',
+    '- `phone.ui.toast(文字)`：屏幕上弹一行字，两三秒后消失。',
+    '- `phone.ui.confirm(问题, 确定按钮的字?)` → Promise<true / false>：手机弹一张确认卡（「好 / 算了」）。',
+    '- `phone.ui.pickContact(标题?)` → Promise<联系人 / null>：弹出通讯录让玩家选一个人；点了「算了」是 null。',
+    '',
+    '**只读的信息**',
+    '',
+    '- `phone.user()` → `{ name }`：玩家在故事里的名字。',
+    '- `phone.contacts()` → `[{ id, name, relation, avatar }]`：通讯录里的人（`avatar` 是图片地址，可能是空的）。',
+    '- `phone.groups()` → `[{ id, name, members: [联系人 id] }]`：群。',
+    '- `phone.storyTime()` → `{ time: \'21:40\', date: \'12月4日 星期四\', day: \'12月4日\', fromStory: true }`：手机时钟，跟着故事里的时间走（`fromStory` 为 false 时是现实时间）。认「故事里的同一天」用 `day`。',
+    '- `phone.recentStory(n)` → `[{ id, from: \'user\' 或 \'ai\', text }]`：最近 n 楼正文（1 到 8，默认 3），思维链、状态栏这些已经去掉，只剩正文；每楼最多 1500 字，最新的在最后。',
+    '',
+    '**和故事打交道**',
+    '',
+    '- `phone.chat.stash(联系人id, 文字, { open: true })` → Promise<true>：把一段话攒进和这个人的私聊，**不发出去、不消耗回复**；默认顺手打开那个私聊，玩家补一句再点 ➤ 才发。手机会自己弹提示。文字最多 500 字。',
+    '- `phone.ai.ask(要求, { story: true, contact: 联系人id })` → Promise<AI 写的字>：请 AI 写一段，**消耗玩家 1 次回复**。手机自己带上背景：玩家是谁、手机时钟、通讯录、最近的正文（`story: false` 就不带正文）；给了 `contact` 再带上这个人的设定和最近的私聊。你只写「要什么、写成什么样」。',
+    '  - 第一次用时手机先问玩家：「〈app 名〉想找一次 AI（每次消耗 1 次回复）」，玩家选「允许这一次 / 这个聊天里都允许 / 不允许」。',
+    '  - 只在玩家点了你 app 里的按钮之后调（点一下最多找一次），而且 app 要开着；同一时间只有一次。在 `init`、事件、定时器、循环里调都会被拒。',
+    '  - 要求最多 4000 字；回来的字最多 8000 字，原样给你（AI 偶尔会多写一句或者格式不太对，解析时宽松一点）。',
+    '  - `e.code`：`denied` 玩家没允许；`tap` 不是玩家点的；`busy` 上一次还没回来、或者手机正忙；`fast` 太快；`closed` app 没开着；`empty` AI 这次没写出来。',
+    '- `phone.ai.later(要求, { contact: 联系人id })` → true / false：**顺带写，不消耗回复，也不用玩家点**。挂一条要求；手机下一次本来就要找 AI 的时候（玩家和谁私聊、群聊，刷动态）把它一起带上，AI 写回来的那一段用 `\'later\'` 事件交给你。什么时候回来说不准（玩家不用手机就一直不来），适合不急的、「过一阵 TA 回头看了一眼」的东西。',
+    '  - 每个 app 同一时间挂一条，再挂就换掉旧的；几个 app 都挂着时轮着带。要求最多 1200 字，写回来的最多 2000 字。给了 `contact`，AI 以这个人的身份、照这个人的性子写。',
+    '  - 要求里写清楚要几行、什么格式，回来以后照格式拆（宽松一点）。AI 这次没写就接着挂，等下一次；跟了 6 次还没写就放下。',
+    '  - 挂着的不存档：换了聊天、脚本重载以后就没了。在 `init` 和 `\'chat\'` 事件里，按你自己存在 `phone.data` 里的东西重新挂。',
+    '  - `phone.ai.cancelLater()` 拿下来；`phone.ai.laterPending()` → 挂着的那条要求（没有就是 `\'\'`）。',
+    '',
+    '  ```js',
+    '  phone.on(\'later\', function (r) {',
+    '    // r.text：AI 顺带写回来的；r.ask：当时挂的那条要求；r.from：是哪一次带上的（比如「和陆明彻私聊」）',
+    '    phone.data.set(\'note\', r.text);',
+    '  });',
+    '  phone.ai.later(\'{{user}}在冰箱上贴了一张便签：「周六买猫粮」。以你的身份在便签下面手写一句回应，不超过 15 个字，只写那一句。\', { contact: c.id });',
+    '  ```',
+    '- `phone.story.happen(一件事)` → Promise<true>：把一件事挂进**下一轮正文**，写正文的 AI 会把它自然地写进去，**不消耗回复**。每个 app 同一时间挂一件，新的顶掉旧的；那一轮写完就用掉了。手机会自己弹提示。最多 600 字：用第三人称写清楚发生了什么，可以写 `{{user}}`、`{{char}}`。',
+    '- `phone.story.cancel()` → Promise：把挂着的那件拿下来。`phone.story.pending()` → 挂着的那件的文字（没有就是 `\'\'`）。',
+    '',
+    '**存东西**',
+    '',
+    '- `phone.data.get(键)`、`phone.data.set(键, 值)` → Promise<true>、`phone.data.all()`：跟着**这个聊天**存（换一个聊天是另一份；玩家点「清空本聊天的手机记录」会清掉）。值要能变成 JSON；存 `null` 就是删掉；每个 app 每个聊天最多约 64KB。',
+    '- `phone.local.get(键)`、`phone.local.set(键, 值)` → true / false：存在**这台设备的浏览器里**（每个聊天、每张卡都是同一份），最多约 200KB。',
+    '',
+    '**事件**',
+    '',
+    '- `phone.on(事件, 函数)`、`phone.off(事件, 函数)`：`\'floor\'` 正文来了新的一楼（`{ id }`）；`\'swipe\'` 玩家翻了页（`{ id }`）；`\'chat\'` 换了聊天；`\'open\'` 玩家打开了这个 app；`\'close\'` 玩家离开了这个 app；`\'later\'` 顺带写的回来了（`{ text, ask, from }`，见 `ai.later`）。在 `init` 里挂。',
+    '- 事件里只更新自己的东西（存档、角标）。找 AI 留给玩家去点。',
+    '',
+    '**其它**',
+    '',
+    '- `phone.css(样式)`：见上面「样式」。',
+    '- `phone.refreshBadge()`：马上重算一次桌面图标上的数字（会调你的 `badge()`）。',
+    '- `phone.close()`：回桌面。',
+    '- `phone.id`：你的 app id；`phone.api`：接口版本（1）。',
+    '- 你的代码出错时，手机在你的页面里显示「这个 app 出错了」和错误信息，别的地方照常能用；浏览器控制台里能看到详细的报错。',
+    '',
+    '## 7. 规矩',
+    '',
+    '1. 找 AI 很贵：每次消耗玩家 1 次回复。只在玩家点了写着「（消耗 1 次回复）」的按钮时找；回来的东西存进 `phone.data`，同一件事只找一次。能在本地做的（抽签、掷骰、计数、排版）都在本地做。不急的、想让 TA 自己冒出来的，用 `ai.later` 顺带写（不消耗回复）。',
+    '2. 要影响故事，用 `story.happen`（不消耗回复，下一轮正文写到）或者 `chat.stash`（攒进私聊，玩家自己发）。',
+    '3. 界面都写在 `screen.el` 里；提示和确认用 `phone.ui`（不用 `alert` / `confirm` / `prompt`）。',
+    '4. id、class 的名字随便起（Shadow DOM 隔开了）；手机自己界面上的 class 别拿来用，以后可能会变。',
+    '5. 字少、按钮大、手指好点；给玩家看的字放进 HTML 之前先转义（`&` `<` `>` `"`）。',
+    '6. 写完自己查一遍：最后那行登记在；没有存档时 `open` 也不会出错；找 AI 的按钮上写着「消耗 1 次回复」；异步回来以后先看 `screen.isOpen()`。',
+    '7. 接口不够用的时候，可以请狸猫机开放新接口。作者要的东西这份说明里没有（比如直接改正文、替玩家直接发消息、读世界书、联网），就照这份说明里有的接口来做：手机自己的元素、变量、内部函数会随更新变，绕过接口去碰它们，手机一更新 app 就坏，还可能弄乱玩家的存档。先用现有的接口把能做的部分做好，做不到的那一块直接告诉作者，再替作者写一段「接口需求」：这个 app 想做什么、缺的是哪一样（想要的名字、给它什么、拿回什么）、为什么现有的几样不够。作者把这段发给狸猫机的作者，请狸猫机开放新接口：发在 https://github.com/fannnnnnn5822/tanuki-phone/issues ，或者在手机里点 设置 →「给作者报错」。',
+    '',
+    '## 8. 例子一：你好（最小的 app）',
+    '',
+    '```js',
+    '// 你好：最小的狸猫机 app（例子）。一页，一个按钮，点了手机弹一句话。',
+    '(function () {',
+    '  function esc(s) {',
+    '    return String(s).replace(/[&<>"]/g, function (c) { return { \'&\': \'&amp;\', \'<\': \'&lt;\', \'>\': \'&gt;\', \'"\': \'&quot;\' }[c]; });',
+    '  }',
+    '  var app = {',
+    '    id: \'hello\',',
+    '    name: \'你好\',',
+    '    icon: \'👋\',',
+    '    color: \'#F3C7CD\',',
+    '    note: \'最小的例子：点一下按钮，手机弹一句话\',',
+    '    open: function (screen, phone) {',
+    '      screen.el.innerHTML =',
+    '        \'<div class="tp-card">\' +',
+    '          \'<div class="tp-title">你好，\' + esc(phone.user().name) + \'</div>\' +',
+    '          \'<p class="tp-hint">这是一个最小的狸猫机 app。</p>\' +',
+    '          \'<div class="tp-btns"><button class="tp-btn pri" data-act="hi">打个招呼</button></div>\' +',
+    '        \'</div>\';',
+    '      screen.el.querySelector(\'[data-act="hi"]\').addEventListener(\'click\', function () {',
+    '        phone.ui.toast(\'你好呀！\');',
+    '      });',
+    '    }',
+    '  };',
+    '  (window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app);',
+    '})();',
+    '```',
+    '',
+    '## 9. 例子二：今日签（会碰到故事）',
+    '',
+    '摇签在本地、不消耗回复；「请 AI 解签」找一次 AI；「发给 TA」攒进私聊；「让它应验」挂进下一轮正文；每个聊天记得故事里今天摇到的那一支；今天还没摇时图标上亮个 1。',
+    '',
+    '```js',
+    '// 今日签：每天在手机上摇一支签（狸猫机 app 例子）。',
+    '// 摇签在手机里自己抽，不消耗回复；「请 AI 解签」消耗 1 次回复；「发给 TA」攒进和 TA 的私聊（玩家点 ➤ 才发）；',
+    '// 「让它应验」：下一轮正文会写到它，不消耗回复。每个聊天记得故事里的今天摇到了哪一支。',
+    '(function () {',
+    '  // 签：[等级, 名字, 签诗, 一句白话]',
+    '  var LOTS = [',
+    '    [\'上上签\', \'春风\', \'一夜东风吹客窗，门前桃李各成行\', \'等了很久的那件事，已经在路上了。\'],',
+    '    [\'上上签\', \'归雁\', \'雁字回时月满楼，故人书信到心头\', \'有人在想你，今天会有消息。\'],',
+    '    [\'上上签\', \'明灯\', \'夜行千里不须愁，前头自有一盏灯\', \'放心往前走，有人替你留着灯。\'],',
+    '    [\'上上签\', \'花开\', \'枝头含笑等春来，一朝风暖满园开\', \'你准备了很久的，到时候了。\'],',
+    '    [\'上签\', \'晴窗\', \'雨过山前天放晴，推窗一望万峰青\', \'烦心事今天会散开一些。\'],',
+    '    [\'上签\', \'同舟\', \'两人共渡一江水，风浪虽多不湿衣\', \'身边那个人，比你以为的更靠得住。\'],',
+    '    [\'上签\', \'新茶\', \'新茶一盏煮清泉，坐看云起不知年\', \'慢一点，好事会自己找上门。\'],',
+    '    [\'上签\', \'青鸟\', \'青鸟衔书过小桥，一声轻唤胜春潮\', \'主动说一句，会有回音。\'],',
+    '    [\'上签\', \'灯花\', \'昨夜灯花报喜来，今朝门外鹊声催\', \'留意今天的小巧合。\'],',
+    '    [\'上签\', \'长街\', \'长街十里尽灯红，偶遇旧人笑语中\', \'出门走走，会碰到想见的人。\'],',
+    '    [\'上签\', \'种豆\', \'春种一粒豆生芽，秋来满架挂云霞\', \'现在做的小事，以后会开花。\'],',
+    '    [\'上签\', \'渡口\', \'渡口船来正好时，不迟不早恰相逢\', \'时机刚好，别再犹豫。\'],',
+    '    [\'中签\', \'半月\', \'半轮明月半轮云，半是欢喜半是嗔\', \'有甜也有一点别扭，说开就好。\'],',
+    '    [\'中签\', \'落子\', \'棋到中盘莫急收，一招闲子转乾坤\', \'先别急着下结论。\'],',
+    '    [\'中签\', \'隔帘\', \'隔帘听雨不知声，心事千重说与谁\', \'心里那句话，找个人说出来。\'],',
+    '    [\'中签\', \'回廊\', \'回廊九曲路三叉，左右徘徊看落花\', \'有个选择要做，听听自己的第一反应。\'],',
+    '    [\'中签\', \'小舟\', \'小舟一叶泊寒汀，不进不退待潮生\', \'等一等，潮水会来的。\'],',
+    '    [\'中签\', \'旧信\', \'翻出旧信墨犹香，当时一笑已茫茫\', \'想起一个人，可以问候一声。\'],',
+    '    [\'中签\', \'晚风\', \'晚风吹散一天云，归鸟声中又黄昏\', \'今天就到这儿，对自己好一点。\'],',
+    '    [\'中签\', \'雾桥\', \'雾里看桥桥不见，脚下一步一分明\', \'看不清远处没关系，先走好眼前这一步。\'],',
+    '    [\'下签\', \'逆水\', \'逆水行舟力渐微，不如泊岸待风回\', \'今天别硬碰硬，退半步更好。\'],',
+    '    [\'下签\', \'残灯\', \'一盏残灯照夜长，风吹帘动影彷徨\', \'有点累了，歇一歇再说。\'],',
+    '    [\'下签\', \'迷途\', \'山深林密路难寻，回首来时是旧林\', \'绕回原点也不坏，换个方向试试。\'],',
+    '    [\'下签\', \'冷雨\', \'冷雨敲窗夜未央，炉边一碗热汤香\', \'再难的一天，也有一碗热汤等着你。\']',
+    '  ];',
+    '  var ICON = \'<svg viewBox="0 0 60 60"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7C873"/><stop offset="1" stop-color="#D9822B"/></linearGradient></defs>\' +',
+    '    \'<rect width="60" height="60" fill="url(#g)"/><g stroke="#7A3B12" stroke-width="2.4" stroke-linecap="round"><path d="M24 12l3 18"/><path d="M31 9v21"/><path d="M38 13l-3 17"/></g>\' +',
+    '    \'<rect x="19" y="27" width="22" height="22" rx="4" fill="#B5462E"/><rect x="19" y="27" width="22" height="5" rx="2" fill="#8E3220"/>\' +',
+    '    \'<text x="30" y="44" text-anchor="middle" font-size="10" fill="#FBE3B8" font-family="serif">签</text></svg>\';',
+    '  var CSS =',
+    '    \'.jq-top{text-align:center;padding:22px 8px 4px}\' +',
+    '    \'.jq-tube{display:inline-block;font-size:64px;line-height:1;transform-origin:50% 90%}\' +',
+    '    \'.jq-tube.shake{animation:jq-shake .6s ease-in-out}\' +',
+    '    \'@keyframes jq-shake{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(6deg)}}\' +',
+    '    \'.jq-day{margin:12px 0 4px;font-size:12px;color:var(--tp-ink2)}\' +',
+    '    \'.jq-card{margin:6px auto 12px;max-width:270px;padding:18px 16px 16px;border-radius:16px;text-align:center;background:linear-gradient(180deg,#fff8ec,#fbe9d4);border:1px solid #edd3b1;box-shadow:0 6px 18px rgba(150,100,40,.14)}\' +',
+    '    \'.jq-lv{display:inline-block;padding:2px 12px;border-radius:999px;background:#b8432f;color:#fff;font-size:12px;letter-spacing:.2em}\' +',
+    '    \'.jq-card.mid .jq-lv{background:#9a7a3a}.jq-card.low .jq-lv{background:#6f6a78}\' +',
+    '    \'.jq-name{margin:10px 0 6px;font-size:22px;font-weight:600;letter-spacing:.1em;color:#5a3a22}\' +',
+    '    \'.jq-poem{font-size:14px;line-height:1.9;color:#4a3626}\' +',
+    '    \'.jq-say{margin-top:10px;padding-top:10px;border-top:1px dashed #e2c7a4;font-size:12.5px;color:#7a5a3a}\' +',
+    '    \'.jq-ai p{margin:0;font-size:13px;line-height:1.7}\' +',
+    '    \'.jq-pend{display:flex;align-items:center;gap:8px;margin:4px 0 8px;padding:8px 10px;border-radius:10px;background:var(--tp-accent-soft);font-size:12px}\' +',
+    '    \'.jq-pend span{flex:1;min-width:0}\' +',
+    '    \'.jq-pend button{flex:none;border:0;background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}\' +',
+    '    \'@media (prefers-reduced-motion:reduce){.jq-tube.shake{animation:none}}\';',
+    '',
+    '  var P = null;   // init 时拿到的 phone，badge() 要用',
+    '  function esc(s) {',
+    '    return String(s).replace(/[&<>"]/g, function (c) { return { \'&\': \'&amp;\', \'<\': \'&lt;\', \'>\': \'&gt;\', \'"\': \'&quot;\' }[c]; });',
+    '  }',
+    '  function today() { return P.storyTime().day; }',
+    '  // 这个聊天里、故事里今天摇到的那一支：{ day, i, ai }；今天还没摇就是 null',
+    '  function drawn() { var t = P.data.get(\'today\'); return t && t.day === today() ? t : null; }',
+    '  function lotText(L, t) { return \'🎋 今日签 · \' + L[0] + \'「\' + L[1] + \'」\\n\' + L[2] + (t.ai ? \'\\n解：\' + t.ai : \'\'); }',
+    '',
+    '  function render(screen) {',
+    '    var el = screen.el, t = drawn();',
+    '    if (!t) {',
+    '      el.innerHTML =',
+    '        \'<div class="jq-top"><div class="jq-tube" id="tube">🎋</div>\' +',
+    '        \'<div class="jq-day">\' + esc(P.storyTime().date) + \'</div>\' +',
+    '        \'<p class="tp-hint">每天摇一支，看看今天的签。摇签不消耗回复。</p></div>\' +',
+    '        \'<div class="tp-btns"><button class="tp-btn pri" data-a="draw">摇一支</button></div>\';',
+    '    } else {',
+    '      var L = LOTS[t.i] || LOTS[0], pend = P.story.pending();',
+    '      var lv = L[0] === \'中签\' ? \' mid\' : L[0] === \'下签\' ? \' low\' : \'\';',
+    '      el.innerHTML =',
+    '        \'<div class="jq-card\' + lv + \'"><div class="jq-lv">\' + esc(L[0]) + \'</div><div class="jq-name">「\' + esc(L[1]) + \'」</div>\' +',
+    '        \'<div class="jq-poem">\' + esc(L[2]) + \'</div><div class="jq-say">\' + esc(L[3]) + \'</div></div>\' +',
+    '        (t.ai ? \'<div class="tp-card jq-ai"><div class="tp-title">解签</div><p>\' + esc(t.ai) + \'</p></div>\' : \'\') +',
+    '        \'<div class="tp-btns">\' +',
+    '          (t.ai ? \'\' : \'<button class="tp-btn pri" data-a="ask">请 AI 解签（消耗 1 次回复）</button>\') +',
+    '          \'<button class="tp-btn" data-a="send">发给 TA</button>\' +',
+    '          \'<button class="tp-btn" data-a="happen">\' + (pend ? \'换成这支应验\' : \'让它应验\') + \'</button>\' +',
+    '        \'</div>\' +',
+    '        (pend ? \'<div class="jq-pend"><span>下一轮正文会写到它</span><button data-a="cancel">算了</button></div>\'',
+    '              : \'<p class="tp-hint">「让它应验」：下一轮正文里，这支签会悄悄应验一点，不消耗回复。</p>\') +',
+    '        \'<p class="tp-hint">\' + esc(t.day) + \' 摇到的；故事里到了明天，再来摇新的。</p>\';',
+    '    }',
+    '    el.onclick = function (ev) {',
+    '      var b = ev.target.closest(\'[data-a]\'); if (!b || b.disabled) return;',
+    '      var a = b.getAttribute(\'data-a\'), cur = drawn();',
+    '      if (a === \'draw\') {',
+    '        var tube = el.querySelector(\'#tube\'); if (tube) tube.className = \'jq-tube shake\';',
+    '        b.disabled = true;',
+    '        setTimeout(function () {',
+    '          P.data.set(\'today\', { day: today(), i: Math.floor(Math.random() * LOTS.length), ai: \'\' }).then(function () {',
+    '            P.refreshBadge();',
+    '            if (screen.isOpen()) render(screen);',
+    '          });',
+    '        }, 600);',
+    '      } else if (a === \'ask\' && cur) {',
+    '        var L = LOTS[cur.i] || LOTS[0];',
+    '        b.disabled = true; b.textContent = \'在解…\';',
+    '        P.ai.ask(\'{{user}}今天在「今日签」里摇到一支签：\' + L[0] + \'「\' + L[1] + \'」，签诗是「\' + L[2] + \'」。\\n\' +',
+    '          \'请像一位说话温和的解签人那样，把这支签和{{user}}最近在故事里的事连起来解一解：三四句，一百字以内；话说七分，留一点让{{user}}自己想；\' +',
+    '          \'最后一句给一个今天就能做到的小建议。只写解签的话，不加标题。\').then(function (txt) {',
+    '          cur.ai = txt.replace(/\\s+/g, \' \').slice(0, 300);',
+    '          return P.data.set(\'today\', cur);',
+    '        }).catch(function (e) {',
+    '          P.ui.toast(e.message);',
+    '        }).then(function () { if (screen.isOpen()) render(screen); });',
+    '      } else if (a === \'send\' && cur) {',
+    '        P.ui.pickContact(\'把这支签发给谁？\').then(function (c) {',
+    '          if (c) P.chat.stash(c.id, lotText(LOTS[cur.i] || LOTS[0], cur));',
+    '        });',
+    '      } else if (a === \'happen\' && cur) {',
+    '        var L2 = LOTS[cur.i] || LOTS[0];',
+    '        P.story.happen(\'{{user}}今天在手机上摇到一支签，\' + L2[0] + \'「\' + L2[1] + \'」：\' + L2[2] + \'。\' +',
+    '          \'这支签说的事，在这一轮里悄悄应验一点：一个巧合、一句话、一个小插曲都行。\').then(function () {',
+    '          if (screen.isOpen()) render(screen);',
+    '        }).catch(function (e) { P.ui.toast(e.message); });',
+    '      } else if (a === \'cancel\') {',
+    '        P.story.cancel().then(function () { if (screen.isOpen()) render(screen); });',
+    '      }',
+    '    };',
+    '  }',
+    '',
+    '  var app = {',
+    '    id: \'jinriqian\',',
+    '    name: \'今日签\',',
+    '    icon: ICON,',
+    '    note: \'每天摇一支签，可以请 AI 解签、发给 TA、让它在正文里应验\',',
+    '    init: function (phone) {',
+    '      P = phone;',
+    '      phone.css(CSS);',
+    '      phone.on(\'floor\', function () { phone.refreshBadge(); });   // 故事里可能到了第二天',
+    '      phone.on(\'chat\', function () { phone.refreshBadge(); });',
+    '    },',
+    '    open: function (screen, phone) { P = phone; render(screen); },',
+    '    badge: function () { return P && !drawn() ? 1 : 0; }      // 今天还没摇：图标上亮个 1',
+    '  };',
+    '  (window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app);',
+    '})();',
+    '```',
+    '',
+    '## 10. 现在请你写',
+    '',
+    '先用一两句话复述你理解的 app（它在故事里碰到谁、碰到什么，哪些按钮会消耗回复），再给出完整代码，最后告诉作者怎么放进酒馆（有现在的接口做不到的部分，照第 7 节最后一条，在最后附上「接口需求」）：酒馆助手 → 脚本库 → 角色脚本 →「+ 脚本」→ 名字随便起，代码粘进「脚本内容」→ 确认 → 打开这个脚本的开关 → 打开手机看桌面。',
+    '',
+    '我要做的 app：……'
+  ].join('\n');
+  // <<< EXT_AI_DOC
+
+  // 测试台用：页面上事先放了 __extTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
+  try {
+    if (typeof VIEW.__extTestHook === 'function') VIEW.__extTestHook({ hub: extHub, list: extList, keys: extKeys, onKeys: extOnKeys, xs: function () { return _xs; },
+      armed: function () { return JSON.parse(JSON.stringify(_xh.armed)); }, xh: function () { return _xh; }, rt: function () { return _xrt; }, register: extRegister, drain: extDrain,
+      touch: extTouch, norm: extNorm, icon: extIcon, doc: function () { return EXT_AI_DOC; }, inst: function () { return INST; }, live: function () { return _live; },
+      pub: function () { return _xPub; }, impl: function () { return _xImpl; }, prompt: extAskPrompt, filter: extHFilter, injId: extInjId, wizCard: extWizCardHtml, DOC_URL: EXT_DOC_URL });
+  } catch (e) {}
+  _xReady = true;
 
   // ══════════════════════════════════════
   // 老版本（1.8 以前）的单例租约：留一个口子，老脚本后加载、来「请旧的收摊」时，这一份先歇着（不跟它抢同一套 DOM）
