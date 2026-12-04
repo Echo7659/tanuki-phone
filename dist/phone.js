@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.15.0';
+  var VERSION = '1.15.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -18432,6 +18432,7 @@
   //  · 问 AI（和 AI 聊这本书）：每问一次＝一次 phoneGenerate（消耗 1 次回复），只带书名、作者、章节名、选中那段前后约 400 字、这次的问题、这本书最近几轮聊天；
   //    不读正文、不带人设，也不进正文的上下文（不注入、不写小黑板、不带围观：noWatch、board:false）。聊的内容存在这台设备上这本书的 state 里。
   //  · 别的都不找 AI：打开、下载、读、划线、分享（玩家点 ➤ 之前）＝ 0 次。
+  //  · 导入自己的书（12-04 晚）：书架上「＋ 导入」，TXT / EPUB / HTML（AO3 下载的 EPUB / HTML 认得出来），在浏览器里拆章，存进同一个 IndexedDB，打「自己导入」；见下面「导入自己的书」那一节。
   //  宿主要接的几行见 apps_read.hooks.md（APP_ORDER、APPS_ADDED_LATER、聊天里的书摘小卡、私聊提示词那一句、正文里的书摘小卡）。
   //  测试台：页面上事先放了 VIEW.__readTestHook 才把内部递出去；VIEW.__readFetch 代替 fetch。
   // ══════════════════════════════════════
@@ -18443,8 +18444,10 @@
   var RD_PREF_KEY = 'tanuki_phone_read_pref';  // 字号、翻页方式、字体、背景
   var RD_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
   var RD_CATS = [['all', '全部'], ['novel', '小说'], ['prose', '散文'], ['poem', '诗'], ['tale', '童话'], ['joke', '笑话'], ['adult', '涩涩']];
-  var RD_HUE = { novel: ['#E8A783', '#A4532F'], prose: ['#AFC98F', '#56794A'], poem: ['#A8BCEB', '#4A5FA6'], tale: ['#F4CC78', '#B98222'], joke: ['#F6A893', '#C2503B'], adult: ['#EB97A9', '#8A1D3B'] };
-  var RD_QMAX = 300;                           // 一次最多选多少字（分享、问 AI）
+  var RD_HUE = { novel: ['#E8A783', '#A4532F'], prose: ['#AFC98F', '#56794A'], poem: ['#A8BCEB', '#4A5FA6'], tale: ['#F4CC78', '#B98222'], joke: ['#F6A893', '#C2503B'], adult: ['#EB97A9', '#8A1D3B'], own: ['#B9B4DE', '#5B5596'] };
+  var RD_QMAX = 300;                           // 一次最多选多少字（分享、问 AI）；英文书 RD_QMAX_EN 个字母
+  var RD_QMAX_EN = 600;
+  function rdQmax() { return _rd.book && _rd.book.meta && _rd.book.meta.lang === 'en' ? RD_QMAX_EN : RD_QMAX; }
   var RD_AROUND = 200;                         // 问 AI：选中那段前后各带多少字
   var RD_TURNS = 4;                            // 问 AI：带最近几轮
   var RD_CHAT_MAX = 60, RD_MARK_MAX = 600;
@@ -18459,7 +18462,7 @@
   var _rd = { idx: null, idxBusy: false, idxErr: '', idxP: null, idxTried: false, shelf: null, shelfP: null, st: {}, dl: {}, tab: '', cat: 'all',
     openId: '', book: null, bookP: null, ch: -1, sents: [], spans: [], page: 0, pages: 1, W: 0, sel: null, sheet: '', shTab: 'toc', menuId: '',
     saveT: 0, ro: null, rw: 0, rh: 0, pd: null, wheelAt: 0, jump: null, scrollRaf: 0, anchor: null,
-    ask: { busy: false, err: '', ctx: null, from: '', id: '', q: '', pend: '' }, mem: null, dbP: null, pref: null, fetch: null };
+    ask: { busy: false, err: '', ctx: null, from: '', id: '', q: '', pend: '' }, mem: null, dbP: null, pref: null, fetch: null, imp: null };
 
   // ─── 小工具 ───
   function rdTxt(v, max) {
@@ -18547,8 +18550,8 @@
   function rdShelfLoad(force) {
     if (_rd.shelfP && !force) return _rd.shelfP;
     _rd.shelfP = Promise.all([rdAll('shelf'), rdAll('state')]).then(function (r) {
-      var o = {}; (r[0] || []).forEach(function (m) { if (m && m.id && RD_ID_RE.test(m.id)) o[m.id] = m; });
-      (r[1] || []).forEach(function (s) { if (s && s.id && RD_ID_RE.test(s.id) && !_rd.st[s.id]) { var x = rdStOk(s); x.id = s.id; _rd.st[s.id] = x; } });
+      var o = {}; (r[0] || []).forEach(function (m) { if (m && m.id && RD_BOOK_RE.test(m.id)) o[m.id] = m; });
+      (r[1] || []).forEach(function (s) { if (s && s.id && RD_BOOK_RE.test(s.id) && !_rd.st[s.id]) { var x = rdStOk(s); x.id = s.id; _rd.st[s.id] = x; } });
       _rd.shelf = o; return o;
     }, function (e) { console.log('[手机·' + RD_APP + '] 书架没读出来', e); _rd.shelf = _rd.shelf || {}; return _rd.shelf; });
     return _rd.shelfP;
@@ -18673,18 +18676,540 @@
   }
   async function rdRemove(id) {
     var m = _rd.shelf && _rd.shelf[id]; if (!m) return;
-    if (!phoneConfirm('从这台设备上删掉《' + m.title + '》？\n读到哪、划线和聊过的留着，以后重新下载接着读。')) return;
-    try { await rdDel('text', id); await rdDel('shelf', id); } catch (e) { console.log('[手机·' + RD_APP + '] 没删掉', e); }
+    var own = !!m.own;
+    if (!phoneConfirm(own ? '删掉《' + m.title + '》？\n这本是你自己导入的，删了就没了；读到哪、划线和聊过的也一起删。'
+      : '从这台设备上删掉《' + m.title + '》？\n读到哪、划线和聊过的留着，以后重新下载接着读。')) return;
+    try { await rdDel('text', id); await rdDel('shelf', id); if (own) await rdDel('state', id); } catch (e) { console.log('[手机·' + RD_APP + '] 没删掉', e); }
     delete _rd.shelf[id];
+    if (own) delete _rd.st[id];
     if (_rd.book && _rd.book.id === id) { _rd.book = null; _rd.openId = ''; }
-    phoneToast('info', '《' + m.title + '》从这台设备上删掉了', RD_APP);
+    phoneToast('info', '《' + m.title + '》' + (own ? '删掉了' : '从这台设备上删掉了'), RD_APP);
     rdRerender();
   }
 
-  // ─── 句子：按 。！？…；和换行切；引号、括号跟着前一句 ───
+  // ══════ 导入自己的书（12-04 晚，Fan：「读书的这个，用户可以自己上传什么格式的书来读吗，这个所有卡通用」→「AO3下载下来的格式是什么」→「好的搞吧」）══════
+  //  认 TXT / EPUB / HTML（AO3 的 Download 给 AZW3 / EPUB / MOBI / PDF / HTML，我们收 EPUB 和 HTML；中文网文多是 TXT；PDF / MOBI / AZW3 不收）。
+  //  都在浏览器里拆开，存进同一个 IndexedDB（shelf / text / state），meta.own = 1、cat 'own'、id = 'u_' + 正文的散列：读法和下载的书一模一样。
+  //  不上传、不联网、不找 AI。删掉就真没了（读到哪、划线、聊过的一起删），也没法「重新下载」。
+  //  TXT：看 BOM（UTF-16 / UTF-8）→ UTF-8（严格）→ GB18030（含 GBK；乱码太多再试 Big5）。按「第…章 / 回 / 节 / 卷 / 集 / 部 / 篇」「序章 / 楔子 / 引子 / 番外 / 尾声 / 后记」
+  //       「Chapter 12 / CHAPTER XII / Prologue」切章；只有一行标题、后面没正文的（开头的目录）不算一章，卷名接到下一章前面；一条都切不出来就五千字左右一段（第 1 段…）。
+  //  EPUB：自己读 ZIP 的中央目录（stored / deflate，deflate 用 DecompressionStream('deflate-raw')）→ META-INF/container.xml → OPF（dc:title、dc:creator、spine）
+  //       → 目录（EPUB3 的 nav，没有就 EPUB2 的 NCX；目录指到文件里某个 id 的，就在那儿分章）→ 每个 XHTML 的正文（脚本、样式、图片不要，段落和换行留着）。没有目录：一个文件一章，章名用文件里第一个标题。
+  //  HTML：DOMParser。AO3 下载的 HTML（otwarchive 的 downloads/show：#preface / #chapters / #afterword）：书名 h1、作者 a[rel=author]，Summary / Notes 放进第一页「简介」，
+  //       标签那一块（dl.tags）、「Posted originally on…」「Please drop by the Archive and comment…」不要；章名用 h2.heading；章前章后的 notes 留着。别的 HTML 按 h1–h3 切，切不出来一章。
+  //  AO3 的 EPUB 是 calibre 拿同一份 HTML 转的（download_writer.rb：ebook-convert，EPUB2 + toc.ncx，类名换成 calibreN）：按 dc:publisher 或「Posted originally on the Archive of Our Own」认出来，同样去掉标签和那两句。
+  //  英文：句子按 . ! ? 和后面的引号切，Mr. / Dr. / 首字母 / 小数 / 句中省略号不切；排版改成不缩进、段间留空、可断字。
+  var RD_IMP_MAX = 30 * 1024 * 1024;           // 文件最大 30 MB
+  var RD_BOOK_RE = /^(u_[a-z0-9]{4,24}|[a-z0-9][a-z0-9-]{1,40})$/;
+  var RD_TXT_PART = 5000;                      // TXT 切不出章：大约多少字一段
+  var RD_CH_MAX = 40000, RD_CH_PART = 20000;   // 一章太长（排版会慢）：拆成「（1）（2）」
+  var RD_CJK = /[㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]/;
+  var RD_CJK_G = /[㐀-䶿一-鿿豈-﫿]/g;
+  var RD_FFFD = String.fromCharCode(0xFFFD);
+
+  function rdImpErr(msg) { var e = new Error(msg); e.rdMsg = msg; return e; }
+  function rdTick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+  function rdG(name) { try { if (typeof window !== 'undefined' && window[name]) return window[name]; } catch (e) {} try { return VIEW[name] || null; } catch (e2) { return null; } }
+  // 字节 → 字：BOM → 给定的编码 → UTF-8（严格）→ GB18030（乱码多再比一比 Big5）
+  function rdDecode(bytes, hint) {
+    var u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), TD = rdG('TextDecoder');
+    if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) return new TD('utf-16le').decode(u8.subarray(2));
+    if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) return new TD('utf-16be').decode(u8.subarray(2));
+    if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) u8 = u8.subarray(3);
+    else if (u8.length >= 4) {                                    // 没有 BOM 的 UTF-16：一半的字节是 0
+      var zo = 0, ze = 0, n = Math.min(u8.length, 2000) & ~1;
+      for (var i = 0; i < n; i += 2) { if (u8[i] === 0) ze++; if (u8[i + 1] === 0) zo++; }
+      if (zo > n * 0.2 && ze < n * 0.05) return new TD('utf-16le').decode(u8);
+      if (ze > n * 0.2 && zo < n * 0.05) return new TD('utf-16be').decode(u8);
+    }
+    if (hint) { try { return new TD(hint, { fatal: true }).decode(u8); } catch (e0) {} }
+    try { return new TD('utf-8', { fatal: true }).decode(u8); } catch (e1) {}
+    var g = '', bad = 0;
+    try { g = new TD('gb18030').decode(u8); bad = g.split(RD_FFFD).length - 1; } catch (e2) { g = ''; }
+    if (!g || bad > 20) { try { var b5 = new TD('big5').decode(u8); if (!g || b5.split(RD_FFFD).length - 1 < bad) return b5; } catch (e3) {} }
+    return g || new TD('utf-8').decode(u8);
+  }
+  // 散列（cyrb53）：同一份正文＝同一个 id，重复导入认得出来
+  function rdHash(s) {
+    var h1 = 0xdeadbeef ^ s.length, h2 = 0x41c6ce57 ^ s.length;
+    for (var i = 0; i < s.length; i++) { var ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  function rdLangOf(s) {
+    var t = s.slice(0, 30000), cjk = (t.match(RD_CJK_G) || []).length, lat = (t.match(/[A-Za-z]/g) || []).length;
+    return lat > 40 && lat > cjk * 4 ? 'en' : 'zh';
+  }
+  function rdCountWords(chs) {
+    var hz = 0, en = 0;
+    chs.forEach(function (c) { hz += (c.x.match(RD_CJK_G) || []).length; en += (c.x.match(/[A-Za-z0-9]+(?:['’][A-Za-z]+)*/g) || []).length; });
+    return { hz: hz, en: en };
+  }
+  // 一行字放进正文：本来就以「# 」「> 」开头的，换成全角，免得被当成小标题
+  function rdLineSafe(t) { return String(t).replace(/^([#>]) /, function (a, c) { return (c === '#' ? '＃' : '＞') + ' '; }); }
+  function rdNorm(s) { return String(s || '').replace(/[\s　\xa0:：.．·\-—_、，,。!！?？"'“”‘’《》「」()（）\[\]【】]/g, '').toLowerCase(); }
+  // 太长的一章拆开（排版、翻页都快一点）
+  function rdSplitBig(chs) {
+    var out = [];
+    chs.forEach(function (c) {
+      if (c.x.length <= RD_CH_MAX) { out.push(c); return; }
+      var lines = c.x.split('\n'), part = [], len = 0, k = 1, parts = [];
+      lines.forEach(function (l) { part.push(l); len += l.length + 1; if (len >= RD_CH_PART) { parts.push(part.join('\n')); part = []; len = 0; } });
+      if (part.length) { if (parts.length && len < RD_CH_PART / 4) parts[parts.length - 1] += '\n' + part.join('\n'); else parts.push(part.join('\n')); }
+      parts.forEach(function (x) { out.push({ t: c.t + '（' + (k++) + '）', x: x }); });
+    });
+    return out;
+  }
+
+  // ─── TXT ───
+  var RD_NUM = '[0-9０-９零〇○一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,9}';
+  var RD_TXT_CH = new RegExp('^第' + RD_NUM + '[章回节節卷集部篇幕话話]');
+  var RD_TXT_VOL = new RegExp('^第' + RD_NUM + '[卷集部篇]');
+  var RD_TXT_SP = /^(序章|序言|序幕|序|楔子|引子|引言|前言|番外|尾声|尾聲|后记|後記|终章|終章|完本感言|作者的话|作品相关)(?:$|[\s:：、.．·\-—_（(【\[]|[^\s，。！？,.!?]{0,24}$)/;
+  var RD_TXT_EN = /^(chapter|ch\.)\s*(\d+|[ivxlcdm]+\b|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)/i;
+  var RD_TXT_EN2 = /^(prologue|epilogue|interlude|afterword|foreword|preface)\b/i;
+  function rdTxtHead(l) {
+    if (!l || l.length > 60) return 0;
+    if (RD_TXT_CH.test(l)) { if (l.length > 40 || /[。！？!?，,；;]$/.test(l)) return 0; return RD_TXT_VOL.test(l) ? 2 : 1; }
+    if (RD_TXT_SP.test(l) && l.length <= 30 && !/[。！？!?]$/.test(l)) return 1;
+    if ((RD_TXT_EN.test(l) || RD_TXT_EN2.test(l)) && l.split(/\s+/).length <= 12 && !/[,;]$/.test(l)) return 1;
+    return 0;
+  }
+  function rdParseTxt(u8, fname) {
+    var s = rdDecode(u8).replace(/\r\n?/g, '\n').replace(RD_CTRL, '');
+    var lines = s.split('\n').map(function (l) { return l.replace(/^[ \t\xa0　]+|[ \t\xa0　]+$/g, ''); });
+    var title = String(fname || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/^《(.+)》$/, '$1').trim() || '没有名字的书', author = '';
+    for (var i = 0, seen = 0; i < lines.length && seen < 30; i++) {
+      if (!lines[i]) continue; seen++;
+      var am = lines[i].match(/^(?:作\s*者|author)\s*[:：]\s*(.{1,30})$/i); if (am) { author = am[1].trim(); break; }
+    }
+    // 找章：标题行 + 它后面的正文
+    var heads = [];
+    lines.forEach(function (l, k) { var h = rdTxtHead(l); if (h) heads.push({ at: k, t: l.replace(/\s+/g, ' '), vol: h === 2 }); });
+    var chs = [];
+    if (heads.length >= 2) {
+      var pre = lines.slice(0, heads[0].at).filter(Boolean);
+      if (pre.length) chs.push({ t: '开头', x: pre.map(rdLineSafe).join('\n') });
+      var carry = '';
+      heads.forEach(function (h, k) {
+        var body = lines.slice(h.at + 1, k + 1 < heads.length ? heads[k + 1].at : lines.length).filter(Boolean);
+        if (!body.length) { if (h.vol) carry = (carry ? carry + ' · ' : '') + h.t; return; }   // 卷名：接到下一章前面；只有标题的（开头的目录）不算一章
+        chs.push({ t: (carry ? carry + ' · ' : '') + h.t, x: body.map(rdLineSafe).join('\n') }); carry = '';
+      });
+    }
+    if (chs.length < 2) {                                           // 切不出章：五千字左右一段，切在段落之间
+      chs = [];
+      var part = [], len = 0, all = lines.filter(Boolean);
+      all.forEach(function (l, k) {
+        part.push(rdLineSafe(l)); len += l.length;
+        if (len >= RD_TXT_PART && k < all.length - 1) { chs.push({ t: '第 ' + (chs.length + 1) + ' 段', x: part.join('\n') }); part = []; len = 0; }
+      });
+      if (part.length) { if (chs.length && len < RD_TXT_PART / 5) chs[chs.length - 1].x += '\n' + part.join('\n'); else chs.push({ t: '第 ' + (chs.length + 1) + ' 段', x: part.join('\n') }); }
+      if (chs.length === 1) chs[0].t = title;
+    }
+    return { title: title, author: author, chapters: chs, fmt: 'txt' };
+  }
+
+  // ─── HTML / XHTML 拿正文：段落、换行、标题；脚本、样式、图片不要 ───
+  var RD_BLK = /^(p|div|section|article|blockquote|li|ul|ol|dl|dt|dd|pre|table|tr|thead|tbody|tfoot|caption|figure|figcaption|header|footer|main|aside|address|center|body|html|details|summary)$/;
+  var RD_SKIPTAG = /^(script|style|noscript|template|svg|math|img|image|video|audio|picture|source|iframe|object|embed|canvas|button|input|select|textarea|form|head|title|meta|link|nav)$/;
+  // marks＝{ id: true }：走到带这些 id（或 a[name]）的元素时记一笔（EPUB 目录指到文件中间时，在这儿分章）
+  function rdWalk(root, marks) {
+    var out = [], buf = '', pre = 0, inDl = 0;
+    function flush() {
+      if (!buf) return;
+      buf.split('\n').forEach(function (l) { l = l.replace(/[ \t\f\v\xa0　]+/g, ' ').trim(); if (l) out.push({ k: 'p', t: l, dl: inDl > 0 }); });
+      buf = '';
+    }
+    function mark(el) {
+      if (!marks) return;
+      var id = el.getAttribute && (el.getAttribute('id') || ((el.localName || '').toLowerCase() === 'a' ? el.getAttribute('name') : ''));
+      if (id && marks[id]) { flush(); out.push({ k: 'mark', id: id }); }
+    }
+    function walk(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3 || c.nodeType === 4) { buf += pre ? c.nodeValue : c.nodeValue.replace(/\s+/g, ' '); continue; }
+        if (c.nodeType !== 1) continue;
+        var tag = String(c.localName || c.nodeName || '').toLowerCase();
+        if (RD_SKIPTAG.test(tag)) continue;
+        mark(c);
+        if (tag === 'br') { buf += '\n'; continue; }
+        if (tag === 'hr') { flush(); out.push({ k: 'p', t: '* * *', dl: inDl > 0 }); continue; }
+        var hm = /^h([1-6])$/.exec(tag);
+        if (hm) {
+          flush();
+          if (marks && c.querySelectorAll) Array.prototype.forEach.call(c.querySelectorAll('[id],a[name]'), mark);
+          var ht = String(c.textContent || '').replace(/\s+/g, ' ').trim();
+          if (ht) out.push({ k: 'h', t: ht, lv: +hm[1], dl: inDl > 0, cls: String((c.getAttribute && c.getAttribute('class')) || '') });
+          continue;
+        }
+        var blk = RD_BLK.test(tag), cell = tag === 'td' || tag === 'th';
+        if (blk) flush();
+        if (tag === 'pre') pre++;
+        if (tag === 'dl') inDl++;
+        walk(c);
+        if (tag === 'dl') inDl--;
+        if (tag === 'pre') pre--;
+        if (cell) buf += ' '; else if (blk) flush();
+      }
+    }
+    walk(root); flush();
+    return out;
+  }
+  // 一章的条目 → 正文（一行一段，标题变「# 」小标题）；第一个标题和章名一样就不重复
+  function rdItemsText(items, title) {
+    var lines = [], first = true;
+    items.forEach(function (it) {
+      if (it.k === 'mark') return;
+      if (it.k === 'h') {
+        if (first && title && (rdNorm(it.t) === rdNorm(title) || (rdNorm(title).length > 3 && rdNorm(it.t).indexOf(rdNorm(title)) === 0))) { first = false; return; }
+        lines.push('# ' + it.t);
+      } else lines.push(rdLineSafe(it.t));
+      first = false;
+    });
+    return lines.join('\n');
+  }
+  function rdDom(text, type) {
+    var DP = rdG('DOMParser'); if (!DP) throw rdImpErr('这个浏览器读不了网页文件');
+    var d = null;
+    if (type === 'xml' || type === 'xhtml') {
+      try { d = new DP().parseFromString(text, type === 'xml' ? 'application/xml' : 'application/xhtml+xml'); } catch (e) { d = null; }
+      if (d && d.getElementsByTagName('parsererror').length) d = null;
+      if (d || type === 'xml') return d;
+    }
+    return new DP().parseFromString(text, 'text/html');
+  }
+  function rdTag(doc, name) { var L = doc.getElementsByTagNameNS ? doc.getElementsByTagNameNS('*', name) : null; return L && L.length ? L : doc.getElementsByTagName(name); }
+  function rdTxtOf(el) { return el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
+
+  // ─── AO3 ───
+  var RD_AO3_DROP = [/^Posted originally on the .{0,80}(Archive of Our Own|archiveofourown)/i, /^Please drop by the Archive and comment/i,
+    /^See the end of the (chapter|work) for (more )?notes\.?$/i, /archiveofourown\.org\/works\/\d+\s*\.?$/i];
+  var RD_AO3_LABEL = /^(Summary|Notes|Chapter Summary|Chapter Notes|Chapter End Notes|End Notes|Works inspired by this one)$/i;
+  function rdAo3Line(t) { for (var i = 0; i < RD_AO3_DROP.length; i++) if (RD_AO3_DROP[i].test(t)) return false; return true; }
+  // AO3 下载的 HTML：照 otwarchive 的模板拿
+  function rdParseAo3Html(doc, fname) {
+    var pf = doc.getElementById('preface'), chs = doc.getElementById('chapters'), af = doc.getElementById('afterword');
+    var meta = pf ? pf.querySelector('.meta') : null;
+    var title = rdTxtOf(meta && meta.querySelector('h1')) || rdTxtOf(doc.querySelector('title')).split(' - ')[0] || String(fname || '').replace(/\.[^.]+$/, '');
+    var authors = Array.prototype.map.call(pf ? pf.querySelectorAll('.byline a[rel=author]') : [], rdTxtOf).filter(Boolean);
+    var author = authors.join('、') || rdTxtOf(pf && pf.querySelector('.byline')).replace(/^by\s+/i, '');
+    var out = [], sum = '';
+    // 简介：书名、作者、Summary、Notes（标签那一块、发布信息不要）
+    var front = ['# ' + title];
+    if (author) front.push('by ' + author);
+    if (meta) {
+      for (var c = meta.firstElementChild; c; c = c.nextElementSibling) {
+        var tg = c.localName.toLowerCase();
+        if (tg === 'p' && c.nextElementSibling && c.nextElementSibling.localName.toLowerCase() === 'blockquote') {
+          var lab = rdTxtOf(c), bq = rdWalk(c.nextElementSibling).filter(function (it) { return it.k === 'p'; }).map(function (it) { return rdLineSafe(it.t); });
+          if (bq.length) { front.push('# ' + lab); front = front.concat(bq); if (!sum && /summary/i.test(lab)) sum = bq.join(' '); }
+          c = c.nextElementSibling;
+        }
+      }
+    }
+    if (front.length > 2 || sum) out.push({ t: '简介', x: front.join('\n') });
+    // 正文
+    if (chs) {
+      var groups = chs.querySelectorAll(':scope > .meta.group');
+      if (groups.length) {
+        var cur = null;
+        for (var e = chs.firstElementChild; e; e = e.nextElementSibling) {
+          var cls = ' ' + (e.getAttribute('class') || '') + ' ';
+          if (/ meta /.test(cls) && / group /.test(cls)) {
+            cur = { t: rdTxtOf(e.querySelector('h2')) || ('第 ' + (out.length + 1) + ' 章'), lines: [] }; out.push(cur);
+            for (var g = e.firstElementChild; g; g = g.nextElementSibling) {
+              var gt = g.localName.toLowerCase();
+              if (gt === 'p' && /byline/.test(g.getAttribute('class') || '')) { cur.lines.push(rdTxtOf(g)); continue; }
+              if (gt === 'p' && g.nextElementSibling && g.nextElementSibling.localName.toLowerCase() === 'blockquote') {
+                cur.lines.push('# ' + rdTxtOf(g));
+                cur.lines = cur.lines.concat(rdWalk(g.nextElementSibling).filter(function (it) { return it.k === 'p'; }).map(function (it) { return rdLineSafe(it.t); }));
+                g = g.nextElementSibling;
+              }
+            }
+          } else if (cur && / userstuff /.test(cls)) {
+            if (cur.lines.length) cur.lines.push('* * *');
+            cur.lines.push(rdItemsText(rdWalk(e), cur.t));
+          } else if (cur && / meta /.test(cls)) {                 // 这一章末尾的 notes
+            var lab2 = rdTxtOf(e.querySelector('p')), bq2 = e.querySelector('blockquote');
+            if (bq2) { cur.lines.push('# ' + (lab2 || 'Chapter End Notes')); cur.lines = cur.lines.concat(rdWalk(bq2).filter(function (it) { return it.k === 'p'; }).map(function (it) { return rdLineSafe(it.t); })); }
+          }
+        }
+        out.forEach(function (o) { if (o.lines) { o.x = o.lines.filter(Boolean).join('\n'); delete o.lines; } });
+      } else {
+        var us = chs.querySelector('.userstuff') || chs;
+        out.push({ t: rdTxtOf(chs.querySelector('h2')) || title, x: rdItemsText(rdWalk(us), title) });
+      }
+    }
+    // 文末：作者的 End Notes（「去 AO3 留言」那句不要）
+    var en = af ? af.querySelector('#endnotes') : null;
+    if (en) {
+      var bq3 = en.querySelector('blockquote'), lines3 = bq3 ? rdWalk(bq3).filter(function (it) { return it.k === 'p'; }).map(function (it) { return rdLineSafe(it.t); }) : [];
+      if (lines3.length) out.push({ t: '文末', x: ['# ' + (rdTxtOf(en.querySelector('p')) || 'End Notes')].concat(lines3).join('\n') });
+    }
+    out = out.filter(function (o) { return o.x && o.x.replace(/^# .*$/gm, '').trim(); });
+    return { title: title, author: author, chapters: out, sum: sum.slice(0, 600), fmt: 'ao3', ao3: true };
+  }
+  // 别的 HTML：按 h1–h3 切
+  function rdParseHtml(u8, fname) {
+    var head = rdDecode(u8.subarray(0, Math.min(u8.length, 4096)), 'latin1'), cm = head.match(/<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_\-]+)/i);
+    var text = rdDecode(u8, cm ? cm[1].toLowerCase() : '');
+    var doc = rdDom(text, 'html');
+    if (doc.getElementById('chapters') && doc.getElementById('preface')) return rdParseAo3Html(doc, fname);
+    var title = rdTxtOf(doc.querySelector('title')) || rdTxtOf(doc.querySelector('h1')) || String(fname || '').replace(/\.[^.]+$/, '') || '没有名字的书';
+    var items = rdWalk(doc.body || doc.documentElement), chs = [], cur = null, nh = 0;
+    items.forEach(function (it) { if (it.k === 'h' && it.lv <= 3) nh++; });
+    if (nh >= 2) {
+      items.forEach(function (it) {
+        if (it.k === 'h' && it.lv <= 3) { cur = { t: it.t, items: [] }; chs.push(cur); return; }
+        if (!cur) { cur = { t: '开头', items: [] }; chs.push(cur); }
+        cur.items.push(it);
+      });
+    } else chs.push({ t: title, items: items });
+    var out = chs.map(function (c) { return { t: c.t, x: rdItemsText(c.items, c.t) }; }).filter(function (c) { return c.x.replace(/^# .*$/gm, '').trim(); });
+    if (out.length === 1) out[0].t = title;
+    return { title: title, author: '', chapters: out, fmt: 'html' };
+  }
+
+  // ─── EPUB：ZIP 自己读（中央目录 → 本地文件头 → stored / deflate）───
+  function rdU16(d, o) { return d[o] | (d[o + 1] << 8); }
+  function rdU32(d, o) { return (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0; }
+  function rdZipDir(u8) {
+    var eocd = -1, min = Math.max(0, u8.length - 65557);
+    for (var i = u8.length - 22; i >= min; i--) if (u8[i] === 0x50 && u8[i + 1] === 0x4b && u8[i + 2] === 5 && u8[i + 3] === 6) { eocd = i; break; }
+    if (eocd < 0) throw rdImpErr('这个 EPUB 打不开（不是 EPUB，或者文件坏了）');
+    var n = rdU16(u8, eocd + 10), off = rdU32(u8, eocd + 16), files = {}, TD = rdG('TextDecoder'), dec = new TD('utf-8');
+    if (off === 0xFFFFFFFF || off >= u8.length) throw rdImpErr('这个 EPUB 打不开（格式不认识）');
+    for (var k = 0; k < n && off + 46 <= u8.length; k++) {
+      if (rdU32(u8, off) !== 0x02014b50) break;
+      var flag = rdU16(u8, off + 8), nl = rdU16(u8, off + 28), el = rdU16(u8, off + 30), cl = rdU16(u8, off + 32);
+      var name = dec.decode(u8.subarray(off + 46, off + 46 + nl));
+      files[name] = { meth: rdU16(u8, off + 10), csz: rdU32(u8, off + 20), usz: rdU32(u8, off + 24), lho: rdU32(u8, off + 42), enc: !!(flag & 1) };
+      off += 46 + nl + el + cl;
+    }
+    if (!Object.keys(files).length) throw rdImpErr('这个 EPUB 打不开（里面是空的）');
+    return files;
+  }
+  async function rdZipRead(u8, f) {
+    if (f.enc) throw rdImpErr('这个 EPUB 加了密（DRM），读不了');
+    var lo = f.lho; if (lo + 30 > u8.length || rdU32(u8, lo) !== 0x04034b50) throw rdImpErr('这个 EPUB 打不开（文件坏了）');
+    var start = lo + 30 + rdU16(u8, lo + 26) + rdU16(u8, lo + 28), data = u8.subarray(start, start + f.csz);
+    if (f.meth === 0) return data;
+    if (f.meth !== 8) throw rdImpErr('这个 EPUB 用了不认识的压缩方式，读不了');
+    var DS = rdG('DecompressionStream'), Bl = rdG('Blob'), Rs = rdG('Response');
+    if (!DS || !Bl || !Rs) throw rdImpErr('这个浏览器太旧，解不开 EPUB；换个浏览器，或者导入 TXT / HTML');
+    try {
+      var stream = new Bl([data]).stream().pipeThrough(new DS('deflate-raw'));
+      return new Uint8Array(await new Rs(stream).arrayBuffer());
+    } catch (e) { throw rdImpErr('这个 EPUB 打不开（有一部分解不开，文件可能坏了）'); }
+  }
+  function rdPathJoin(dir, href) {
+    var h = String(href || '').split('#')[0].split('?')[0];
+    try { h = decodeURIComponent(h); } catch (e) {}
+    var parts = (h.charAt(0) === '/' ? h.slice(1) : dir + h).split('/'), out = [];
+    parts.forEach(function (p) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); });
+    return out.join('/');
+  }
+  function rdDirOf(p) { var i = p.lastIndexOf('/'); return i >= 0 ? p.slice(0, i + 1) : ''; }
+  async function rdParseEpub(u8, onProg) {
+    var files = rdZipDir(u8), lower = {};
+    Object.keys(files).forEach(function (k) { lower[k.toLowerCase()] = k; });
+    var getText = async function (p) { var k = files[p] ? p : lower[String(p).toLowerCase()]; if (!k) return null; return rdDecode(await rdZipRead(u8, files[k])); };
+    var cont = await getText('META-INF/container.xml');
+    var cdoc = cont ? rdDom(cont, 'xml') : null, rf = cdoc ? rdTag(cdoc, 'rootfile')[0] : null;
+    var opfPath = rf ? rf.getAttribute('full-path') : '';
+    if (!opfPath) opfPath = Object.keys(files).filter(function (k) { return /\.opf$/i.test(k); })[0] || '';
+    if (!opfPath) throw rdImpErr('这不是 EPUB（里面找不到书的目录文件）');
+    var opfText = await getText(opfPath), opf = opfText ? rdDom(opfText, 'xml') : null;
+    if (!opf) throw rdImpErr('这个 EPUB 打不开（目录文件坏了）');
+    var base = rdDirOf(opfPath);
+    var title = rdTxtOf(rdTag(opf, 'title')[0]) || '没有名字的书';
+    var author = Array.prototype.map.call(rdTag(opf, 'creator'), rdTxtOf).filter(Boolean).join('、');
+    var publisher = rdTxtOf(rdTag(opf, 'publisher')[0]);
+    var desc = rdTxtOf(rdTag(opf, 'description')[0]).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    var man = {};
+    Array.prototype.forEach.call(rdTag(opf, 'item'), function (it) {
+      man[it.getAttribute('id')] = { path: rdPathJoin(base, it.getAttribute('href')), type: String(it.getAttribute('media-type') || ''), props: String(it.getAttribute('properties') || '') };
+    });
+    var spineEl = rdTag(opf, 'spine')[0], spine = [];
+    Array.prototype.forEach.call(rdTag(opf, 'itemref'), function (r) {
+      var m = man[r.getAttribute('idref')]; if (!m || r.getAttribute('linear') === 'no' || /\bnav\b/.test(m.props)) return;
+      if (/html|xml/i.test(m.type) || /\.x?html?$/i.test(m.path)) spine.push(m.path);
+    });
+    if (!spine.length) throw rdImpErr('这个 EPUB 里没有能读的正文');
+    // 目录：EPUB3 nav → EPUB2 NCX
+    var toc = [];
+    var navItem = Object.keys(man).map(function (k) { return man[k]; }).filter(function (m) { return /\bnav\b/.test(m.props); })[0];
+    if (navItem) {
+      var nt = await getText(navItem.path);
+      if (nt) {
+        var nd = rdDom(nt, 'xhtml'), navs = Array.prototype.slice.call(nd.getElementsByTagName('nav')), nav = null;
+        navs.forEach(function (n) { var ty = n.getAttribute('epub:type') || (n.getAttributeNS ? n.getAttributeNS('http://www.idpf.org/2007/ops', 'type') : '') || ''; if (!nav && /\btoc\b/.test(ty)) nav = n; });
+        nav = nav || navs[0];
+        if (nav) Array.prototype.forEach.call(nav.getElementsByTagName('a'), function (a) {
+          var href = a.getAttribute('href'); if (!href) return;
+          toc.push({ label: rdTxtOf(a), path: rdPathJoin(rdDirOf(navItem.path), href), frag: href.indexOf('#') >= 0 ? decodeURIComponent(href.split('#')[1]) : '' });
+        });
+      }
+    }
+    if (!toc.length) {
+      var ncxId = spineEl ? spineEl.getAttribute('toc') : '', ncx = (ncxId && man[ncxId]) || Object.keys(man).map(function (k) { return man[k]; }).filter(function (m) { return /ncx/i.test(m.type) || /\.ncx$/i.test(m.path); })[0];
+      if (ncx) {
+        var xt = await getText(ncx.path), xd = xt ? rdDom(xt, 'xml') : null;
+        if (xd) Array.prototype.forEach.call(rdTag(xd, 'navPoint'), function (np) {
+          var lab = '', src = '';
+          for (var ch = np.firstElementChild; ch; ch = ch.nextElementSibling) {
+            var ln = ch.localName; if (ln === 'navLabel') lab = rdTxtOf(ch); else if (ln === 'content') src = ch.getAttribute('src') || '';
+          }
+          if (src) toc.push({ label: lab, path: rdPathJoin(rdDirOf(ncx.path), src), frag: src.indexOf('#') >= 0 ? decodeURIComponent(src.split('#')[1]) : '' });
+        });
+      }
+    }
+    var inSpine = {}; spine.forEach(function (p) { inSpine[p] = 1; });
+    toc = toc.filter(function (t) { return inSpine[t.path] && t.label; });
+    var byPath = {}; toc.forEach(function (t) { (byPath[t.path] = byPath[t.path] || []).push(t); });
+    var useToc = toc.length > 0, chs = [], cur = null, isAo3 = /archive of our own/i.test(publisher);
+    for (var si = 0; si < spine.length; si++) {
+      var p = spine[si], src = await getText(p);
+      if (onProg) onProg((si + 1) / spine.length);
+      if (src == null) continue;
+      var d = rdDom(src, 'xhtml'), bodyEl = d.body || d.getElementsByTagName('body')[0] || d.documentElement;
+      var ents = byPath[p] || [], marks = {}, startEnt = null;
+      ents.forEach(function (t) { if (t.frag) marks[t.frag] = t; else if (!startEnt) startEnt = t; });
+      var items = rdWalk(bodyEl, marks);
+      if (!isAo3 && items.some(function (it) { return it.k === 'p' && /^Posted originally on the .{0,80}Archive of Our Own/i.test(it.t); })) isAo3 = true;
+      if (!useToc) {                                               // 没有目录：一个文件一章
+        var h0 = items.filter(function (it) { return it.k === 'h'; })[0];
+        chs.push({ t: h0 ? h0.t : '', items: items });
+        continue;
+      }
+      if (startEnt) { cur = { t: startEnt.label, items: [] }; chs.push(cur); startEnt.used = 1; }
+      else if (!cur) { cur = { t: '', items: [] }; chs.push(cur); }
+      items.forEach(function (it) {
+        if (it.k === 'mark') { var t = marks[it.id]; if (t && !t.used) { t.used = 1; cur = { t: t.label, items: [] }; chs.push(cur); } return; }
+        cur.items.push(it);
+      });
+      if (si % 4 === 3) await rdTick();
+    }
+    // 章名、AO3 的收拾、空章
+    var out = [], carry = '', sum = '';
+    chs.forEach(function (c, k) {
+      var items = c.items;
+      if (isAo3) items = items.filter(function (it) { return !it.dl && !(it.k === 'p' && !rdAo3Line(it.t)); }).map(function (it) { return it.k === 'p' && RD_AO3_LABEL.test(it.t) ? { k: 'h', t: it.t } : it; });
+      var t0 = c.t || (items.filter(function (it) { return it.k === 'h'; })[0] || {}).t || '', t = t0;
+      if (isAo3 && /^preface$/i.test(t)) {
+        t = '简介';
+        items = items.filter(function (it) { return !(it.k === 'p' && rdNorm(it.t) === rdNorm(title)); });   // 「Title / Posted originally…」那一行里的书名（下面 h1 还有一次）
+        if (!sum) {
+          var at = -1; items.forEach(function (it, i) { if (at < 0 && it.k === 'h' && /^summary$/i.test(it.t)) at = i; });
+          if (at >= 0) for (var j = at + 1; j < items.length && items[j].k === 'p'; j++) sum += (sum ? ' ' : '') + items[j].t;
+        }
+      }
+      if (isAo3 && /^afterword$/i.test(t)) t = '文末';
+      var x = rdItemsText(items, t0);
+      if (!x.replace(/^# .*$/gm, '').trim()) { if (/^(第.{1,6}[卷部篇]|part|book|volume)\b/i.test(t)) carry = (carry ? carry + ' · ' : '') + t; return; }
+      out.push({ t: (carry ? carry + ' · ' : '') + (t || ('第 ' + (out.length + 1) + ' 部分')), x: x }); carry = '';
+    });
+    if (out.length === 1 && !out[0].t) out[0].t = title;
+    return { title: title, author: author, chapters: out, fmt: isAo3 ? 'ao3' : 'epub', ao3: isAo3, sum: (sum || (isAo3 ? desc : '')).slice(0, 600) };
+  }
+
+  // ─── 导入：选文件 → 读 → 拆 → 存 ───
+  function rdReadFile(file, onProg) {
+    return new Promise(function (res, rej) {
+      var FR = rdG('FileReader'); if (!FR) { rej(rdImpErr('这个浏览器读不了本地文件')); return; }
+      var r = new FR();
+      r.onprogress = function (e) { if (e && e.lengthComputable && e.total) onProg(e.loaded / e.total); };
+      r.onload = function () { res(new Uint8Array(r.result)); };
+      r.onerror = function () { rej(rdImpErr('文件读不出来（可能被别的程序占着）')); };
+      r.readAsArrayBuffer(file);
+    });
+  }
+  function rdImpPaint() {
+    var el = $('rd-imp-st'), m = _rd.imp; if (!el || !m || !m.busy) return;
+    var s = el.querySelector('span'); if (s) s.textContent = '正在导入「' + m.name + '」… ' + Math.floor(m.pct) + '%';
+    el.style.setProperty('--p', Math.floor(m.pct) + '%');
+  }
+  function rdImpSet(m) { _rd.imp = m; if (currentScreen === 'read') rdRerender(); }
+  var RD_FMT_CN = { txt: 'TXT', epub: 'EPUB', html: 'HTML', ao3: 'AO3' };
+  async function rdImportFile(file) {
+    if (!file || (_rd.imp && _rd.imp.busy)) return;
+    var name = String(file.name || '').slice(0, 120), ext = ((name.match(/\.([A-Za-z0-9]{1,6})$/) || [])[1] || '').toLowerCase();
+    _rd.tab = 'shelf';
+    if (/^(pdf|mobi|azw|azw3|kfx|prc|doc|docx|rtf|fb2|cbz|zip|rar|7z)$/.test(ext)) {
+      rdImpSet({ err: ext.toUpperCase() + ' 读不了。只认 TXT、EPUB、HTML；AO3 上点 Download 选 EPUB 或 HTML。' }); return;
+    }
+    if (!/^(txt|epub|html|htm|xhtml)$/.test(ext)) { rdImpSet({ err: '只认 TXT、EPUB、HTML 这三种文件（「' + (ext ? '.' + ext : name) + '」不认识）' }); return; }
+    if (file.size > RD_IMP_MAX) { rdImpSet({ err: '这个文件有 ' + (file.size / 1048576).toFixed(1) + ' MB，太大了，最多 ' + Math.round(RD_IMP_MAX / 1048576) + ' MB' }); return; }
+    if (!file.size) { rdImpSet({ err: '这是个空文件' }); return; }
+    var m = { busy: true, name: name, pct: 0 };
+    rdImpSet(m);
+    try {
+      var u8 = await rdReadFile(file, function (f) { m.pct = f * 35; rdImpPaint(); });
+      m.pct = 40; rdImpPaint(); await rdTick();
+      var bk = ext === 'epub' ? await rdParseEpub(u8, function (f) { m.pct = 40 + f * 50; rdImpPaint(); })
+        : ext === 'txt' ? rdParseTxt(u8, name) : rdParseHtml(u8, name);
+      m.pct = 92; rdImpPaint(); await rdTick();
+      var ok = rdBookOk({ title: bk.title, author: bk.author, chapters: rdSplitBig(bk.chapters || []) });
+      if (!ok) throw rdImpErr('这个文件里没读出字来');
+      var all = ok.chapters.map(function (c) { return c.t + '\n' + c.x; }).join('\n'), id = 'u_' + rdHash(all);
+      if (_rd.shelf && _rd.shelf[id]) { rdImpSet(null); phoneToast('info', '《' + _rd.shelf[id].title + '》已经在书架上了', RD_APP); return; }
+      var lang = rdLangOf(all), wc = rdCountWords(ok.chapters);
+      var meta = { id: id, own: 1, title: rdTxt(bk.title, 40) || '没有名字的书', author: rdTxt(bk.author, 40), tr: '', era: RD_FMT_CN[bk.fmt] || ext.toUpperCase(), cat: 'own', adult: false,
+        words: lang === 'en' ? wc.en : wc.hz, lang: lang, fmt: bk.fmt, sum: rdTxt(bk.sum || '', 600), size: file.size, rev: '', file: name,
+        chs: ok.chapters.map(function (c) { return c.t; }), lens: ok.chapters.map(function (c) { return c.x.length; }), at: Date.now() };
+      try {
+        await rdPut('text', id, { id: id, rev: '', chapters: ok.chapters });
+        await rdPut('shelf', id, meta);
+      } catch (e) { throw rdImpErr('这台设备存不下了，删掉几本再试'); }
+      if (!_rd.shelf) _rd.shelf = {};
+      _rd.shelf[id] = meta;
+      rdImpSet(null);
+      phoneToast('success', '《' + meta.title + '》放进书架了，' + ok.chapters.length + ' 章' + (_rd.mem ? '（这个浏览器不让存，关掉页面就没了）' : ''), RD_APP);
+    } catch (e) {
+      console.log('[手机·' + RD_APP + '] 导入没成', e);
+      rdImpSet({ err: (e && e.rdMsg) || '这个文件打不开（可能坏了，或者格式不对）' });
+    }
+  }
+  function rdFileInput() {
+    var el = DOC.getElementById(NS + '-rd-file');
+    if (el && el._rdOwner !== _rd) { try { el.parentNode.removeChild(el); } catch (e) {} el = null; }   // 上一份手机留下的：换成这一份的
+    if (el) return el;
+    el = DOC.createElement('input'); el.type = 'file'; el.id = NS + '-rd-file'; el._rdOwner = _rd;
+    el.accept = '.txt,.epub,.html,.htm,.xhtml,text/plain,application/epub+zip,text/html';
+    el.setAttribute('aria-hidden', 'true'); el.tabIndex = -1;
+    el.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    el.addEventListener('change', function () { var f = el.files && el.files[0]; if (f) rdImportFile(f); try { el.value = ''; } catch (e) {} });
+    (DOC.body || DOC.documentElement).appendChild(el);
+    return el;
+  }
+  function rdImportHtml() {
+    var m = _rd.imp, h = '<div class="tk-rd-imp"><button type="button" class="tk-rd-impb" data-rd="import"' + (m && m.busy ? ' disabled' : '') + '>＋ 导入</button>' +
+      '<span>TXT / EPUB / HTML，文件只存在这台设备上，不会上传</span></div>';
+    if (m && m.busy) h += '<div class="tk-rd-impst" id="' + NS + '-rd-imp-st" style="--p:' + Math.floor(m.pct) + '%"><i class="tk-rd-spin"></i><span>正在导入「' + esc(m.name) + '」… ' + Math.floor(m.pct) + '%</span></div>';
+    else if (m && m.err) h += '<div class="tk-rd-imperr"><span>' + esc(m.err) + '</span><button type="button" data-rd="impok">知道了</button></div>';
+    return h;
+  }
+
+  // ─── 句子：按 。！？…；和换行切；引号、括号跟着前一句（没有中日韩字的一行按英文切，见 rdSplitEn）───
   var RD_SPLIT_RE = /[^。！？!?；;…]*(?:[。！？!?；;]+|…+)[」』”’）)\]】〉》"']*|[^。！？!?；;…]+$/g;
+  // 英文：. ! ? （和后面的引号、括号）+ 空白 + 像句子开头的字（大写、数字、引号）才切；Mr. / Dr. / 首字母 / e.g. 这些不切；小数、句中的省略号后面跟小写，本来就不切
+  var RD_ABBR = /(?:^|[\s(\[“"‘'])(?:Mr|Mrs|Ms|Mx|Dr|St|Jr|Sr|Prof|Rev|Hon|Gen|Col|Capt|Cpt|Lt|Sgt|Cmdr|Adm|Gov|Pres|Sen|Rep|Mt|Ft|vs|etc|e\.g|i\.e|approx|No|Nos|Fig|Vol|Ch|Pt|pp|cf|ca|Inc|Ltd|Co|Corp|Ave|Rd|Blvd|Dept|Univ|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|[A-Z])\.$/;
+  function rdSplitEn(s) {
+    var out = [], start = 0, re = /([.!?]+|…+)(["'”’)\]]*)(\s+)/g, m;
+    while ((m = re.exec(s))) {
+      var nx = s.charAt(re.lastIndex); if (!nx) break;
+      if (!/[A-Z0-9"“‘'(\[]/.test(nx)) continue;
+      if (m[1] === '.' && RD_ABBR.test(s.slice(start, m.index + 1))) continue;
+      out.push(s.slice(start, re.lastIndex)); start = re.lastIndex;
+    }
+    if (start < s.length) out.push(s.slice(start));
+    return out;
+  }
   function rdSplit(line) {
     var s = String(line || ''); if (!s) return [];
+    if (!RD_CJK.test(s) && /[A-Za-z]/.test(s)) return rdSplitEn(s);
     var m = s.match(RD_SPLIT_RE) || [], out = [];
     m.forEach(function (x) { if (x) out.push(x); });
     if (out.join('') !== s) return [s];
@@ -18730,9 +19255,14 @@
   function rdGoDesk() { try { if (typeof homeScreen === 'function') { showScreen(homeScreen()); return; } } catch (e) {} showScreen('home'); }
   function rdCover(b) {
     var hue = RD_HUE[b.cat] || RD_HUE.prose, t = String(b.title || '').replace(/[《》\s·（）()]/g, '').slice(0, 4);
+    if (!RD_CJK.test(t)) {                                          // 英文书名：竖着排不好看，画一个首字母
+      var ini = (String(b.title || '').match(/[A-Za-z0-9]/) || ['·'])[0].toUpperCase();
+      return '<i class="tk-rd-cv" style="--cv1:' + hue[0] + ';--cv2:' + hue[1] + '" aria-hidden="true"><b class="lat">' + esc(ini) + '</b></i>';
+    }
     return '<i class="tk-rd-cv" style="--cv1:' + hue[0] + ';--cv2:' + hue[1] + '" aria-hidden="true"><b>' + esc(t) + '</b></i>';
   }
-  function rdAdultTag(b) { return b.adult ? '<span class="tk-rd-adult">成人向</span>' : ''; }
+  function rdAdultTag(b) { return (b.own ? '<span class="tk-rd-own">自己导入</span>' : '') + (b.adult ? '<span class="tk-rd-adult">成人向</span>' : ''); }
+  function rdWordsOf(m) { return m.lang === 'en' ? (m.words ? m.words.toLocaleString('en-US') + ' 个英文词' : '') : rdWords(m.words); }
   function rdShopCard(b) {
     var have = _rd.shelf && _rd.shelf[b.id], d = _rd.dl[b.id], upd = !!(have && b.rev && have.rev && have.rev !== b.rev), btn;
     if (d && d.busy) btn = '<button type="button" class="tk-rd-dl busy" data-rd="noop" style="--p:' + d.pct + '%"><span>下载中 ' + d.pct + '%</span></button>';
@@ -18750,7 +19280,7 @@
     var pTxt = pct >= 100 ? '读完了' : pct > 0 ? '读到 ' + (pct < 10 ? pct.toFixed(1).replace(/\.0$/, '') : Math.floor(pct)) + '%' : '还没开始读';
     return '<div class="tk-rd-sh" data-rd="read" data-id="' + esc(m.id) + '" role="button" tabindex="0">' + rdCover(m) +
       '<div class="tk-rd-bm"><div class="tk-rd-bt"><b>' + esc(m.title) + '</b>' + rdAdultTag(m) + (upd ? '<span class="tk-rd-new">有新版</span>' : '') + '</div>' +
-      '<small>' + esc(rdBy(m)) + '</small>' +
+      '<small>' + esc(m.own ? [m.author, m.era, rdWordsOf(m)].filter(Boolean).join(' · ') : rdBy(m)) + '</small>' +
       '<div class="tk-rd-prog"><i style="width:' + Math.max(pct > 0 ? 2 : 0, pct) + '%"></i></div>' +
       '<div class="tk-rd-shm"><span>' + esc(pTxt) + '</span>' + (ch && pct < 100 ? '<span class="c">' + esc(ch) + '</span>' : '') + '</div></div>' +
       '<button type="button" class="tk-rd-more" data-rd="menu" data-id="' + esc(m.id) + '" aria-label="更多">' + RD_SV.dots + '</button></div>';
@@ -18784,9 +19314,10 @@
         h += show.map(rdShopCard).join('');
       }
     } else {
-      h += '</div>';
+      h += '</div>' + rdImportHtml();
+      try { rdFileInput(); } catch (eF) {}                           // 选文件的那个框先放好（藏在页面外面）
       if (!_rd.shelf) h += '<div class="tk-rd-empty"><span class="tk-rd-spin"></span></div>';
-      else if (!mine.length) h += '<div class="tk-rd-empty"><b>书架还是空的</b><p>去书城挑一本，下载下来就在这里。</p><button type="button" class="tk-rd-btn" data-rd="tab" data-t="shop">去书城</button></div>';
+      else if (!mine.length) h += '<div class="tk-rd-empty"><b>书架还是空的</b><p>去书城挑一本，下载下来就在这里；也可以导入自己的书。</p><button type="button" class="tk-rd-btn" data-rd="tab" data-t="shop">去书城</button></div>';
       else {
         mine.sort(function (a, b) { var la = (_rd.st[a.id] || {}).last || 0, lb = (_rd.st[b.id] || {}).last || 0; return (lb - la) || ((b.at || 0) - (a.at || 0)); });
         h += mine.map(rdShelfRow).join('');
@@ -18807,7 +19338,7 @@
       '<button type="button" data-rdm="read">接着读</button>' +
       '<button type="button" data-rdm="ask">和 AI 聊这本书</button>' +
       (upd ? '<button type="button" data-rdm="upd">下载新版（读到哪留着）</button>' : '') +
-      '<button type="button" data-rdm="del" class="warn">从这台设备删掉</button>' +
+      '<button type="button" data-rdm="del" class="warn">' + (m.own ? '删掉这本（自己导入的，删了就没了）' : '从这台设备删掉') + '</button>' +
       '<button type="button" data-rdm="close" class="quiet">算了</button></div></div>';
   }
   function rdMenuClick(e) {
@@ -18830,6 +19361,8 @@
     else if (act === 'open' || act === 'read') { if (t.closest('[data-rd="menu"]')) return; rdOpenBook(id); }
     else if (act === 'menu') { e.stopPropagation(); _rd.menuId = id; _rd.sheet = 'menu'; rdHome(); }
     else if (act === 'retryidx') rdEnsureIdx(true);
+    else if (act === 'import') { if (!(_rd.imp && _rd.imp.busy)) { _rd.imp = null; rdFileInput().click(); } }
+    else if (act === 'impok') { _rd.imp = null; rdHome(); }
   }
   function rdKeyBtn(e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -18895,13 +19428,13 @@
     var keepSel = _rd.sel && _rd.sel.c === pos.c ? _rd.sel : null;
     _rd.sel = null; if (_rd.sheet === 'menu') _rd.sheet = '';
     try { var scr = DOC.querySelector('#' + NS + '-panel .tk-screen'); if (scr) scr.classList.toggle('tk-rdn', pf.theme === 'night'); } catch (e) {}
-    body().innerHTML = '<div class="tk-rd-rd' + (pf.theme === 'night' ? ' night' : '') + (pf.face === 'serif' ? ' serif' : '') + (bk.meta.cat === 'poem' ? ' verse' : '') + '" id="' + NS + '-rd-rd" style="--rd-fs:' + pf.fs + 'px">' +
+    body().innerHTML = '<div class="tk-rd-rd' + (pf.theme === 'night' ? ' night' : '') + (pf.face === 'serif' ? ' serif' : '') + (bk.meta.cat === 'poem' ? ' verse' : '') + (bk.meta.lang === 'en' ? ' en' : '') + '" id="' + NS + '-rd-rd" style="--rd-fs:' + pf.fs + 'px">' +
       '<div class="tk-rd-top"><div class="tk-back" id="' + NS + '-back">‹</div>' +
         '<div class="tk-rd-tt"><b>' + esc(bk.meta.title) + '</b><small id="' + NS + '-rd-cht"></small></div>' +
         '<button type="button" class="tk-rd-ib" data-rd="toc" title="目录和划线" aria-label="目录和划线">' + RD_SV.toc + '</button>' +
         '<button type="button" class="tk-rd-ib aa" data-rd="aa" title="字号和翻页" aria-label="字号和翻页"><span>A<small>a</small></span></button>' +
         '<button type="button" class="tk-rd-ib" data-rd="ask" title="和 AI 聊这本书" aria-label="和 AI 聊这本书">' + RD_SV.ask + '</button></div>' +
-      '<div class="tk-rd-stage' + (pf.mode === 'page' ? ' paged' : '') + '" id="' + NS + '-rd-stage" tabindex="0"><div class="tk-rd-flow" id="' + NS + '-rd-flow"></div></div>' +
+      '<div class="tk-rd-stage' + (pf.mode === 'page' ? ' paged' : '') + '" id="' + NS + '-rd-stage" tabindex="0"><div class="tk-rd-flow" id="' + NS + '-rd-flow" lang="' + (bk.meta.lang === 'en' ? 'en' : 'zh-CN') + '"></div></div>' +
       '<div class="tk-rd-foot"><button type="button" class="tk-rd-pg" data-rd="prev" aria-label="' + (pf.mode === 'page' ? '上一页' : '上一章') + '">‹</button>' +
         '<span id="' + NS + '-rd-pn"></span><button type="button" class="tk-rd-pg" data-rd="next" aria-label="' + (pf.mode === 'page' ? '下一页' : '下一章') + '">›</button></div>' +
       '<div class="tk-rd-bar" id="' + NS + '-rd-bar" hidden></div>' +
@@ -19151,7 +19684,7 @@
   function rdBarHide() { var bar = $('rd-bar'); if (bar) { bar.hidden = true; bar.innerHTML = ''; } }
   function rdExtend() {
     var s = _rd.sel; if (!s || s.b >= _rd.sents.length - 1) return;
-    if (rdSelText(_rd.sents, s.a, s.b + 1).length > RD_QMAX) { phoneToast('info', '一次最多选 ' + RD_QMAX + ' 个字', RD_APP); return; }
+    if (rdSelText(_rd.sents, s.a, s.b + 1).length > rdQmax()) { phoneToast('info', '一次最多选 ' + rdQmax() + ' 个字', RD_APP); return; }
     s.b++; rdSelPaint();
     if (rdPref().mode === 'page') { var el = _rd.spans[s.b]; if (el && rdPageOf(el) > _rd.page && rdPageOf(_rd.spans[s.a]) === _rd.page) { /* 下一句在下一页：小栏照旧放在这一页 */ } }
     rdBarShow();
@@ -19262,7 +19795,7 @@
   }
   function rdShare() {
     var s = _rd.sel, bk = _rd.book; if (!s || !bk) return;
-    var q = rdSelText(_rd.sents, s.a, s.b); if (q.length > RD_QMAX) q = q.slice(0, RD_QMAX - 1) + '…';
+    var q = rdSelText(_rd.sents, s.a, s.b); if (q.length > rdQmax()) q = q.slice(0, rdQmax() - 1) + '…';
     var r = { b: bk.id, t: bk.meta.title, a: bk.meta.author || '', c: bk.chapters[s.c].t, q: q };
     rdSavePos();
     var empty = '通讯录里还没有人——先在聊天里加个联系人';
@@ -19319,7 +19852,8 @@
     var ps = rdParse(ch.x), S = ps.sents, x = ch.x;
     a = Math.max(0, Math.min(S.length - 1, a || 0)); b = Math.max(a, Math.min(S.length - 1, b == null ? a : b));
     var st = S.length ? S[a].off : 0, en = S.length ? S[b].off + S[b].t.length : 0;
-    var from = Math.max(0, st - (withQuote ? RD_AROUND : RD_AROUND / 2)), to = Math.min(x.length, withQuote ? en + RD_AROUND : st + RD_AROUND * 1.5);
+    var AR = bk.meta && bk.meta.own ? (bk.meta.lang === 'en' ? 600 : 350) : RD_AROUND;   // 自己导入的书 AI 多半没读过：前后多带一点（英文按字母算，再多一点）
+    var from = Math.max(0, st - (withQuote ? AR : AR / 2)), to = Math.min(x.length, withQuote ? en + AR : st + AR * 1.5);
     var around = (from > 0 ? '……' : '') + x.slice(from, to).replace(/^# /gm, '').replace(/^> /gm, '').trim() + (to < x.length ? '……' : '');
     return { c: c, ct: ch.t, q: withQuote ? rdSelText(S, a, b) : '', around: around, a: a, b: b };
   }
@@ -19355,7 +19889,7 @@
     var oldLog = $('rd-alog'), stick = !oldLog || oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40, keepTop = oldLog ? oldLog.scrollTop : 0;
     var h = '<div class="tk-rd-ask"><div class="tk-rd-alog" id="' + NS + '-rd-alog">';
     if (ctx) h += '<div class="tk-rd-actx"><small>' + (ctx.q ? '划出来的这段 · ' : '读到这里 · ') + esc(ctx.ct) + '</small><div class="tk-rd-actq' + (ctx.q ? '' : ' dim') + '">' + esc(ctx.q || ctx.around.replace(/\s*\n\s*/g, ' ').slice(0, 120) + '…') + '</div></div>';
-    h += '<p class="tk-rd-anote">AI 读过这本书。每问一次消耗 1 次回复；聊的内容只留在这本书里，不写进正文。</p>';
+    h += '<p class="tk-rd-anote">' + (bk.meta.own ? '这本是你自己导入的，AI 只看得到这一段和前后几百字。' : 'AI 读过这本书。') + '每问一次消耗 1 次回复；聊的内容只留在这本书里，不写进正文。</p>';
     var lastRef = '';
     st.chat.forEach(function (t) {
       var ref = t.sq ? (t.ct || '') + '|' + t.sq : '', showRef = ref && ref !== lastRef; lastRef = ref;
@@ -19398,15 +19932,19 @@
   }
   function rdAskPrompt(bk, ctx, q, turns) {
     var m = bk.meta, by = [m.author, rdTr(m.tr)].filter(Boolean).join('，');
-    var p = '你在和一位正在读书的朋友聊天。你读过这本书，熟悉它的内容、作者和成书的年代。\n\n' +
+    var p = (m.own ? '你在和一位正在读书的朋友聊天。这本书是对方自己导入的，你多半没读过：你能看到的，就是下面这一段原文' + (m.sum ? '和简介' : '') + '，还有对方告诉你的。\n\n'
+        : '你在和一位正在读书的朋友聊天。你读过这本书，熟悉它的内容、作者和成书的年代。\n\n') +
       '【书】《' + m.title + '》' + (by ? '（' + by + '）' : '') + '\n' +
+      (m.own && m.sum ? '【简介】' + m.sum + '\n' : '') +
       (ctx ? '【对方读到的地方】' + ctx.ct + '\n【这一段前后的原文】\n' + ctx.around + '\n' + (ctx.q ? '【对方划出来的那一段】\n「' + ctx.q + '」\n' : '') : '') + '\n' +
       (turns.length ? '【你们刚才聊的】\n' + turns.map(function (t) { return '对方：' + t.q + '\n你：' + t.a; }).join('\n') + '\n\n' : '') +
       '【对方这次说】\n' + q + '\n\n' +
       '【怎么回】\n' +
       '- 像读过这本书的朋友坐在旁边接话：口语，先说你的看法和感受，需要时补一点背景、典故或字句的意思\n' +
       '- 三五句话，150 字上下；想引原文就短短引一句\n' +
-      '- 后面的情节：对方问到就照实说，对方没问就留给对方自己读\n' +
+      (m.own ? '- 这一段以外的情节，照实说你只看到了这一段；想猜可以猜，说明是猜\n'
+        : '- 后面的情节：对方问到就照实说，对方没问就留给对方自己读\n') +
+      (m.lang === 'en' ? '- 原文是英文，用中文回答；要引原文就引英文原句\n' : '') +
       '- 从回答的第一句话直接写起';
     return p;
   }
@@ -19499,10 +20037,22 @@
       'background:linear-gradient(160deg,var(--cv1),var(--cv2));box-shadow:inset 3px 0 0 rgba(0,0,0,.14),inset 4px 0 0 rgba(255,255,255,.18),0 2px 5px rgba(40,30,20,.22)}',
     P + ' .tk-rd-cv::after{content:"";position:absolute;left:0;right:0;top:0;height:45%;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0));pointer-events:none}',
     P + ' .tk-rd-cv b{writing-mode:vertical-rl;white-space:nowrap;font-size:10.5px;font-weight:700;letter-spacing:1px;color:#FFFBF2;text-shadow:0 1px 2px rgba(0,0,0,.28);max-height:50px;overflow:hidden;line-height:1.15;padding-left:3px}',
+    P + ' .tk-rd-cv b.lat{writing-mode:horizontal-tb;font:700 24px/1 Georgia,"Times New Roman",serif;letter-spacing:0;padding-left:3px}',
     P + ' .tk-rd-bm{flex:1;min-width:0}',
     P + ' .tk-rd-bt{display:flex;align-items:center;gap:6px;min-width:0}',
     P + ' .tk-rd-bt b{font-size:14px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
     P + ' .tk-rd-adult{flex:none;padding:0 6px;border-radius:5px;font-size:10px;line-height:16px;font-weight:600;background:rgba(163,36,60,.10);color:#A3243C}',
+    P + ' .tk-rd-own{flex:none;padding:0 6px;border-radius:5px;font-size:10px;line-height:16px;font-weight:600;background:rgba(91,85,150,.12);color:#5B5596}',
+    // 书架上的「＋ 导入」、正在导入、没导进来
+    P + ' .tk-rd-imp{display:flex;align-items:center;gap:9px;margin:2px 10px 8px;padding:9px 11px;border-radius:12px;background:rgba(91,85,150,.07);border:1px dashed rgba(91,85,150,.3)}',
+    P + ' .tk-rd-impb{flex:none;height:30px;padding:0 13px;border-radius:999px;border:0;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:#fff;background:linear-gradient(135deg,#9C95D6,#5B5596);box-shadow:0 2px 6px rgba(91,85,150,.3)}',
+    P + ' .tk-rd-impb:disabled{opacity:.5;cursor:default}', P + ' .tk-rd-impb:active{transform:scale(.97)}',
+    P + ' .tk-rd-imp span{flex:1;min-width:0;font-size:11px;line-height:1.5;color:var(--ink2)}',
+    P + ' .tk-rd-impst{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;margin:0 10px 8px;padding:9px 11px;border-radius:12px;background:#fff;border:1px solid rgba(91,85,150,.18);font-size:12px;color:#4A4580}',
+    P + ' .tk-rd-impst::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);background:rgba(91,85,150,.10);transition:width .2s}',
+    P + ' .tk-rd-impst>*{position:relative}', P + ' .tk-rd-impst span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-rd-imperr{display:flex;align-items:center;gap:8px;margin:0 10px 8px;padding:9px 11px;border-radius:12px;background:rgba(181,66,79,.08);color:#9B3442;font-size:12px;line-height:1.55}',
+    P + ' .tk-rd-imperr span{flex:1;min-width:0}', P + ' .tk-rd-imperr button{flex:none;height:26px;padding:0 10px;border-radius:999px;border:1px solid rgba(181,66,79,.3);background:#fff;color:#9B3442;font:inherit;font-size:11.5px;cursor:pointer}',
     P + ' .tk-rd-new{flex:none;padding:0 6px;border-radius:5px;font-size:10px;line-height:16px;font-weight:600;background:rgba(64,87,201,.12);color:var(--rd-ind)}',
     P + ' .tk-rd-bm small{display:block;margin-top:2px;font-size:11px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     P + ' .tk-rd-bm p{margin:5px 0 0;font-size:12px;line-height:1.55;color:#4a4036;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
@@ -19572,6 +20122,10 @@
     P + ' .tk-rd-chh small{display:block;font-size:11px;letter-spacing:.12em;color:var(--rd-ink2)}',
     P + ' .tk-rd-chh h3{margin:4px 0 0;font-size:1.22em;line-height:1.45;font-weight:700;color:var(--rd-ink)}',
     P + ' .tk-rd-p{margin:0 0 .55em;text-indent:2em;text-align:justify;overflow-wrap:anywhere}',
+    // 英文书：不缩进、段间留空、左对齐可断字、字距归零；宋体那一档换成 Georgia
+    P + ' .tk-rd-rd.en .tk-rd-flow{letter-spacing:0;line-height:1.7}',
+    P + ' .tk-rd-rd.en .tk-rd-p{text-indent:0;text-align:left;margin:0 0 .75em;overflow-wrap:break-word;word-break:normal;-webkit-hyphens:auto;hyphens:auto}',
+    P + ' .tk-rd-rd.en.serif .tk-rd-flow{font-family:Georgia,"Times New Roman","Songti SC","Noto Serif SC",serif}',
     P + ' .tk-rd-p.pre{text-indent:0;font-size:.9em;color:var(--rd-ink2);margin-bottom:.9em}',
     P + ' .tk-rd-rd.verse .tk-rd-p{text-indent:0;text-align:left;margin:0}',
     P + ' .tk-rd-gap{height:.85em}',
@@ -19640,7 +20194,9 @@
       shareText: rdShareText, bubble: readBubbleHtml, hint: readChatHint, floor: readFloorBub, askPrompt: rdAskPrompt, ctxOf: rdCtxOf,
       ensureIdx: rdEnsureIdx, download: rdDownload, shelfLoad: rdShelfLoad, open: rdOpenBook, next: rdNext, prev: rdPrev, select: rdSelect,
       extend: rdExtend, mark: rdMarkToggle, share: rdShare, ask: rdAskFromReader, askSend: rdAskSend, cur: rdCurSentence, anchor: rdAnchor, savePos: rdSavePos,
-      sheet: rdSheet, prefSet: rdPrefSet, pref: rdPref, setFetch: function (f) { _rd.fetch = typeof f === 'function' ? f : null; }, RD_ICON: RD_ICON });
+      sheet: rdSheet, prefSet: rdPrefSet, pref: rdPref, setFetch: function (f) { _rd.fetch = typeof f === 'function' ? f : null; }, RD_ICON: RD_ICON,
+      importFile: rdImportFile, parseTxt: rdParseTxt, parseHtml: rdParseHtml, parseEpub: rdParseEpub, decode: rdDecode, splitEn: rdSplitEn, hash: rdHash, remove: rdRemove,
+      setImpMax: function (n) { RD_IMP_MAX = n; } });
   } catch (e) {}
   // <<< fragment:read
 
