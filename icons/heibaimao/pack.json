@@ -23,6 +23,8 @@
   "settings": "settings.webp",
   "ball": "ball.webp",
   "chat-whatsapp": "chat-whatsapp.webp",
-  "chat-line": "chat-line.webp"
+  "chat-line": "chat-line.webp",
+  "live": "live.webp",
+  "read": "read.webp"
  }
 }

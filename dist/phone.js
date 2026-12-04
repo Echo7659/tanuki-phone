@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.14.1';
+  var VERSION = '1.15.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -329,7 +329,11 @@
     return o;
   }
   // 认时间之前先拿掉不算数的：思维链 / 规划（Mortal 的思维链里有一行「- 时间: 19:00」，以前认到的是它）、手机自己写进去的 ```chat 聊天记录
-  function clockPrep(txt) { return storyDrop(NOISE_RE, String(txt || '')).replace(/```[\s\S]*?```/g, ' '); }
+  // 还有待办、日程、计划、提醒、约定后面写的时间：那是以后要发生的事，不是现在（陆明彻卡的状态栏「待办事项：〔1〕2025-05-16 09:00·…」排在摘要后面，以前认成了它）
+  var CLK_TODO_RE = /(?:待办|待辦|日程|计划|計劃|备忘|提醒|预约|约定|to-?do|schedule|agenda|deadline)[^\n|｜]*/gi;
+  // 认时间时另外整块不看（12-04 真机）：Ako 的主线记录 akonote（写的是之后的安排「10月18日下午14:00 Luna 已答应去看展」）、选项、小剧场类（别的时候的事）
+  var CLOCK_SKIP_RE = tagBlockRe(['akonote', 'options', 'option', 'selection', 'branches', 'opt', 'wine', 'sidestory', 'bonus', 'small_theater\\w*']);
+  function clockPrep(txt) { return storyDrop(CLOCK_SKIP_RE, storyDrop(NOISE_RE, String(txt || ''))).replace(/```[\s\S]*?```/g, ' ').replace(CLK_TODO_RE, ' '); }
   // 预设的写法（预设分析第 1 条，29 个预设的时间模板）：日期 = YYYY年M月D日 / YYYY-M-D / YYYY/M/D / YYYY.M.D / YYYY - M - D / M月D日（日 / 号）；
   // 同一行里日期后面 40 个字以内（中间可以有星期、天气、地点…，最后一个字不是数字）跟着 HH:MM；后面再跟 - – — ~ ～ > → 至 到 和第二个 HH:MM（可以带日期）就取第二个
   var CLK_DATE = '(?:(\\d{4})\\s*[年./-]\\s*(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})\\s*[日号]?|(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*[日号])';
@@ -338,6 +342,10 @@
   var CLK_DT_RE = new RegExp(CLK_DATE + '(?:[^\\n]{0,39}?[^\\n\\d])?' + CLK_HM + CLK_RANGE, 'g');
   var CLK_WK_RE = new RegExp('(?:星期|周)[一二三四五六日天]\\s*[-|｜/·\\s]\\s*' + CLK_HM + CLK_RANGE, 'g');   // 十三号残片：『星期五-19:50|…』，只有钟点
   var CLK_TIMEKEY_RE = new RegExp('\\btime\\s*[:：]\\s*(?:(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2}))?\\s*' + CLK_HM + CLK_RANGE, 'gi');
+  // 「日期 … 钟点」中间夹着句子或说别的日子的词（摘要里「恢复了4月12日晚的监控片段；…须于次日07:30前补交」）：不是这一刻的时间
+  var CLK_PROSE_RE = /[；;。！？!?]|次日|翌日|隔天|明天|明早|明晚|后天|昨天|昨晚|前天|之前|以前/;
+  // 日期前面紧挨着说别的日子的词（「约她明天（10月18日周日）下午14:00去看展」「邀约她次日（10月18日）…」）：也不是这一刻
+  var CLK_REL_RE = /次日|翌日|隔天|明天|明日|明早|明晚|后天|昨天|昨日|昨晚|前天|下周|上周|下礼拜|上礼拜|下个月|上个月/;
   var CLK_SHIJIAN_RE = new RegExp('时间\\s*[:：]\\s*([^\\n<|]{0,30}?)' + CLK_HM + CLK_RANGE, 'g');
   // 区间的结束：(时, 分, 结束那一头的日期[年,月,日 / 月,日])
   function clkEnd(m, i) {   // i = 区间那一段的第一个分组号（日期 5 个 + 时 + 分）
@@ -362,10 +370,11 @@
         if (dt) lastDate = { at: at, y: dt.y, m: dt.m, d: dt.d };
         if (!best || at >= best.at) best = { at: at, h: +h, mi: mi, y: dt ? dt.y : 0, m: dt ? dt.m : 0, d: dt ? dt.d : 0 };
       };
-      var scan = function (re, fn) { re.lastIndex = 0; var x; while ((x = re.exec(txt))) { fn(x); if (x[0] === '') re.lastIndex++; } };
+      var scan = function (re, fn) { re.lastIndex = 0; var x; while ((x = re.exec(txt))) { if (fn(x) === 'skip') re.lastIndex = x.index + 1; else if (x[0] === '') re.lastIndex++; } };   // skip：这一处不算，从它后一个字接着找
       scan(CLK_TIMEKEY_RE, function (x) { take(x.index + x[0].length, x[4], x[5], x[1] ? { y: +x[1], m: +x[2], d: +x[3] } : null, x[11] != null ? clkEnd(x, 6) : null); });
       scan(CLK_SHIJIAN_RE, function (x) { take(x.index + x[0].length, x[2], x[3], clockDateOf(x[1]), x[9] != null ? clkEnd(x, 4) : null); });
       scan(CLK_DT_RE, function (x) {
+        if (CLK_PROSE_RE.test(x[0]) || CLK_REL_RE.test(txt.slice(Math.max(0, x.index - 6), x.index))) return 'skip';
         var dt = x[1] ? { y: +x[1], m: +x[2], d: +x[3] } : { y: 0, m: +x[4], d: +x[5] };
         take(x.index + x[0].length, x[6], x[7], dt, x[13] != null ? clkEnd(x, 8) : null);
       });
@@ -1613,7 +1622,7 @@
   var AUTHOR_KEY = VAR_NS + '_author';      // 旧版：脚本变量
   var CARD_KEY = VAR_NS + '_card';          // 角色卡变量：{ v, name, apps, chat, color, wall, wallet, contacts, extras, groups, watch, swipe, bubble, tts, notes, iconPack, icons, order }
   var PLAYER_KEY = VAR_NS + '_cards';       // 全局变量：{ <卡的头像文件名>: { ov: {和下层不一样的几项}, off: true=这张卡不用手机 } }
-  // watch：围观的角色 { on, ids }（§8c）——和别的项一样叠层，作者可以写进卡里
+  // watch：围观的角色 { on, ids }（§8c）——和别的项一样叠层，作者可以写进卡里（12-04 起在桌面上的「小狸Live」app 里选，不在设置里）
   // swipe：翻糖的两个选择 { who: 'f'|'m'|'all'|''（''=还没选）, photos: true|false }（apps_swipe.fragment.js 用）
   // bubble：气泡皮肤 { mine: 代号, them: { 联系人id: 代号 } }（apps_skins.fragment.js；代号只查格式，认不认得出在画气泡时查）
   // notes：作者给每个 app 写的一两句 { app id: 这张卡里它是什么样 }（1.10.0，下面 appNoteBlock；空 = 什么都不加）
@@ -1624,9 +1633,10 @@
   //   老卡只存过 apps、没有 appsOff → 照作者当时存的那张单子，再加上那张单子存下以后才做出来的每一个 app（APPS_ADDED_LATER）。
   //   正文同步那一轮 Fan 定：我们做的 app 每个玩家都要有，老卡上也一样——小剧场之后的塔罗、查岗、狸猫魔爪、情趣衣橱一起补上。
   //   存过 appsOff 的卡不受影响（新 app 本来就会出现）。以后再加 app：老卡存 apps 的时候还没有它，就加进这张表
-  var APPS_ADDED_LATER = ['skit', 'tarot', 'peek', 'paw', 'boudoir'];
+  // 12-04 加了 live（小狸Live，§8c：围观的角色搬出来单独做成 app）
+  var APPS_ADDED_LATER = ['skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -1967,7 +1977,7 @@
     color: function () { var k = chatSkin(); return k === 'whatsapp' ? '#25D366' : k === 'line' ? '#06C755' : '#07C160'; },
     icon: function () { var k = chatSkin(); return k === 'whatsapp' ? TK_ICONS.wa : k === 'line' ? TK_ICONS.ln : TK_ICONS.wx; },
     open: function () { showScreen('home'); },
-    badge: function () { return totalUnread(); }
+    badge: function () { return chatUnread(); }   // 12-04：小狸Live 的未读挂在它自己的图标上，这里只数聊天
   });
 
   APP_CSS.push(
@@ -2549,7 +2559,6 @@
       '<p><b>钱包</b>（开了以后，发红包、领红包、点外卖都从这一个钱包里走钱；不开就只看价，不扣钱，也不显示余额）</p>' +
       '<div class="tk-pills" id="' + NS + '-au-wal">' + pill(a.wallet.on, 'on', '开钱包') + pill(!a.wallet.on, 'off', '不要钱包') + '</div>' +
       '<div class="tk-f" id="' + NS + '-au-walrow"' + (a.wallet.on ? '' : ' style="display:none"') + '><label>开局有多少钱（元；每个聊天第一次用钱时从这个数开始）</label><input id="' + NS + '-au-walstart" inputmode="numeric" placeholder="0" value="' + a.wallet.start + '" autocomplete="off" maxlength="8"></div>' +
-      watchSettingsHtml(a, pill) +
       '<p><b>通讯录和群</b>：' + CONTACTS.length + ' 个人、' + GROUPS.length + ' 个群</p>' +
       '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-au-people">管理通讯录和群</button></div>' +
       '<div id="' + NS + '-au-offrow"' + (offRowShown(a) ? '' : ' style="display:none"') + '>' +
@@ -2730,7 +2739,6 @@
     }
     icpBind();
     $('au-icons').addEventListener('click', function () { showScreen('icons'); });
-    bindWatchSettings(saved, one);
     var offBox = $('au-off');
     offBox.querySelectorAll('.tk-pill').forEach(function (pl) {
       pl.addEventListener('click', function () {
@@ -4033,7 +4041,7 @@
   // ─── 第 8 步「发出去」：只读的一页。作者只有一条路（12-03 Fan：「让作者放角色卡然后导出比较好，不要搞其他」）：
   //     狸猫机放进这张卡的角色脚本 → 配好 →「写进卡里」→ 导出卡。手机还不在卡里时，这一页说先放进去 ───
   var WIZ_TRAVEL = ['狸猫机本身（在这张卡的角色脚本里）', '手机的名字', '通讯录和群（相册里选的头像会嵌进卡里）', '装了哪些 app、聊天用微信 / WhatsApp / LINE、钱包和开局金额', '每个 app 下面写的那一两句', '主色、背景图、气泡皮肤、图标（图标包和单独换的图）', '围观的角色、翻糖的两个选择', '每个人用什么声音（只有音色，不带语音密钥）', '桌面图标的排列（玩家自己排过就用玩家的）'];
-  var WIZ_STAY = ['玩家自己在这张卡上改的设置（存在玩家自己的酒馆里）', '手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球、读多少正文（玩家的浏览器里）', '聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天）', '玩家买到的气泡皮肤和图标包'];
+  var WIZ_STAY = ['玩家自己在这张卡上改的设置（存在玩家自己的酒馆里）', '手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球、读多少正文（玩家的浏览器里）', '聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、小狸Live 里的话（跟着每一个聊天）', '玩家买到的气泡皮肤和图标包'];
   function wizSetupOl() {
     return '<ol class="tk-wz-ol"><li>拿到「狸猫机-在线版.json」（github.com/' + esc(SCRIPT_REPO) + '）。</li>' +
       '<li>打开这张卡 → 酒馆助手 → 脚本库 →「角色脚本」→ 导入它，再把它的开关打开。</li>' +
@@ -7744,6 +7752,9 @@
   //        每条带 g＝这一局的 gid。带 g 的不写进正文、不进回灌主线（太碎）；局里随口聊的普通消息照手机平常的规矩写进正文；结果那一行照旧由 gamesInjectionText() 报一次。
   //  调模型：照 SD，玩家点一下最多一次（TA 回话 / 出题 / 答题 / 选真心话还是大冒险）；
   //        五子棋的棋由手机替 TA 下（SD 的小引擎），只有开局、堵住、连四、输赢、认输、悔棋这几下才让 TA 说话。
+  //        12-04 五子棋多了「只下棋」（Fan 同意：「好的同意」）：开局时选「边下边聊」（照旧）还是「只下棋」——只下棋那一局从头到尾不找 AI
+  //        （开局、落子、悔棋、认输、分出输赢都不调 gmAsk / phoneGenerate），TA 不说话，不消耗回复；手机在回别的消息、正文在写的时候也能下
+  //        （落子、悔棋、认输、再来一局、开这一局都不过 gmHold）。等正文、等回复那一两分钟拿来下一盘。G.quiet = true。
   //  TA 照自己的人设说话（personaOf + 线上人设 + 跟 TA 最近几句私聊）。
   //  共用的小工具（phoneToast / phoneConfirm / pickContact / fmtCNY / phoneGenerate）在宿主 §4b / §2；
   //  私聊页的接口在宿主 §7 / §8（renderChat 画完调 gmChatMount；输入框 / 表情包先问 gmTakeInput / gmChatSticker；generatePrivate 拼 gmChatCtx）。
@@ -7761,7 +7772,8 @@
   // 界面状态（只在内存里）：busy＝正在等谁回（联系人id）；err＝{cid, msg} 上一次没回成；strict＝{cid:true} 上一次格式没认出来；
   // gen＝换聊天就 +1；note＝大厅上方那条提示；pick / mode / spicy＝大厅里展开的那张游戏卡和它的选项；cpick＝私聊 ＋ 里挑中的那个；draft＝没交的字；
   // fold＝{cid:true} 私聊里这张卡收成了一行（这次打开手机期间记着）；hsig＝私聊页上次画到的聊天记录（变了才重画消息）；stkAuto＝上次替你打开表情包时的局势
-  var _gm = { busy: '', err: null, strict: {}, gen: 0, note: null, pick: '', cpick: '', mode: 'draw', spicy: false, draft: {}, dirty: false, fold: {}, hsig: {}, stkAuto: {} };
+  // quiet＝五子棋选了「只下棋」（大厅和私聊 ＋ 里共用，和猜词的 mode 一样记在内存里）
+  var _gm = { busy: '', err: null, strict: {}, gen: 0, note: null, pick: '', cpick: '', mode: 'draw', spicy: false, quiet: false, draft: {}, dirty: false, fold: {}, hsig: {}, stkAuto: {} };
 
   function gmIcon(color, px) {
     return '<svg viewBox="0 0 24 24" width="' + (px || 28) + '" height="' + (px || 28) + '" fill="none" stroke="' + (color || '#fff') + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
@@ -8127,6 +8139,7 @@
         else if (note === 'four') talk = name + ' 刚落子 ' + aw + '，自己连成了四个，{{user}} 不堵就输。';
       }
     }
+    if (g.quiet) talk = '';                                           // 只下棋：TA 不说话，不找 AI（旁白照旧）
     var done = await gmMutate(cid, g.gid, function (G) {
       if (G.over || (G.moves || []).length !== n0) return false;     // 连点两下：第二下作废
       G.moves = moves; if (over) G.over = over;
@@ -8145,12 +8158,13 @@
       if (G.over || G.moves.length !== n0) return false;
       G.undoN = cnt; if (yes) G.moves = G.moves.slice(0, -2);
       gmSys(G, vgSay(VG_UNDO.ask, '')); gmSys(G, yes ? VG_UNDO.ok : VG_UNDO.no);
+      if (G.quiet) return true;                                       // 只下棋：准不准照旧（头两次准），TA 不说话
       G.wait = yes ? '{{user}} 下错了想悔一步，' + name + ' 同意了，{{user}} 上一手和 ' + name + ' 跟的那一手都撤回了。' : '{{user}} 想悔一步，' + name + ' 没同意，棋照旧。';
       G.wk = 'talk';
       return true;
     });
     gmRerender();
-    if (done) gmAsk(cid);
+    if (done && !g.quiet) gmAsk(cid);
   }
   async function gmGomokuResign(cid) {
     var g = gmGame(cid); if (!g || g.t !== 'gomoku' || !vgLive(g)) return;
@@ -8160,11 +8174,11 @@
       if (G.over) return false;
       G.over = { win: vgOpp(G.me), how: 'resign', by: 'me' };
       gmSys(G, vgSay(VG_COPY.gmResign, ''));
-      G.wait = '{{user}} 在第 ' + n + ' 手认输了，这盘五子棋 ' + name + ' 赢。'; G.wk = 'talk';
+      if (!G.quiet) { G.wait = '{{user}} 在第 ' + n + ' 手认输了，这盘五子棋 ' + name + ' 赢。'; G.wk = 'talk'; }   // 只下棋：TA 不说话
       return true;
     });
     gmRerender();
-    if (done) gmAsk(cid);
+    if (done && !g.quiet) gmAsk(cid);
   }
   // 卡片右下角的小按钮：没散＝「不玩了」（五子棋走「认输」，不另放）+「收起」；散了＝「✕」把这张卡收掉（hid，下次开局又有）
   function gmTools(G, cid) {
@@ -8179,7 +8193,7 @@
     if (live) st = mine ? '轮到' + GM_YOU + '落子' : '等 ' + esc(name) + ' 落子';
     else if (G.over.how === 'draw' || !G.over.win) st = '和棋';
     else st = G.over.win === G.me ? GM_YOU + '赢了' : esc(name) + ' 赢了';
-    var h = '<div class="gm-board' + (mine ? ' mine' : '') + (live ? '' : ' over') + '"><div class="gm-bh"><b>♟ 五子棋</b><span>' + GM_YOU + '执' + vgCN(G.me) + ' · 第 ' + moves.length + ' 手</span></div><div class="gm-gb">';
+    var h = '<div class="gm-board' + (mine ? ' mine' : '') + (live ? '' : ' over') + '"><div class="gm-bh"><b>♟ 五子棋' + (G.quiet ? '<em class="gm-qtag">' + VG_QUIET.quiet + '</em>' : '') + '</b><span>' + GM_YOU + '执' + vgCN(G.me) + ' · 第 ' + moves.length + ' 手</span></div><div class="gm-gb">';
     for (var y = 0; y < VG_N; y++) for (var x = 0; x < VG_N; x++) {
       var c = b[y * VG_N + x], isLast = last && last[0] === x && last[1] === y;
       h += '<i class="gm-c' + (y === 0 ? ' t' : '') + (y === VG_N - 1 ? ' bt' : '') + (x === 0 ? ' l' : '') + (x === VG_N - 1 ? ' r' : '') + (!c && mine ? ' ok' : '') + '"' + (!c && mine ? ' data-gm="mv" data-x="' + x + '" data-y="' + y + '"' : '') + '>' +
@@ -8660,7 +8674,8 @@
   var GM = {
     gomoku: {
       name: '五子棋', ico: '♟', rule: '13×13，五子连珠就赢。你执白，TA 执黑先走，棋由手机替 TA 下。',
-      start: function (c) {
+      start: function (c, opt) {
+        if (opt && opt.quiet) return { g: { me: 'w', moves: [vgAi([], 'b').slice()], undoN: 0, quiet: true }, say: [VG_COPY.gmOpen] };   // 只下棋：不欠 TA 一句，开局不找 AI
         return { g: { me: 'w', moves: [vgAi([], 'b').slice()], undoN: 0, wait: '{{user}} 在手机上摆了一盘五子棋，' + c.name + ' 执黑先走，手机替 TA 下在了正中间。', wk: 'talk' }, say: [VG_COPY.gmOpen] };
       },
       ctx: function (G, name) {
@@ -8672,10 +8687,10 @@
       hear: function (G, L) { if (!L.length) return { ok: false, why: 'TA 没说话' }; gmPushAll(G, L); return { ok: true }; },
       panel: function (G, name, cid) { return gmBoardHtml(G, name, cid); },
       sum: function (G) {
-        var o = G.over || {}, n = (G.moves || []).length;
-        if (o.how === 'draw' || (o.how === 'five' && !o.win)) return '和' + G.name + '下五子棋，和棋';
-        if (o.how === 'resign') return '和' + G.name + '下五子棋，{{user}}第 ' + n + ' 手认输，' + G.name + '赢了';
-        if (o.how === 'five') return '和' + G.name + '下五子棋，' + (o.win === G.me ? '{{user}}' : G.name) + '赢了（第 ' + n + ' 手）';
+        var o = G.over || {}, n = (G.moves || []).length, head = '和' + G.name + '下五子棋' + (G.quiet ? '（只下棋，没聊天）' : '') + '，';   // 只下棋：让正文知道 TA 下棋时没说话
+        if (o.how === 'draw' || (o.how === 'five' && !o.win)) return head + '和棋';
+        if (o.how === 'resign') return head + '{{user}}第 ' + n + ' 手认输，' + G.name + '赢了';
+        if (o.how === 'five') return head + (o.win === G.me ? '{{user}}' : G.name) + '赢了（第 ' + n + ' 手）';
         return '';
       }
     },
@@ -8918,6 +8933,7 @@
   // 猜词的选项（大厅和私聊 ＋ 里共用 mode / spicy；自己出的词各记各的草稿）；词不合格 → 提示、回 null
   function gmOptFor(t, dk) {
     var opt = {};
+    if (t === 'gomoku') opt.quiet = !!_gm.quiet;
     if (t === 'guess') {
       opt.mode = _gm.mode; opt.spicy = _gm.spicy;
       if (opt.mode === 'own') {
@@ -8939,8 +8955,8 @@
     if (!gmAvail(t)) return;
     var opt = gmOptFor(t, '_lobby'); if (!opt) return;
     var empty = '通讯录里还没有人——先去聊天里认识个人吧';
-    var ok = pickContact(function (c) { if (gmHold(c.id)) return; gmStart(t, c, opt); },
-      { title: '和谁玩「' + GM[t].name + '」？（在和 TA 的私聊里玩，TA 照自己的性子陪你）', empty: empty, app: GM_APP, onClose: function () { if (_gm.dirty) { _gm.dirty = false; gmRerender(); } } });
+    var ok = pickContact(function (c) { if (!opt.quiet && gmHold(c.id)) return; gmStart(t, c, opt); },   // 只下棋不找 AI：手机忙着也能开
+      { title: opt.quiet ? '和谁下「' + GM[t].name + '」？（在和 TA 的私聊里下；只下棋，TA 不说话，不消耗回复）' : '和谁玩「' + GM[t].name + '」？（在和 TA 的私聊里玩，TA 照自己的性子陪你）', empty: empty, app: GM_APP, onClose: function () { if (_gm.dirty) { _gm.dirty = false; gmRerender(); } } });
     if (!ok) gmNote(empty, 'bad');
   }
   async function gmQuit(cid) {
@@ -9015,6 +9031,7 @@
       if (on) {
         h += '<div class="gm-opts">';
         if (t === 'guess') h += gmGuessOpts(d);
+        if (t === 'gomoku') h += gmGomokuOpts();
         h += '<button class="gm-btn" data-gm="go" data-t="' + t + '">找人玩…</button></div>';
       }
       h += '</div>';
@@ -9035,6 +9052,14 @@
     if (_gm.mode === 'draw') h += '<div class="tk-pills"><span class="tk-pill' + (_gm.spicy ? ' on' : '') + '" data-gm="spicy">' + (_gm.spicy ? '✓ ' : '') + esc(VG_GS.spCk) + '</span></div>';
     if (_gm.mode === 'own') h += '<input class="gm-in" data-f="own" maxlength="20" placeholder="' + esc(VG_GS.ownTip) + '" value="' + esc((d && d.own) || '') + '" autocomplete="off">';
     return h + '<small class="gm-hint">' + (_gm.mode === 'them' ? 'TA 心里藏一个词，你来问。' : '你出题，TA 来问，你在卡片上点 是 / 不是 / 无关。') + '</small>';
+  }
+  // 五子棋的两种下法（12-04）：边下边聊＝照旧（TA 在开局、堵住、连四、输赢、悔棋认输这几下说一句，每句消耗 1 次回复）；只下棋＝不找 AI
+  var VG_QUIET = { chat: '边下边聊', quiet: '只下棋',
+    chatTip: 'TA 在开局、堵住你、连成四个、分出输赢、悔棋或认输时说一句，每句消耗 1 次回复。',
+    quietTip: 'TA 不说话，只下棋：不找 AI，不消耗回复。手机在回别的消息、正文在写的时候也能下。' };
+  function gmGomokuOpts() {
+    return '<div class="tk-pills">' + [['0', VG_QUIET.chat], ['1', VG_QUIET.quiet]].map(function (x) { return '<span class="tk-pill' + ((_gm.quiet ? '1' : '0') === x[0] ? ' on' : '') + '" data-gm="gquiet" data-v="' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
+      '<small class="gm-hint">' + esc(_gm.quiet ? VG_QUIET.quietTip : VG_QUIET.chatTip) + '</small>';
   }
   function gmLiveSub(g) {
     if (g.t === 'gomoku') return '第 ' + (g.moves || []).length + ' 手';
@@ -9176,7 +9201,7 @@
     h += '</div>';
     var t0 = _gm.cpick;
     if (t0 && GM[t0] && gmAvail(t0)) {
-      h += '<div class="gm-cp-opt"><small class="gm-cp-rule">' + esc(GM[t0].rule) + '</small>' + (t0 === 'guess' ? gmGuessOpts(d) : '') +
+      h += '<div class="gm-cp-opt"><small class="gm-cp-rule">' + esc(GM[t0].rule) + '</small>' + (t0 === 'guess' ? gmGuessOpts(d) : '') + (t0 === 'gomoku' ? gmGomokuOpts() : '') +
         '<button class="gm-cp-go" type="button" data-gm="cgo">和 ' + esc(name) + ' 开一局</button></div>';
     } else h += '<small class="gm-cp-tip">挑一个，就在这里和 ' + esc(name) + ' 玩；玩的时候照常聊天。</small>';
     return h + '</div>';
@@ -9187,13 +9212,14 @@
     if (act === 'cpick') { var t = b.getAttribute('data-t'); _gm.cpick = _gm.cpick === t ? '' : t; gmPickerRender(cid); return; }
     if (act === 'gmode') { _gm.mode = v === 'own' || v === 'them' ? v : 'draw'; gmPickerRender(cid); if (_gm.mode === 'own') { var oi = $('gmpick') && $('gmpick').querySelector('[data-f="own"]'); if (oi) try { oi.focus(); } catch (e) {} } return; }
     if (act === 'spicy') { _gm.spicy = !_gm.spicy; gmPickerRender(cid); return; }
+    if (act === 'gquiet') { _gm.quiet = v === '1'; gmPickerRender(cid); return; }
     if (act === 'cpshow') { try { closeMore(); } catch (e) {} _gm.fold[cid] = false; gmDockRender(cid); return; }
     if (act === 'cgo') gmChatStart(cid);
   }
   function gmChatStart(cid) {
     var t = _gm.cpick, c = findContact(cid); if (!t || !gmAvail(t) || !c) return;
     var opt = gmOptFor(t, '_chat'); if (!opt) return;
-    if (gmHold(cid)) return;
+    if (!opt.quiet && gmHold(cid)) return;                            // 只下棋不找 AI：手机忙着也能开
     try { closeMore(); } catch (e) {}
     _gm.cpick = '';
     gmStart(t, c, opt);
@@ -9297,6 +9323,7 @@
     if (act === 'pick') { var t = b.getAttribute('data-t'); _gm.pick = _gm.pick === t ? '' : t; gmRerender(); return; }
     if (act === 'gmode') { _gm.mode = v === 'own' || v === 'them' ? v : 'draw'; gmRerender(); return; }
     if (act === 'spicy') { _gm.spicy = !_gm.spicy; gmRerender(); return; }
+    if (act === 'gquiet') { _gm.quiet = v === '1'; gmRerender(); return; }
     if (act === 'go') { gmPickFor(b.getAttribute('data-t')); return; }
     if (act === 'open') { var oc = b.getAttribute('data-c'); _gm.note = null; _gm.fold[oc] = false; gmOpenChat(oc); return; }   // 从大厅点进来：卡片展开着
     if (act === 'x') { _gm.note = null; gmRerender(); return; }
@@ -9308,11 +9335,12 @@
     if (act === 'hide') { gmMutate(key, g.gid, function (G) { if (G.over) G.hid = 1; }).then(function () { gmRerender(); }); return; }
     if (act === 'tdown') { d = _gm.draft[key] = _gm.draft[key] || {}; d.ownOpen = true; gmRerender(); var dk = $('gm-dock'), oi = dk && dk.querySelector('[data-f="own"]'); if (oi) try { oi.focus(); } catch (e) {} return; }
     if (act === 'tdcancel') { d = _gm.draft[key] = _gm.draft[key] || {}; d.ownOpen = false; gmRerender(); return; }
-    if (gmHold(key)) return;                                           // 下面这些都会往聊天记录里写
+    // 下面这些都会往聊天记录里写；手机正在回别的消息时先等一等——只下棋的五子棋除外（这几下都不找 AI）
+    if (!(g.t === 'gomoku' && g.quiet && ['mv', 'undo', 'resign', 'quit', 'again'].indexOf(act) !== -1) && gmHold(key)) return;
     if (act === 'quit') { gmQuit(key); return; }
     if (act === 'again') {
       var c = findContact(key); if (!c) return;
-      var opt = g.t === 'guess' ? { mode: g.role === 'ask' ? 'them' : 'draw', spicy: false } : {};
+      var opt = g.t === 'guess' ? { mode: g.role === 'ask' ? 'them' : 'draw', spicy: false } : (g.t === 'gomoku' ? { quiet: !!g.quiet } : {});   // 再来一局：同一种下法
       gmStart(g.t, c, opt); return;
     }
     if (act === 'mv') { gmGomokuMove(key, parseInt(b.getAttribute('data-x'), 10), parseInt(b.getAttribute('data-y'), 10)); return; }
@@ -9430,7 +9458,8 @@
     // SD 原样（vg-* → gm-*）：棋盘 / 面板 / 账单小票 / 牌 / 猜词卡片 / 快捷问题；卡片底色换成手机的珍珠白
     P + ' .gm-board{margin:0 6px 8px;padding:8px 8px 7px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.06);box-sizing:border-box;color:var(--ink)}',
     P + ' .gm-bh,' + P + ' .gm-bf{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px}',
-    P + ' .gm-bh{margin-bottom:6px}', P + ' .gm-bh span{font-size:11px;opacity:.7}', P + ' .gm-bf{margin-top:7px;flex-wrap:wrap}',
+    P + ' .gm-bh{margin-bottom:6px}', P + ' .gm-bh span{font-size:11px;opacity:.7}',
+    P + ' .gm-qtag{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:rgba(255,255,255,.55);border:1px solid rgba(90,60,30,.18);font-size:10px;font-weight:500;font-style:normal;line-height:16px;vertical-align:1px}', P + ' .gm-bf{margin-top:7px;flex-wrap:wrap}',
     P + ' .gm-gb{display:grid;grid-template-columns:repeat(13,1fr);background:#e2c38a;border-radius:6px;padding:3px}',
     P + ' .gm-c{position:relative;display:block;aspect-ratio:1/1;font-style:normal}',
     P + ' .gm-c::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(80,55,20,.55)}',
@@ -18387,6 +18416,1234 @@
   );
   // <<< fragment:boudoir
 
+  // >>> fragment:read（源文件 apps_read.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4o  阅读（id: read）——12-04 新加（Fan：「一个阅读软件…放几本过了版权期的书进去，用户可以自由下载到本地，还可以一边读一边和 AI 聊天…
+  //       只要把章节名和短短一段正在看的上下文发过去就可以聊，不进入上下文」；划一句「分享给 TA」：「这个太有趣了一定要做」）
+  //  · 书城：公开仓库 books/index.json 里的每一本（书名、作者 / 译者、年代、字数、一句话介绍、大小、「下载」）；按 小说 / 散文 / 诗 / 童话 / 笑话 / 涩涩 分；
+  //    涩涩那几本挂「成人向」（和小剧场的「成人」一个样子）。书单、书都从 jsDelivr 拿（和塔罗、图标包同一个路子：三个域名轮着试，跟着脚本的版本；离线版用 @main）。
+  //  · 书架：下载下来的书存在这台设备的浏览器里（酒馆页面的 IndexedDB，库名 tanuki_phone_books：shelf＝书的目录信息，text＝正文，state＝读到哪、划线、和 AI 聊的），
+  //    所有卡、所有聊天通用，断网也能读；「从这台设备删掉」只删正文，读到哪和划线留着。浏览器不给存（无痕窗口之类）时只在内存里，关掉页面就没了，会说一声。
+  //  · 读：一章一章读；默认左右翻页（CSS 分栏，一屏一页；左右滑 / 底下 ‹ › / 键盘左右键 / 滚轮），也能改成上下滑动；字号、黑体 / 宋体、纸色 / 夜间；记住读到哪一句。
+  //  · 点一句话＝选中（按 。！？…；和换行切句，不用系统的长按选字），冒出一条小栏：划线 / 下一句（连着多选一句）/ 分享给 TA / 问 AI。
+  //  · 分享给 TA：选一个人 → 一条「[分享了《书》章节里的一段：「…」]」攒进和 TA 的私聊（kind 'quote'，带 read:{b,t,a,c,q}，聊天里画成一张书摘小卡，hooks H3），
+  //    不发、不消耗回复；玩家补一句点 ➤ 才发，TA 照常回（消耗 1 次回复）。这条的字就是 TA 看到的；私聊提示词里另加一句请 TA 就着这段字、用自己的口气回（hooks H4）。
+  //    写进正文的聊天记录里也画成小卡（hooks H5，没接就是一行字）。
+  //  · 问 AI（和 AI 聊这本书）：每问一次＝一次 phoneGenerate（消耗 1 次回复），只带书名、作者、章节名、选中那段前后约 400 字、这次的问题、这本书最近几轮聊天；
+  //    不读正文、不带人设，也不进正文的上下文（不注入、不写小黑板、不带围观：noWatch、board:false）。聊的内容存在这台设备上这本书的 state 里。
+  //  · 别的都不找 AI：打开、下载、读、划线、分享（玩家点 ➤ 之前）＝ 0 次。
+  //  宿主要接的几行见 apps_read.hooks.md（APP_ORDER、APPS_ADDED_LATER、聊天里的书摘小卡、私聊提示词那一句、正文里的书摘小卡）。
+  //  测试台：页面上事先放了 VIEW.__readTestHook 才把内部递出去；VIEW.__readFetch 代替 fetch。
+  // ══════════════════════════════════════
+  var RD_APP = '阅读';                       // app 叫什么只改这一行
+  if (typeof APP_ORDER !== 'undefined' && APP_ORDER.indexOf('read') === -1) APP_ORDER.push('read');   // 宿主 APP_ORDER 没写上也能装（hooks H1）
+  var RD_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、图标包、在线版加载器同一个顺序
+  var RD_DB = 'tanuki_phone_books';
+  var RD_IDX_KEY = 'tanuki_phone_books_idx';   // 书单存一份在 localStorage：断网时书城也有东西看
+  var RD_PREF_KEY = 'tanuki_phone_read_pref';  // 字号、翻页方式、字体、背景
+  var RD_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+  var RD_CATS = [['all', '全部'], ['novel', '小说'], ['prose', '散文'], ['poem', '诗'], ['tale', '童话'], ['joke', '笑话'], ['adult', '涩涩']];
+  var RD_HUE = { novel: ['#E8A783', '#A4532F'], prose: ['#AFC98F', '#56794A'], poem: ['#A8BCEB', '#4A5FA6'], tale: ['#F4CC78', '#B98222'], joke: ['#F6A893', '#C2503B'], adult: ['#EB97A9', '#8A1D3B'] };
+  var RD_QMAX = 300;                           // 一次最多选多少字（分享、问 AI）
+  var RD_AROUND = 200;                         // 问 AI：选中那段前后各带多少字
+  var RD_TURNS = 4;                            // 问 AI：带最近几轮
+  var RD_CHAT_MAX = 60, RD_MARK_MAX = 600;
+  var RD_CTRL = /[\u0000-\u0008\u000B-\u001F\u007F\u200B\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+  // 分享出去的那一行（聊天记录里、写进正文的都是这一行字）：认回来画小卡
+  var RD_SHARE_RE = /^\[分享了《([^》\n]{1,60})》([^\n]{0,80}?)里的一段：「([\s\S]+)」\]$/;
+
+  // 界面状态（只在内存里）：
+  // idx＝书单；idxBusy / idxErr；shelf＝{ id: 书的目录信息 }；st＝{ id: 读到哪、划线、聊天 }；dl＝{ id: { busy, pct, err } } 下载中
+  // tab＝书城 / 书架；cat＝书城的分类；openId / book＝正在读的那本（book.chapters 是正文）；ch＝第几章；sents＝这一章的句子；page / pages / W＝翻页
+  // sel＝选中的 { c, a, b }（这一章第 a 到第 b 句）；sheet＝开着的底板（toc / marks / aa / menu）；ask＝问 AI 那一页
+  var _rd = { idx: null, idxBusy: false, idxErr: '', idxP: null, idxTried: false, shelf: null, shelfP: null, st: {}, dl: {}, tab: '', cat: 'all',
+    openId: '', book: null, bookP: null, ch: -1, sents: [], spans: [], page: 0, pages: 1, W: 0, sel: null, sheet: '', shTab: 'toc', menuId: '',
+    saveT: 0, ro: null, rw: 0, rh: 0, pd: null, wheelAt: 0, jump: null, scrollRaf: 0, anchor: null,
+    ask: { busy: false, err: '', ctx: null, from: '', id: '', q: '', pend: '' }, mem: null, dbP: null, pref: null, fetch: null };
+
+  // ─── 小工具 ───
+  function rdTxt(v, max) {
+    if (typeof v === 'number' && isFinite(v)) v = String(v);
+    if (typeof v !== 'string') return '';
+    var s = v.length > max * 2 + 100 ? v.slice(0, max * 2 + 100) : v;
+    s = s.replace(RD_CTRL, ' ').replace(/\s+/g, ' ').trim();
+    if (s.length > max) s = s.slice(0, max - 1) + '…';
+    return s;
+  }
+  function rdInt(v) { var n = Number(v); return isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+  function rdWords(n) { if (!n) return ''; if (n >= 10000) return (Math.round(n / 1000) / 10).toFixed(1).replace(/\.0$/, '') + ' 万字'; return n.toLocaleString('en-US') + ' 字'; }
+  function rdSize(n) { if (!n) return ''; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; return Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function rdTr(tr) { return tr ? (/译$/.test(tr) ? tr : tr + ' 译') : ''; }
+  function rdBy(b) { return [b.author, rdTr(b.tr), b.era].filter(Boolean).join(' · '); }
+  function rdPlain(s) { return String(s == null ? '' : s).replace(/[<>&"'`]/g, ''); }   // 交给宿主 navHtml 的字：转不转义都安全
+  function rdF() {
+    if (_rd.fetch) return _rd.fetch;
+    try { if (typeof VIEW.__readFetch === 'function') return VIEW.__readFetch; } catch (e) {}
+    return typeof fetch === 'function' ? fetch : (VIEW && VIEW.fetch ? VIEW.fetch.bind(VIEW) : null);
+  }
+  function rdLS() { try { return VIEW.localStorage || null; } catch (e) { return null; } }
+  function rdPref() {
+    if (_rd.pref) return _rd.pref;
+    var p = {}; try { var ls = rdLS(), raw = ls ? ls.getItem(RD_PREF_KEY) : null; if (raw) p = JSON.parse(raw) || {}; } catch (e) { p = {}; }
+    _rd.pref = { fs: Math.min(26, Math.max(13, parseInt(p.fs, 10) || 17)), mode: p.mode === 'scroll' ? 'scroll' : 'page',
+      theme: p.theme === 'night' ? 'night' : 'paper', face: p.face === 'serif' ? 'serif' : 'sans', tip: !!p.tip };
+    return _rd.pref;
+  }
+  function rdPrefSave() { try { var ls = rdLS(); if (ls) ls.setItem(RD_PREF_KEY, JSON.stringify(_rd.pref)); } catch (e) {} }
+
+  // ─── 设备上存的（IndexedDB：shelf / text / state 三张表，键＝书的 id）；打不开就只在内存里 ───
+  function rdDb() {
+    if (_rd.dbP) return _rd.dbP;
+    _rd.dbP = new Promise(function (res) {
+      var done = false;
+      var fin = function (db) { if (done) return; done = true; if (!db && !_rd.mem) _rd.mem = { shelf: {}, text: {}, state: {} }; res(db); };
+      try {
+        var idb = VIEW.indexedDB; if (!idb) { fin(null); return; }
+        var rq = idb.open(RD_DB, 1);
+        rq.onupgradeneeded = function () { var db = rq.result; ['shelf', 'text', 'state'].forEach(function (s) { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s); }); };
+        rq.onsuccess = function () {
+          var db = rq.result;
+          try { db.onversionchange = function () { try { db.close(); } catch (e) {} _rd.dbP = null; }; } catch (e) {}
+          fin(db);
+        };
+        rq.onerror = function () { fin(null); };
+        rq.onblocked = function () { fin(null); };
+        setTimeout(function () { fin(null); }, 6000);
+      } catch (e) { fin(null); }
+    });
+    return _rd.dbP;
+  }
+  function rdReq(store, mode, op) {
+    return rdDb().then(function (db) {
+      if (!db) { var r0 = op(null); return r0 && typeof r0 === 'object' && 'result' in r0 ? r0.result : undefined; }
+      return new Promise(function (res, rej) {
+        try {
+          var tx = db.transaction(store, mode), rq = op(tx.objectStore(store));
+          tx.oncomplete = function () { res(rq && 'result' in rq ? rq.result : undefined); };
+          tx.onerror = function () { rej(tx.error || new Error('IndexedDB')); };
+          tx.onabort = function () { rej(tx.error || new Error('IndexedDB abort')); };
+        } catch (e) { rej(e); }
+      });
+    });
+  }
+  function rdClone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  function rdGet(store, key) { return rdReq(store, 'readonly', function (os) { return !os ? { result: rdClone(_rd.mem[store][key]) } : os.get(key); }); }
+  function rdPut(store, key, val) { return rdReq(store, 'readwrite', function (os) { if (!os) { _rd.mem[store][key] = rdClone(val); return null; } return os.put(val, key); }); }
+  function rdDel(store, key) { return rdReq(store, 'readwrite', function (os) { if (!os) { delete _rd.mem[store][key]; return null; } return os['delete'](key); }); }
+  function rdAll(store) { return rdReq(store, 'readonly', function (os) { if (!os) { var m = _rd.mem[store]; return { result: Object.keys(m).map(function (k) { return rdClone(m[k]); }) }; } return os.getAll(); }); }
+
+  function rdStNew() { return { pos: null, pct: 0, marks: [], chat: [], last: 0 }; }
+  function rdStOk(s) {
+    var o = rdStNew(); if (!s || typeof s !== 'object') return o;
+    if (s.pos && s.pos.c >= 0 && s.pos.i >= 0) o.pos = { c: Math.floor(s.pos.c), i: Math.floor(s.pos.i) };
+    o.pct = Math.min(100, Math.max(0, Number(s.pct) || 0));
+    o.marks = Array.isArray(s.marks) ? s.marks.filter(function (m) { return m && m.c >= 0 && m.a >= 0 && m.b >= m.a && typeof m.q === 'string'; }).slice(-RD_MARK_MAX) : [];
+    o.chat = Array.isArray(s.chat) ? s.chat.filter(function (t) { return t && typeof t.q === 'string' && typeof t.a === 'string'; }).slice(-RD_CHAT_MAX) : [];
+    o.last = Number(s.last) || 0;
+    return o;
+  }
+  function rdSt(id) { return _rd.st[id] || (_rd.st[id] = rdStNew()); }
+  function rdStSave(id) { var s = _rd.st[id]; if (!s) return Promise.resolve(); return rdPut('state', id, s).catch(function (e) { console.log('[手机·' + RD_APP + '] 读到哪没存上', e); }); }
+  function rdShelfLoad(force) {
+    if (_rd.shelfP && !force) return _rd.shelfP;
+    _rd.shelfP = Promise.all([rdAll('shelf'), rdAll('state')]).then(function (r) {
+      var o = {}; (r[0] || []).forEach(function (m) { if (m && m.id && RD_ID_RE.test(m.id)) o[m.id] = m; });
+      (r[1] || []).forEach(function (s) { if (s && s.id && RD_ID_RE.test(s.id) && !_rd.st[s.id]) { var x = rdStOk(s); x.id = s.id; _rd.st[s.id] = x; } });
+      _rd.shelf = o; return o;
+    }, function (e) { console.log('[手机·' + RD_APP + '] 书架没读出来', e); _rd.shelf = _rd.shelf || {}; return _rd.shelf; });
+    return _rd.shelfP;
+  }
+
+  // ─── 书单和书：从公开仓库的 books/ 拿 ───
+  function rdUrl(h, path) { return 'https://' + RD_HOSTS[h] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/books/' + path; }
+  // 三个域名轮着试；404＝这一版仓库里还没有（别的域名也一样）；onProg(收到的字节数)；stall 毫秒没收到新东西就换下一个域名
+  async function rdGetFile(path, onProg, stall) {
+    var F = rdF(); if (!F || typeof SCRIPT_REPO === 'undefined' || !SCRIPT_REPO) return { err: 'nofetch' };
+    var last = 'net';
+    for (var h = 0; h < RD_HOSTS.length; h++) {
+      var ctl = typeof AbortController === 'function' ? new AbortController() : null, tm = 0;
+      var arm = function () { if (!ctl) return; clearTimeout(tm); tm = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, stall || 12000); };
+      try {
+        arm();
+        var r = await F(rdUrl(h, path), ctl ? { signal: ctl.signal } : undefined);
+        if (!r || !r.ok) { clearTimeout(tm); if (r && r.status === 404) return { err: '404' }; last = 'http'; continue; }
+        var txt;
+        if (onProg && r.body && typeof r.body.getReader === 'function' && typeof TextDecoder === 'function') {
+          var rd = r.body.getReader(), dec = new TextDecoder('utf-8'), parts = [], got = 0;
+          for (;;) {
+            arm();
+            var chunk = await rd.read(); if (chunk.done) break;
+            got += chunk.value.length; parts.push(dec.decode(chunk.value, { stream: true }));
+            try { onProg(got); } catch (e1) {}
+          }
+          parts.push(dec.decode()); txt = parts.join('');
+        } else txt = await r.text();
+        clearTimeout(tm);
+        return { txt: txt, host: h };
+      } catch (e) { clearTimeout(tm); last = 'net'; }
+    }
+    return { err: last };
+  }
+  function rdIdxOk(j) {
+    var L = Array.isArray(j) ? j : (j && Array.isArray(j.books) ? j.books : null); if (!L) return null;
+    var out = [], seen = {};
+    L.slice(0, 500).forEach(function (b) {
+      if (!b || typeof b !== 'object') return;
+      var id = typeof b.id === 'string' && RD_ID_RE.test(b.id) ? b.id : ''; if (!id || seen[id]) return;
+      seen[id] = 1;
+      var cat = RD_HUE[b.cat] ? b.cat : 'prose';
+      out.push({ id: id, title: rdTxt(b.title, 40) || id, author: rdTxt(b.author, 40), tr: rdTxt(b.translator, 40), era: rdTxt(b.era, 24), cat: cat,
+        intro: rdTxt(b.intro, 80), words: rdInt(b.words), size: rdInt(b.size), n: rdInt(b.chapters), rev: rdTxt(b.rev, 24),
+        file: typeof b.file === 'string' && /^[a-z0-9][a-z0-9-]{1,40}\.json$/.test(b.file) ? b.file : id + '.json',
+        adult: b.adult === true || cat === 'adult' });
+    });
+    return out;
+  }
+  function rdBookOk(j) {
+    if (!j || typeof j !== 'object' || !Array.isArray(j.chapters)) return null;
+    var chs = [];
+    for (var i = 0; i < j.chapters.length && chs.length < 3000; i++) {
+      var c = j.chapters[i]; if (!c || typeof c !== 'object' || typeof c.x !== 'string') continue;
+      var x = c.x.replace(/\r\n?/g, '\n').replace(RD_CTRL, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+      if (!x.trim()) continue;
+      if (x.length > 400000) x = x.slice(0, 400000);
+      chs.push({ t: rdTxt(c.t, 60) || ('第 ' + (chs.length + 1) + ' 章'), x: x });
+    }
+    return chs.length ? { title: rdTxt(j.title, 40), author: rdTxt(j.author, 40), tr: rdTxt(j.translator, 40), chapters: chs } : null;
+  }
+  function rdIdxCacheRead() {
+    try { var ls = rdLS(), raw = ls ? ls.getItem(RD_IDX_KEY) : null; if (!raw) return null; var j = JSON.parse(raw); return rdIdxOk(j && j.list); } catch (e) { return null; }
+  }
+  function rdIdxBook(id) { var L = _rd.idx || []; for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  // 打开 app 才拿书单（这一页拿到过就不再拿；没拿到的，下次打开再试）
+  function rdEnsureIdx(force) {
+    if (!_rd.idx) _rd.idx = rdIdxCacheRead();
+    if (_rd.idxP) return _rd.idxP;
+    if (_rd.idxTried && !force) return Promise.resolve(_rd.idx);
+    _rd.idxBusy = true; _rd.idxErr = '';
+    _rd.idxP = rdGetFile('index.json', null, 10000).then(function (r) {
+      var L = null;
+      if (!r.err) { try { L = rdIdxOk(JSON.parse(r.txt)); } catch (e) { L = null; } }
+      if (L) {
+        _rd.idx = L;
+        try { var ls = rdLS(); if (ls) ls.setItem(RD_IDX_KEY, JSON.stringify({ at: Date.now(), list: L.map(function (b) { return { id: b.id, title: b.title, author: b.author, translator: b.tr, era: b.era, cat: b.cat, intro: b.intro, words: b.words, size: b.size, chapters: b.n, rev: b.rev, file: b.file, adult: b.adult }; }) })); } catch (e2) {}
+      } else _rd.idxErr = r.err === '404' ? '书单还没放上去' : '没拿到书单（可能没网）';
+    }).then(function () {
+      _rd.idxBusy = false; _rd.idxP = null; _rd.idxTried = true;
+      rdRerender();
+      return _rd.idx;
+    });
+    rdRerender();
+    return _rd.idxP;
+  }
+
+  // ─── 下载：整本拿下来，存进这台设备 ───
+  async function rdDownload(id) {
+    var b = rdIdxBook(id); if (!b) return;
+    var d0 = _rd.dl[id]; if (d0 && d0.busy) return;
+    var d = _rd.dl[id] = { busy: true, pct: 0, err: '' };
+    rdRerender();
+    var drawn = 0;
+    var r = await rdGetFile(b.file, function (got) {
+      d.pct = b.size ? Math.min(99, Math.floor(got * 100 / b.size)) : 0;
+      var now = Date.now(); if (now - drawn > 120) { drawn = now; rdDlPaint(id); }
+    }, 20000);
+    if (r.err) { d.busy = false; d.err = r.err === '404' ? '这本书还没放上去' : '没下载下来（网不好？再点一次）'; rdRerender(); return; }
+    var bk = null; try { bk = rdBookOk(JSON.parse(r.txt)); } catch (e) { bk = null; }
+    if (!bk) { d.busy = false; d.err = '下载下来的文件是坏的，过会儿再试'; rdRerender(); return; }
+    var meta = { id: id, title: b.title, author: b.author, tr: b.tr, era: b.era, cat: b.cat, adult: b.adult, words: b.words, size: b.size, rev: b.rev,
+      chs: bk.chapters.map(function (c) { return c.t; }), lens: bk.chapters.map(function (c) { return c.x.length; }), at: Date.now() };
+    try {
+      await rdPut('text', id, { id: id, rev: b.rev, chapters: bk.chapters });
+      await rdPut('shelf', id, meta);
+    } catch (e) {
+      d.busy = false; d.err = '这台设备存不下了，删掉几本再试'; console.log('[手机·' + RD_APP + '] 书没存上', e); rdRerender(); return;
+    }
+    if (!_rd.shelf) _rd.shelf = {};
+    _rd.shelf[id] = meta;
+    if (_rd.book && _rd.book.id === id) _rd.book = null;           // 更新了正文：下次打开重新读
+    delete _rd.dl[id];
+    phoneToast('success', '《' + b.title + '》放进书架了' + (_rd.mem ? '（这个浏览器不让存，关掉页面就没了）' : ''), RD_APP);
+    rdRerender();
+  }
+  function rdDlPaint(id) {
+    var d = _rd.dl[id], root = $('rd-root'); if (!d || !root) return;
+    var b = root.querySelector('.tk-rd-bk[data-id="' + id + '"] .tk-rd-dl'); if (!b) return;
+    b.style.setProperty('--p', d.pct + '%'); var s = b.querySelector('span'); if (s) s.textContent = '下载中 ' + d.pct + '%';
+  }
+  async function rdRemove(id) {
+    var m = _rd.shelf && _rd.shelf[id]; if (!m) return;
+    if (!phoneConfirm('从这台设备上删掉《' + m.title + '》？\n读到哪、划线和聊过的留着，以后重新下载接着读。')) return;
+    try { await rdDel('text', id); await rdDel('shelf', id); } catch (e) { console.log('[手机·' + RD_APP + '] 没删掉', e); }
+    delete _rd.shelf[id];
+    if (_rd.book && _rd.book.id === id) { _rd.book = null; _rd.openId = ''; }
+    phoneToast('info', '《' + m.title + '》从这台设备上删掉了', RD_APP);
+    rdRerender();
+  }
+
+  // ─── 句子：按 。！？…；和换行切；引号、括号跟着前一句 ───
+  var RD_SPLIT_RE = /[^。！？!?；;…]*(?:[。！？!?；;]+|…+)[」』”’）)\]】〉》"']*|[^。！？!?；;…]+$/g;
+  function rdSplit(line) {
+    var s = String(line || ''); if (!s) return [];
+    var m = s.match(RD_SPLIT_RE) || [], out = [];
+    m.forEach(function (x) { if (x) out.push(x); });
+    if (out.join('') !== s) return [s];
+    // 太碎的（只有一个引号、一个字）并进前一句
+    var res = [];
+    out.forEach(function (x) { if (res.length && x.replace(/[\s」』”’）)\]】〉》"'。！？!?；;…]/g, '').length === 0) res[res.length - 1] += x; else res.push(x); });
+    return res;
+  }
+  // 一章 → 每一行（段）的类型和句子；off＝这一句在这一章正文里从第几个字开始
+  function rdParse(x) {
+    var lines = String(x || '').split('\n'), paras = [], sents = [], off = 0;
+    lines.forEach(function (ln, pi) {
+      var k = !ln.trim() ? 'gap' : /^# /.test(ln) ? 'h' : /^> /.test(ln) ? 'pre' : 'p';
+      var body = k === 'h' || k === 'pre' ? ln.slice(2) : ln, at = off + (k === 'h' || k === 'pre' ? 2 : 0);
+      var p = { k: k, s0: sents.length, n: 0, text: body };
+      if (k === 'p' || k === 'pre') {
+        rdSplit(body).forEach(function (t) { sents.push({ p: pi, t: t, off: at }); at += t.length; p.n++; });
+      }
+      paras.push(p);
+      off += ln.length + 1;
+    });
+    return { paras: paras, sents: sents };
+  }
+  function rdSelText(sents, a, b) {
+    var out = '', lastP = -1;
+    for (var i = a; i <= b && i < sents.length; i++) { if (lastP >= 0 && sents[i].p !== lastP) out += '\n'; out += sents[i].t; lastP = sents[i].p; }
+    return out.trim();
+  }
+  function rdLens(meta) { return Array.isArray(meta && meta.lens) ? meta.lens : []; }
+  function rdPctOf(meta, c, off) {
+    var L = rdLens(meta), tot = 0, before = 0;
+    for (var i = 0; i < L.length; i++) { tot += L[i]; if (i < c) before += L[i]; }
+    if (!tot) return 0;
+    return Math.min(100, Math.round((before + Math.max(0, off || 0)) * 1000 / tot) / 10);
+  }
+
+  // ══════ 画面：首页（书城 / 书架）══════
+  function rdRerender() {
+    if (pickOpen() || !isOpen()) return;
+    if (currentScreen === 'read') rdHome();
+    else if (currentScreen === 'readchat') rdAskRender();
+  }
+  function rdGoDesk() { try { if (typeof homeScreen === 'function') { showScreen(homeScreen()); return; } } catch (e) {} showScreen('home'); }
+  function rdCover(b) {
+    var hue = RD_HUE[b.cat] || RD_HUE.prose, t = String(b.title || '').replace(/[《》\s·（）()]/g, '').slice(0, 4);
+    return '<i class="tk-rd-cv" style="--cv1:' + hue[0] + ';--cv2:' + hue[1] + '" aria-hidden="true"><b>' + esc(t) + '</b></i>';
+  }
+  function rdAdultTag(b) { return b.adult ? '<span class="tk-rd-adult">成人向</span>' : ''; }
+  function rdShopCard(b) {
+    var have = _rd.shelf && _rd.shelf[b.id], d = _rd.dl[b.id], upd = !!(have && b.rev && have.rev && have.rev !== b.rev), btn;
+    if (d && d.busy) btn = '<button type="button" class="tk-rd-dl busy" data-rd="noop" style="--p:' + d.pct + '%"><span>下载中 ' + d.pct + '%</span></button>';
+    else if (have && !upd) btn = '<button type="button" class="tk-rd-dl got" data-rd="open" data-id="' + esc(b.id) + '"><span>去读</span></button>';
+    else btn = '<button type="button" class="tk-rd-dl" data-rd="dl" data-id="' + esc(b.id) + '"><span>' + (upd ? '更新' : '下载') + '</span></button>';
+    return '<div class="tk-rd-bk" data-id="' + esc(b.id) + '">' + rdCover(b) +
+      '<div class="tk-rd-bm"><div class="tk-rd-bt"><b>' + esc(b.title) + '</b>' + rdAdultTag(b) + '</div>' +
+      '<small>' + esc(rdBy(b)) + '</small>' + (b.intro ? '<p>' + esc(b.intro) + '</p>' : '') +
+      '<div class="tk-rd-brow"><span class="tk-rd-meta">' + [rdWords(b.words), rdSize(b.size)].filter(Boolean).map(esc).join('<i>·</i>') + '</span>' + btn + '</div>' +
+      (d && d.err ? '<div class="tk-rd-err">' + esc(d.err) + '</div>' : '') + '</div></div>';
+  }
+  function rdShelfRow(m) {
+    var st = _rd.st[m.id], pct = st ? st.pct || 0 : 0, ix = rdIdxBook(m.id), upd = !!(ix && ix.rev && m.rev && ix.rev !== m.rev);
+    var ch = st && st.pos && Array.isArray(m.chs) ? m.chs[st.pos.c] || '' : '';
+    var pTxt = pct >= 100 ? '读完了' : pct > 0 ? '读到 ' + (pct < 10 ? pct.toFixed(1).replace(/\.0$/, '') : Math.floor(pct)) + '%' : '还没开始读';
+    return '<div class="tk-rd-sh" data-rd="read" data-id="' + esc(m.id) + '" role="button" tabindex="0">' + rdCover(m) +
+      '<div class="tk-rd-bm"><div class="tk-rd-bt"><b>' + esc(m.title) + '</b>' + rdAdultTag(m) + (upd ? '<span class="tk-rd-new">有新版</span>' : '') + '</div>' +
+      '<small>' + esc(rdBy(m)) + '</small>' +
+      '<div class="tk-rd-prog"><i style="width:' + Math.max(pct > 0 ? 2 : 0, pct) + '%"></i></div>' +
+      '<div class="tk-rd-shm"><span>' + esc(pTxt) + '</span>' + (ch && pct < 100 ? '<span class="c">' + esc(ch) + '</span>' : '') + '</div></div>' +
+      '<button type="button" class="tk-rd-more" data-rd="menu" data-id="' + esc(m.id) + '" aria-label="更多">' + RD_SV.dots + '</button></div>';
+  }
+  var RD_COST = '看书、下载、划线、分享都不消耗回复；问 AI 每问一次消耗 1 次回复。分享给 TA 的那段先攒在聊天里，你点 ➤ 发出去，TA 照常回。';
+  function rdHome(id) {
+    if (id === 'shop' || id === 'shelf') _rd.tab = id;
+    if (!_rd.shelf) { rdShelfLoad().then(function () { if (currentScreen === 'read' && isOpen()) rdHome(); }); }
+    if (!_rd.idx && !_rd.idxP && !_rd.idxTried) rdEnsureIdx();
+    var shelf = _rd.shelf || {}, mine = Object.keys(shelf).map(function (k) { return shelf[k]; });
+    if (!_rd.tab && _rd.shelf) _rd.tab = mine.length ? 'shelf' : 'shop';
+    var tab = _rd.tab || 'shop';
+    var old = $('rd-root'), keep = old && old.getAttribute('data-tab') === tab ? old.scrollTop : 0;
+    var h = '<div class="tk-rd-tabs"><div class="tk-rd-seg">' +
+      '<button type="button" data-rd="tab" data-t="shop" class="' + (tab === 'shop' ? 'on' : '') + '">书城</button>' +
+      '<button type="button" data-rd="tab" data-t="shelf" class="' + (tab === 'shelf' ? 'on' : '') + '">书架' + (mine.length ? '<i>' + mine.length + '</i>' : '') + '</button></div>';
+    if (tab === 'shop') {
+      var L = _rd.idx || [], cnt = {};
+      L.forEach(function (b) { cnt[b.cat] = (cnt[b.cat] || 0) + 1; });
+      h += '<div class="tk-rd-cats">' + RD_CATS.filter(function (c) { return c[0] === 'all' || cnt[c[0]]; }).map(function (c) {
+        return '<button type="button" data-rd="cat" data-c="' + c[0] + '" class="' + (_rd.cat === c[0] ? 'on' : '') + (c[0] === 'adult' ? ' ad' : '') + '">' + c[1] + '</button>';
+      }).join('') + '</div></div>';
+      if (!L.length) {
+        if (_rd.idxBusy) h += '<div class="tk-rd-empty"><span class="tk-rd-spin"></span><b>正在拿书单…</b></div>';
+        else h += '<div class="tk-rd-empty"><b>' + esc(_rd.idxErr || '还没拿到书单') + '</b><p>等网好一点再点一次。</p><button type="button" class="tk-rd-btn" data-rd="retryidx">再试一次</button></div>';
+      } else {
+        if (_rd.idxErr) h += '<div class="tk-rd-note">' + esc(_rd.idxErr) + '，先给你看上次的书单。</div>';
+        h += '<p class="tk-rd-lead">过了版权期的好书。下载到这台设备上，断网也能读，所有卡通用。</p>';
+        var show = L.filter(function (b) { return _rd.cat === 'all' || b.cat === _rd.cat; });
+        if (!show.length) { _rd.cat = 'all'; show = L; }
+        h += show.map(rdShopCard).join('');
+      }
+    } else {
+      h += '</div>';
+      if (!_rd.shelf) h += '<div class="tk-rd-empty"><span class="tk-rd-spin"></span></div>';
+      else if (!mine.length) h += '<div class="tk-rd-empty"><b>书架还是空的</b><p>去书城挑一本，下载下来就在这里。</p><button type="button" class="tk-rd-btn" data-rd="tab" data-t="shop">去书城</button></div>';
+      else {
+        mine.sort(function (a, b) { var la = (_rd.st[a.id] || {}).last || 0, lb = (_rd.st[b.id] || {}).last || 0; return (lb - la) || ((b.at || 0) - (a.at || 0)); });
+        h += mine.map(rdShelfRow).join('');
+        if (_rd.mem) h += '<div class="tk-rd-note">这个浏览器不让存东西（无痕窗口？），书架上的书关掉页面就没了。</div>';
+      }
+    }
+    h += '<p class="tk-rd-foot">' + esc(RD_COST) + '</p>';
+    body().innerHTML = navHtml(RD_APP, '') + '<div class="tk-rd-page"><div class="tk-rd-root" id="' + NS + '-rd-root" data-tab="' + tab + '">' + h + '</div>' +
+      (_rd.sheet === 'menu' ? rdMenuHtml() : '') + '</div>';
+    var root = $('rd-root'); if (root) { root.scrollTop = keep; root.addEventListener('click', rdClick); root.addEventListener('keydown', rdKeyBtn); }
+    var pg = body().querySelector('.tk-rd-page'); if (pg) pg.addEventListener('click', rdMenuClick);
+    var bk = $('back'); if (bk) bk.addEventListener('click', function () { _rd.sheet = ''; rdGoDesk(); });
+  }
+  function rdMenuHtml() {
+    var m = _rd.shelf && _rd.shelf[_rd.menuId]; if (!m) { _rd.sheet = ''; return ''; }
+    var ix = rdIdxBook(m.id), upd = !!(ix && ix.rev && m.rev && ix.rev !== m.rev);
+    return '<div class="tk-rd-sheet on"><div class="tk-rd-shbg" data-rdm="close"></div><div class="tk-rd-shbox menu"><b class="tk-rd-mt">《' + esc(m.title) + '》</b>' +
+      '<button type="button" data-rdm="read">接着读</button>' +
+      '<button type="button" data-rdm="ask">和 AI 聊这本书</button>' +
+      (upd ? '<button type="button" data-rdm="upd">下载新版（读到哪留着）</button>' : '') +
+      '<button type="button" data-rdm="del" class="warn">从这台设备删掉</button>' +
+      '<button type="button" data-rdm="close" class="quiet">算了</button></div></div>';
+  }
+  function rdMenuClick(e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-rdm]') : null; if (!b) return;
+    var act = b.getAttribute('data-rdm'), id = _rd.menuId;
+    _rd.sheet = ''; _rd.menuId = '';
+    if (act === 'read') rdOpenBook(id);
+    else if (act === 'ask') rdAskFromShelf(id);
+    else if (act === 'upd') { rdHome(); rdDownload(id); }
+    else if (act === 'del') { rdHome(); rdRemove(id); }
+    else rdHome();
+  }
+  function rdClick(e) {
+    var t = e.target; if (!t || !t.closest) return;
+    var b = t.closest('[data-rd]'); if (!b || b.disabled) return;
+    var act = b.getAttribute('data-rd'), id = b.getAttribute('data-id') || '';
+    if (act === 'tab') { _rd.tab = b.getAttribute('data-t') === 'shelf' ? 'shelf' : 'shop'; rdHome(); }
+    else if (act === 'cat') { _rd.cat = b.getAttribute('data-c') || 'all'; rdHome(); var r = $('rd-root'); if (r) r.scrollTop = 0; }
+    else if (act === 'dl') rdDownload(id);
+    else if (act === 'open' || act === 'read') { if (t.closest('[data-rd="menu"]')) return; rdOpenBook(id); }
+    else if (act === 'menu') { e.stopPropagation(); _rd.menuId = id; _rd.sheet = 'menu'; rdHome(); }
+    else if (act === 'retryidx') rdEnsureIdx(true);
+  }
+  function rdKeyBtn(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var t = e.target; if (!t || !t.getAttribute || t.getAttribute('role') !== 'button') return;
+    e.preventDefault(); t.click();
+  }
+
+  // ══════ 读 ══════
+  function rdOpenBook(id, jump) {
+    if (!id) return;
+    if (_rd.openId !== id) { _rd.sel = null; }
+    _rd.openId = id; _rd.jump = jump || null; _rd.sheet = '';
+    showScreen('readbook', id);
+  }
+  // 正文从设备上读出来（这一页读过就留在内存里）
+  function rdLoadBook(id) {
+    if (_rd.book && _rd.book.id === id) return Promise.resolve(_rd.book);
+    if (_rd.bookP && _rd.bookP.id === id) return _rd.bookP.p;
+    var p = Promise.all([rdShelfLoad(), rdGet('text', id), _rd.st[id] ? null : rdGet('state', id)]).then(function (r) {
+      var tx = r[1], meta = (_rd.shelf || {})[id];
+      if (r[2] && !_rd.st[id]) { _rd.st[id] = rdStOk(r[2]); _rd.st[id].id = id; }
+      if (!tx || !Array.isArray(tx.chapters) || !tx.chapters.length || !meta) return null;
+      _rd.book = { id: id, meta: meta, chapters: tx.chapters };
+      return _rd.book;
+    }, function () { return null; }).then(function (b) { _rd.bookP = null; return b; });
+    _rd.bookP = { id: id, p: p };
+    return p;
+  }
+  function rdReader(id) {
+    id = id || _rd.openId;
+    if (!id) { showScreen('read'); return; }
+    _rd.openId = id;
+    if (!_rd.book || _rd.book.id !== id) {
+      body().innerHTML = '<div class="tk-rd-rd ' + (rdPref().theme === 'night' ? 'night' : '') + '"><div class="tk-rd-top"><div class="tk-back" id="' + NS + '-back">‹</div><div class="tk-rd-tt"><b>…</b></div></div><div class="tk-rd-stage"><div class="tk-rd-empty"><span class="tk-rd-spin"></span></div></div></div>';
+      var bk0 = $('back'); if (bk0) bk0.addEventListener('click', function () { showScreen('read', 'shelf'); });
+      rdLoadBook(id).then(function (b) {
+        if (currentScreen !== 'readbook' || _rd.openId !== id) return;
+        if (!b) { phoneToast('info', '这本书不在这台设备上了，去书城重新下载', RD_APP); showScreen('read', 'shop'); return; }
+        rdReaderPaint();
+      });
+      return;
+    }
+    rdReaderPaint();
+  }
+  var RD_SVH = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  var RD_SV = {
+    toc: RD_SVH + '<path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.6" cy="6.5" r=".9" fill="currentColor"/><circle cx="4.6" cy="12" r=".9" fill="currentColor"/><circle cx="4.6" cy="17.5" r=".9" fill="currentColor"/></svg>',
+    ask: RD_SVH + '<path d="M5 18.6V16A7.6 7.6 0 0 1 12 4.5h.4a7.4 7.4 0 0 1 0 14.8H6.2z"/><path d="M9 10.3h6.2M9 13.6h4"/></svg>',
+    mark: RD_SVH + '<path d="M4 19.5h16"/><path d="M7 15.5l9.2-9.2a1.8 1.8 0 0 1 2.5 2.5l-9.2 9.2H7z"/></svg>',
+    unmark: RD_SVH + '<path d="M4 19.5h16"/><path d="M8 7l8 8M16 7l-8 8"/></svg>',
+    more: RD_SVH + '<path d="M12 5.5v13M5.5 12h13"/></svg>',
+    share: RD_SVH + '<path d="M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4z"/></svg>',
+    dots: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5.5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor"/></svg>',
+    book: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 5 7 4.6 3.5 5.2v13c3.5-.6 6.5-.2 8.5 1.3 2-1.5 5-1.9 8.5-1.3v-13C17 4.6 14 5 12 6.5zM12 6.5v13"/></svg>',
+    send: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4.4 4.3 20.6 12 4.4 19.7l2.5-7.7z" fill="currentColor"/></svg>',
+    x: RD_SVH + '<path d="M7 7l10 10M17 7 7 17"/></svg>'
+  };
+  function rdReaderPaint() {
+    var bk = _rd.book; if (!bk) return;
+    var pf = rdPref(), st = rdSt(bk.id), pos = _rd.jump || st.pos || { c: 0, i: 0 };
+    _rd.jump = null;
+    if (!(pos.c >= 0 && pos.c < bk.chapters.length)) pos = { c: 0, i: 0 };
+    var keepSel = _rd.sel && _rd.sel.c === pos.c ? _rd.sel : null;
+    _rd.sel = null; if (_rd.sheet === 'menu') _rd.sheet = '';
+    try { var scr = DOC.querySelector('#' + NS + '-panel .tk-screen'); if (scr) scr.classList.toggle('tk-rdn', pf.theme === 'night'); } catch (e) {}
+    body().innerHTML = '<div class="tk-rd-rd' + (pf.theme === 'night' ? ' night' : '') + (pf.face === 'serif' ? ' serif' : '') + (bk.meta.cat === 'poem' ? ' verse' : '') + '" id="' + NS + '-rd-rd" style="--rd-fs:' + pf.fs + 'px">' +
+      '<div class="tk-rd-top"><div class="tk-back" id="' + NS + '-back">‹</div>' +
+        '<div class="tk-rd-tt"><b>' + esc(bk.meta.title) + '</b><small id="' + NS + '-rd-cht"></small></div>' +
+        '<button type="button" class="tk-rd-ib" data-rd="toc" title="目录和划线" aria-label="目录和划线">' + RD_SV.toc + '</button>' +
+        '<button type="button" class="tk-rd-ib aa" data-rd="aa" title="字号和翻页" aria-label="字号和翻页"><span>A<small>a</small></span></button>' +
+        '<button type="button" class="tk-rd-ib" data-rd="ask" title="和 AI 聊这本书" aria-label="和 AI 聊这本书">' + RD_SV.ask + '</button></div>' +
+      '<div class="tk-rd-stage' + (pf.mode === 'page' ? ' paged' : '') + '" id="' + NS + '-rd-stage" tabindex="0"><div class="tk-rd-flow" id="' + NS + '-rd-flow"></div></div>' +
+      '<div class="tk-rd-foot"><button type="button" class="tk-rd-pg" data-rd="prev" aria-label="' + (pf.mode === 'page' ? '上一页' : '上一章') + '">‹</button>' +
+        '<span id="' + NS + '-rd-pn"></span><button type="button" class="tk-rd-pg" data-rd="next" aria-label="' + (pf.mode === 'page' ? '下一页' : '下一章') + '">›</button></div>' +
+      '<div class="tk-rd-bar" id="' + NS + '-rd-bar" hidden></div>' +
+      '<div class="tk-rd-sheet" id="' + NS + '-rd-sheet"></div>' +
+    '</div>';
+    var root = $('rd-rd'), stg = $('rd-stage');
+    $('back').addEventListener('click', function () { rdSavePos(); rdLeaveReader(); showScreen('read', 'shelf'); });
+    root.addEventListener('click', rdReaderClick);
+    stg.addEventListener('pointerdown', function (e) { if (e.button > 0) return; _rd.pd = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+    stg.addEventListener('pointercancel', function () { _rd.pd = null; });
+    stg.addEventListener('pointerup', rdPointerUp);
+    stg.addEventListener('keydown', rdReaderKey);
+    stg.addEventListener('wheel', function (e) {
+      if (rdPref().mode !== 'page') return;
+      e.preventDefault();
+      var now = Date.now(), d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (Math.abs(d) < 12 || now - _rd.wheelAt < 380) return;
+      _rd.wheelAt = now; if (d > 0) rdNext(); else rdPrev();
+    }, { passive: false });
+    stg.addEventListener('scroll', function () {
+      if (rdPref().mode !== 'scroll' || _rd.scrollRaf) return;
+      _rd.scrollRaf = (VIEW.requestAnimationFrame || setTimeout)(function () {
+        _rd.scrollRaf = 0;
+        if (Date.now() - (_rd.scrollSet || 0) > 150) _rd.anchor = rdCurSentence();   // 程序自己滚过去的那一下不算
+        if (_rd.sel) rdBarShow(); rdFoot(); rdSavePosSoon();
+      });
+    });
+    rdWatchSize(stg);
+    rdLoadChapter(pos.c, pos.i, false);
+    if (keepSel) { _rd.sel = keepSel; rdSelPaint(); rdBarShow(); }
+    try { var ae = DOC.activeElement, pn = $('panel'); if (!ae || ae === DOC.body || (pn && pn.contains(ae))) stg.focus({ preventScroll: true }); } catch (e2) {}   // 玩家在酒馆输入框里打字时不抢
+    if (!pf.tip) { pf.tip = true; rdPrefSave(); phoneToast('info', (pf.mode === 'page' ? '左右滑翻页。' : '') + '点一句话，可以划线、分享给 TA、问 AI', RD_APP); }
+  }
+  function rdLeaveReader() { rdBarHide(); _rd.sel = null; _rd.sheet = ''; if (_rd.ro) { try { _rd.ro.disconnect(); } catch (e) {} _rd.ro = null; } }
+  function rdWatchSize(stg) {
+    if (_rd.ro) { try { _rd.ro.disconnect(); } catch (e) {} _rd.ro = null; }
+    var RO = VIEW.ResizeObserver || (typeof ResizeObserver !== 'undefined' ? ResizeObserver : null); if (!RO) return;
+    _rd.rw = stg.clientWidth; _rd.rh = stg.clientHeight;
+    _rd.ro = new RO(function () {
+      var s = $('rd-stage'); if (!s || !s.isConnected || s.clientWidth < 40 || s.clientHeight < 80) return;   // 手机合上（不显示）时量出来是 0：不管
+      if (Math.abs(s.clientWidth - _rd.rw) < 2 && Math.abs(s.clientHeight - _rd.rh) < 2) return;
+      _rd.rw = s.clientWidth; _rd.rh = s.clientHeight;
+      rdRelayout();
+    });
+    try { _rd.ro.observe(stg); } catch (e) {}
+  }
+  // 一章的 HTML：每一句一个 span（data-i＝这一章第几句），「# 」开头的是小标题，「> 」开头的是题记
+  function rdChapterHtml(bk, c) {
+    var ch = bk.chapters[c], ps = rdParse(ch.x), h = [], n = bk.chapters.length;
+    h.push('<div class="tk-rd-chh"><small>' + (n > 1 ? '第 ' + (c + 1) + ' / ' + n + ' 章' : esc(bk.meta.title)) + '</small><h3>' + esc(ch.t) + '</h3></div>');
+    ps.paras.forEach(function (p) {
+      if (p.k === 'gap') { h.push('<div class="tk-rd-gap"></div>'); return; }
+      if (p.k === 'h') { h.push('<h4 class="tk-rd-h">' + esc(p.text) + '</h4>'); return; }
+      var s = '';
+      for (var i = p.s0; i < p.s0 + p.n; i++) s += '<span class="tk-rd-s" data-i="' + i + '">' + esc(ps.sents[i].t) + '</span>';
+      h.push('<p class="tk-rd-p' + (p.k === 'pre' ? ' pre' : '') + '">' + s + '</p>');
+    });
+    var next = c < n - 1 ? bk.chapters[c + 1].t : '';
+    h.push('<div class="tk-rd-cend">' + (next ? '<button type="button" data-rd="nextch">下一章 · ' + esc(next) + ' ›</button>' : '<p>— 全书完 —</p>') + '</div>');
+    return { html: h.join(''), sents: ps.sents };
+  }
+  function rdLoadChapter(c, i, atEnd) {
+    var bk = _rd.book, flow = $('rd-flow'); if (!bk || !flow) return;
+    rdBarHide(); _rd.sel = null;
+    _rd.ch = c;
+    var out = rdChapterHtml(bk, c);
+    flow.innerHTML = out.html; _rd.sents = out.sents;
+    _rd.spans = Array.prototype.slice.call(flow.querySelectorAll('.tk-rd-s'));
+    rdMarksPaint();
+    var ct = $('rd-cht'); if (ct) ct.textContent = bk.chapters.length > 1 ? bk.chapters[c].t : '';
+    rdLayout();
+    rdGoSentence(i, atEnd);
+  }
+  function rdLayout() {
+    var stg = $('rd-stage'), flow = $('rd-flow'); if (!stg || !flow) return;
+    var pf = rdPref(), W = stg.clientWidth, H = stg.clientHeight, pad = W >= 420 ? 30 : 22;
+    _rd.W = W;
+    if (pf.mode === 'page' && W > 40 && H > 80) {
+      flow.style.cssText = 'width:' + W + 'px;height:' + H + 'px;padding:16px ' + pad + 'px 12px;column-width:' + (W - 2 * pad) + 'px;column-gap:' + (2 * pad) + 'px;column-fill:auto;';
+      _rd.pages = rdPageCount();
+    } else {
+      flow.style.cssText = 'padding:16px ' + pad + 'px 26px;';
+      _rd.pages = 1;
+    }
+  }
+  function rdPageOf(el) {
+    var flow = $('rd-flow'); if (!flow || !el || !_rd.W) return 0;
+    var fr = flow.getBoundingClientRect(), r = el.getClientRects(), x = r.length ? r[0].left : el.getBoundingClientRect().left;
+    return Math.max(0, Math.floor((x - fr.left + 1) / _rd.W));
+  }
+  function rdPageCount() {
+    var flow = $('rd-flow'); if (!flow) return 1;
+    var end = flow.lastElementChild; if (!end) return 1;
+    var fr = flow.getBoundingClientRect(), rs = end.getClientRects(), x = rs.length ? rs[rs.length - 1].left : end.getBoundingClientRect().left;
+    return Math.max(1, Math.floor((x - fr.left + 1) / _rd.W) + 1);
+  }
+  // keep：位置是按某一句定的（换字号、刷新以后接着读），记着的那一句不换；不然＝玩家翻过来的，记这一页第一句
+  function rdGoPage(k, anim, keep) {
+    var flow = $('rd-flow'); if (!flow) return;
+    k = Math.max(0, Math.min(_rd.pages - 1, k)); _rd.page = k;
+    flow.style.transition = anim ? 'transform .26s cubic-bezier(.3,.7,.3,1)' : 'none';
+    flow.style.transform = 'translateX(' + (-k * _rd.W) + 'px)';
+    if (!keep) _rd.anchor = rdCurSentence();
+    rdFoot(); rdSavePosSoon();
+  }
+  // 「读到哪一句」：换字号、换翻页方式、窗口变大变小都按这一句重新找页（不然每换一次往前漂几句）
+  function rdAnchor() {
+    var a = _rd.anchor;
+    if (a == null || !(a >= 0) || a >= _rd.spans.length) return rdCurSentence();
+    if (rdPref().mode === 'page' && _rd.W && rdPageOf(_rd.spans[a]) !== _rd.page) return rdCurSentence();
+    return a;
+  }
+  function rdGoSentence(i, atEnd) {
+    var pf = rdPref(), stg = $('rd-stage');
+    if (pf.mode === 'page') {
+      if (atEnd) { rdGoPage(_rd.pages - 1, false); return; }
+      var ii = Math.max(0, Math.min(_rd.spans.length - 1, i || 0)), el = _rd.spans[ii];
+      _rd.anchor = el ? ii : null;
+      rdGoPage(el && ii > 0 ? rdPageOf(el) : 0, false, true);
+    } else if (stg) {
+      if (atEnd) { stg.scrollTop = 0; _rd.anchor = 0; }
+      else { var e2 = i > 0 ? _rd.spans[Math.min(_rd.spans.length - 1, i)] : null; stg.scrollTop = e2 ? Math.max(0, rdTopIn(e2, stg) - 24) : 0; _rd.anchor = e2 ? Math.min(_rd.spans.length - 1, i) : 0; }
+      _rd.scrollSet = Date.now();
+      rdFoot(); rdSavePosSoon();
+    }
+  }
+  function rdTopIn(el, stg) { return el.getBoundingClientRect().top - stg.getBoundingClientRect().top + stg.scrollTop; }
+  // 这一屏第一句：翻页＝第一个起头在这一页的句子；滑动＝第一个露出来的句子
+  function rdCurSentence() {
+    var S = _rd.spans; if (!S.length) return 0;
+    var lo = 0, hi = S.length - 1, ans = S.length - 1;
+    if (rdPref().mode === 'page') {
+      if (_rd.page === 0) return 0;
+      while (lo <= hi) { var mid = (lo + hi) >> 1; if (rdPageOf(S[mid]) >= _rd.page) { ans = mid; hi = mid - 1; } else lo = mid + 1; }
+      return ans;
+    }
+    var stg = $('rd-stage'); if (!stg) return 0;
+    var top = stg.getBoundingClientRect().top + 4;
+    while (lo <= hi) { var m2 = (lo + hi) >> 1; if (S[m2].getBoundingClientRect().bottom > top) { ans = m2; hi = m2 - 1; } else lo = m2 + 1; }
+    return ans;
+  }
+  function rdRelayout() {
+    var stg = $('rd-stage');
+    if (!_rd.book || !$('rd-flow') || !stg || stg.clientWidth < 40 || stg.clientHeight < 80) return;
+    var i = rdAnchor();
+    rdLayout(); rdGoSentence(i, false);
+    if (_rd.sel) rdBarShow();
+  }
+  function rdFoot() {
+    var pn = $('rd-pn'), bk = _rd.book; if (!pn || !bk) return;
+    var pf = rdPref(), i = rdAnchor(), s = _rd.sents[i], last = _rd.ch === bk.chapters.length - 1;
+    var pct = rdPctOf(bk.meta, _rd.ch, s && i > 0 ? s.off : 0);
+    if (pf.mode === 'page' && last && _rd.page === _rd.pages - 1) pct = 100;
+    var pcs = (pct < 10 ? pct.toFixed(1).replace(/\.0$/, '') : Math.floor(pct)) + '%';
+    pn.textContent = pf.mode === 'page' ? (_rd.page + 1) + ' / ' + _rd.pages + ' 页 · ' + pcs : '全书 ' + pcs;
+    var root = $('rd-rd'); if (!root) return;
+    var pv = root.querySelector('[data-rd="prev"]'), nx = root.querySelector('[data-rd="next"]');
+    if (pv) pv.disabled = _rd.ch === 0 && (pf.mode !== 'page' || _rd.page === 0);
+    if (nx) nx.disabled = last && (pf.mode !== 'page' || _rd.page >= _rd.pages - 1);
+  }
+  function rdSavePosSoon() { clearTimeout(_rd.saveT); _rd.saveT = setTimeout(rdSavePos, 350); }
+  function rdSavePos() {
+    clearTimeout(_rd.saveT);
+    var bk = _rd.book; if (!bk || !$('rd-flow') || _rd.ch < 0) return;
+    var i = rdAnchor(), s = _rd.sents[i], st = rdSt(bk.id), pf = rdPref();
+    st.pos = { c: _rd.ch, i: i };
+    st.pct = rdPctOf(bk.meta, _rd.ch, s && i > 0 ? s.off : 0);
+    if (pf.mode === 'page' && _rd.ch === bk.chapters.length - 1 && _rd.page === _rd.pages - 1) st.pct = 100;
+    st.last = Date.now(); st.id = bk.id;
+    rdStSave(bk.id);
+  }
+  function rdNext() {
+    var bk = _rd.book; if (!bk) return;
+    if (rdPref().mode === 'page' && _rd.page < _rd.pages - 1) { rdBarHide(); _rd.sel = null; rdSelPaint(); rdGoPage(_rd.page + 1, true); return; }
+    if (_rd.ch < bk.chapters.length - 1) { rdLoadChapter(_rd.ch + 1, 0, false); rdSavePosSoon(); }
+  }
+  function rdPrev() {
+    var bk = _rd.book; if (!bk) return;
+    if (rdPref().mode === 'page' && _rd.page > 0) { rdBarHide(); _rd.sel = null; rdSelPaint(); rdGoPage(_rd.page - 1, true); return; }
+    if (_rd.ch > 0) { rdLoadChapter(_rd.ch - 1, 0, rdPref().mode === 'page'); rdSavePosSoon(); }
+  }
+  function rdPointerUp(e) {
+    var d = _rd.pd; _rd.pd = null; if (!d) return;
+    var dx = e.clientX - d.x, dy = e.clientY - d.y, dt = Date.now() - d.t;
+    if (rdPref().mode === 'page' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 1000) { if (dx < 0) rdNext(); else rdPrev(); return; }
+    if (Math.abs(dx) > 9 || Math.abs(dy) > 9 || dt > 800) return;
+    var t = e.target; if (!t || !t.closest) return;
+    if (t.closest('button')) return;
+    var s = t.closest('.tk-rd-s');
+    if (s) { rdSelect(parseInt(s.getAttribute('data-i'), 10)); return; }
+    if (_rd.sel) { rdClearSel(); return; }
+    if (rdPref().mode === 'page') {                                 // 点在空白处：左边一成五往回翻，右边一成五往后翻
+      var stg = $('rd-stage'), r = stg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+      if (x < 0.15) rdPrev(); else if (x > 0.85) rdNext();
+    }
+  }
+  function rdReaderKey(e) {
+    var tg = e.target; if (tg && /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && rdPref().mode === 'page')) { e.preventDefault(); rdNext(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); rdPrev(); }
+    else if (e.key === 'Escape') { if (_rd.sheet) rdSheet(''); else if (_rd.sel) rdClearSel(); }
+  }
+
+  // ─── 选中一句 / 小栏 ───
+  function rdSelect(i) {
+    if (!(i >= 0) || i >= _rd.sents.length) return;
+    if (_rd.sel && _rd.sel.a === i && _rd.sel.b === i) { rdClearSel(); return; }
+    _rd.sel = { c: _rd.ch, a: i, b: i };
+    rdSelPaint(); rdBarShow();
+  }
+  function rdClearSel() { _rd.sel = null; rdSelPaint(); rdBarHide(); }
+  function rdSelPaint() {
+    var s = _rd.sel;
+    _rd.spans.forEach(function (el, k) { var on = !!(s && s.c === _rd.ch && k >= s.a && k <= s.b); if (el.classList.contains('sel') !== on) el.classList.toggle('sel', on); });
+  }
+  function rdMarkHit(st, s) {
+    for (var k = 0; k < st.marks.length; k++) { var m = st.marks[k]; if (m.c === s.c && m.a <= s.a && m.b >= s.b) return m; }
+    return null;
+  }
+  function rdBarShow() {
+    var bar = $('rd-bar'), root = $('rd-rd'), s = _rd.sel; if (!bar || !root || !s || !_rd.book) return;
+    var hit = rdMarkHit(rdSt(_rd.book.id), s), canMore = s.b < _rd.sents.length - 1;
+    bar.innerHTML = '<button type="button" data-rd="mark">' + (hit ? RD_SV.unmark + '<span>取消划线</span>' : RD_SV.mark + '<span>划线</span>') + '</button>' +
+      '<button type="button" data-rd="more"' + (canMore ? '' : ' disabled') + '>' + RD_SV.more + '<span>下一句</span></button>' +
+      '<button type="button" data-rd="share">' + RD_SV.share + '<span>分享给 TA</span></button>' +
+      '<button type="button" data-rd="askq">' + RD_SV.ask + '<span>问 AI</span></button><i class="tk-rd-caret"></i>';
+    bar.hidden = false;
+    // 摆在选中的那几句上面（上面放不下就放下面）
+    var rr = root.getBoundingClientRect(), stg = $('rd-stage'), sr = stg.getBoundingClientRect(), top = Infinity, bot = -Infinity, l = Infinity, rt = -Infinity;
+    for (var k = s.a; k <= s.b; k++) {
+      var el = _rd.spans[k]; if (!el) continue;
+      Array.prototype.forEach.call(el.getClientRects(), function (q) {
+        if (q.right < sr.left + 2 || q.left > sr.right - 2 || q.bottom < sr.top || q.top > sr.bottom) return;
+        top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); l = Math.min(l, q.left); rt = Math.max(rt, q.right);
+      });
+    }
+    var bw = bar.offsetWidth, bh = bar.offsetHeight, below = false, y;
+    if (top === Infinity) { y = sr.bottom - rr.top - bh - 10; }
+    else if (top - rr.top - bh - 12 > sr.top - rr.top) y = top - rr.top - bh - 10;
+    else { below = true; y = Math.min(bot - rr.top + 10, sr.bottom - rr.top - bh - 4); }
+    var cx = top === Infinity ? rr.width / 2 : ((l + rt) / 2 - rr.left);
+    var x = Math.max(8, Math.min(rr.width - bw - 8, cx - bw / 2));
+    bar.style.left = Math.round(x) + 'px'; bar.style.top = Math.round(y) + 'px';
+    bar.classList.toggle('below', below);
+    var car = bar.querySelector('.tk-rd-caret'); if (car) car.style.left = Math.round(Math.max(14, Math.min(bw - 14, cx - x))) + 'px';
+  }
+  function rdBarHide() { var bar = $('rd-bar'); if (bar) { bar.hidden = true; bar.innerHTML = ''; } }
+  function rdExtend() {
+    var s = _rd.sel; if (!s || s.b >= _rd.sents.length - 1) return;
+    if (rdSelText(_rd.sents, s.a, s.b + 1).length > RD_QMAX) { phoneToast('info', '一次最多选 ' + RD_QMAX + ' 个字', RD_APP); return; }
+    s.b++; rdSelPaint();
+    if (rdPref().mode === 'page') { var el = _rd.spans[s.b]; if (el && rdPageOf(el) > _rd.page && rdPageOf(_rd.spans[s.a]) === _rd.page) { /* 下一句在下一页：小栏照旧放在这一页 */ } }
+    rdBarShow();
+  }
+  function rdMarkToggle() {
+    var s = _rd.sel, bk = _rd.book; if (!s || !bk) return;
+    var st = rdSt(bk.id), hit = rdMarkHit(st, s);
+    if (hit) st.marks = st.marks.filter(function (m) { return m !== hit; });
+    else {
+      var a = s.a, b = s.b;
+      st.marks = st.marks.filter(function (m) { if (m.c === s.c && m.b >= a - 0 && m.a <= b) { a = Math.min(a, m.a); b = Math.max(b, m.b); return false; } return true; });
+      var q = rdSelText(_rd.sents, a, b);
+      st.marks.push({ id: 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1000), c: s.c, a: a, b: b, q: q.length > 600 ? q.slice(0, 599) + '…' : q, ct: bk.chapters[s.c].t, at: Date.now() });
+      if (st.marks.length > RD_MARK_MAX) st.marks = st.marks.slice(-RD_MARK_MAX);
+    }
+    st.id = bk.id; rdStSave(bk.id);
+    rdClearSel(); rdMarksPaint();
+  }
+  function rdMarksPaint() {
+    var bk = _rd.book; if (!bk) return;
+    var st = rdSt(bk.id), on = {};
+    st.marks.forEach(function (m) {
+      if (m.c !== _rd.ch) return;
+      var q = rdSelText(_rd.sents, m.a, m.b); if (!q || q.slice(0, 12) !== String(m.q).slice(0, 12)) return;   // 正文更新过、对不上的不画
+      for (var k = m.a; k <= m.b; k++) on[k] = 1;
+    });
+    _rd.spans.forEach(function (el, k) { el.classList.toggle('hl', !!on[k]); });
+  }
+
+  // ─── 底板：目录 / 划线 / 字号 ───
+  function rdSheet(kind) {
+    _rd.sheet = kind; var sh = $('rd-sheet'); if (!sh) return;
+    if (!kind) { sh.className = 'tk-rd-sheet'; sh.innerHTML = ''; var stg = $('rd-stage'); try { if (stg) stg.focus({ preventScroll: true }); } catch (e) {} return; }
+    rdBarHide(); _rd.sel = null; rdSelPaint();
+    var bk = _rd.book, st = rdSt(bk.id), h = '';
+    if (kind === 'toc' || kind === 'marks') {
+      var marks = st.marks.slice().sort(function (x, y) { return (x.c - y.c) || (x.a - y.a); });
+      h = '<div class="tk-rd-shtabs"><button type="button" data-rd="sh" data-k="toc" class="' + (kind === 'toc' ? 'on' : '') + '">目录</button>' +
+        '<button type="button" data-rd="sh" data-k="marks" class="' + (kind === 'marks' ? 'on' : '') + '">划线' + (marks.length ? ' ' + marks.length : '') + '</button></div><div class="tk-rd-shl" id="' + NS + '-rd-shl">';
+      if (kind === 'toc') h += bk.chapters.map(function (c, k) { return '<button type="button" class="tk-rd-tc' + (k === _rd.ch ? ' on' : '') + '" data-rd="goch" data-c="' + k + '"><span>' + esc(c.t) + '</span>' + (k === _rd.ch ? '<small>在读</small>' : '') + '</button>'; }).join('');
+      else if (!marks.length) h += '<div class="tk-rd-shempty">还没有划线。点一句话，再点「划线」。</div>';
+      else h += marks.map(function (m) {
+        return '<div class="tk-rd-mk" data-rd="gomark" data-m="' + esc(m.id) + '" role="button" tabindex="0"><p>' + esc(m.q) + '</p><small>' + esc(bk.chapters[m.c] ? bk.chapters[m.c].t : m.ct || '') + '</small>' +
+          '<button type="button" class="tk-rd-mkx" data-rd="delmark" data-m="' + esc(m.id) + '" aria-label="取消这条划线">' + RD_SV.x + '</button></div>';
+      }).join('');
+      h += '</div>';
+    } else if (kind === 'aa') {
+      var pf = rdPref(), pill = function (k, v, label) { return '<button type="button" data-rd="pf" data-k="' + k + '" data-v="' + v + '" class="' + (pf[k] === v ? 'on' : '') + '">' + label + '</button>'; };
+      h = '<div class="tk-rd-aa">' +
+        '<div class="tk-rd-aar"><span>字号</span><div class="tk-rd-fs"><button type="button" data-rd="fs" data-d="-1" aria-label="字小一点">A−</button><b>' + pf.fs + '</b><button type="button" data-rd="fs" data-d="1" aria-label="字大一点">A+</button></div></div>' +
+        '<div class="tk-rd-aar"><span>翻页</span><div class="tk-rd-pills">' + pill('mode', 'page', '左右翻页') + pill('mode', 'scroll', '上下滑动') + '</div></div>' +
+        '<div class="tk-rd-aar"><span>字体</span><div class="tk-rd-pills">' + pill('face', 'sans', '黑体') + pill('face', 'serif', '宋体') + '</div></div>' +
+        '<div class="tk-rd-aar"><span>背景</span><div class="tk-rd-pills">' + pill('theme', 'paper', '纸色') + pill('theme', 'night', '夜间') + '</div></div></div>';
+    }
+    sh.className = 'tk-rd-sheet on';
+    sh.innerHTML = '<div class="tk-rd-shbg" data-rd="shclose"></div><div class="tk-rd-shbox' + (kind === 'aa' ? ' aa' : '') + '">' + h + '</div>';
+    if (kind === 'toc') { var cur = sh.querySelector('.tk-rd-tc.on'), L = $('rd-shl'); if (cur && L) L.scrollTop = Math.max(0, cur.offsetTop - L.clientHeight / 2 + 20); }
+  }
+  function rdPrefSet(k, v) {
+    var pf = rdPref(), i = rdAnchor();
+    if (k === 'fs') pf.fs = Math.min(26, Math.max(13, pf.fs + v));
+    else pf[k] = v;
+    rdPrefSave();
+    var root = $('rd-rd'); if (!root) return;
+    if (k === 'mode') { _rd.jump = { c: _rd.ch, i: i }; rdReaderPaint(); rdSheet('aa'); return; }
+    root.style.setProperty('--rd-fs', pf.fs + 'px');
+    root.classList.toggle('night', pf.theme === 'night'); root.classList.toggle('serif', pf.face === 'serif');
+    try { var scr = DOC.querySelector('#' + NS + '-panel .tk-screen'); if (scr) scr.classList.toggle('tk-rdn', pf.theme === 'night'); } catch (e) {}
+    rdLayout(); rdGoSentence(i, false);
+    rdSheet('aa');
+  }
+  function rdReaderClick(e) {
+    var t = e.target; if (!t || !t.closest) return;
+    var b = t.closest('[data-rd]'); if (!b || b.disabled) return;
+    var act = b.getAttribute('data-rd'), bk = _rd.book; if (!bk) return;
+    if (act === 'prev') rdPrev();
+    else if (act === 'next') rdNext();
+    else if (act === 'nextch') { if (_rd.ch < bk.chapters.length - 1) { rdLoadChapter(_rd.ch + 1, 0, false); rdSavePosSoon(); } }
+    else if (act === 'toc') rdSheet(_rd.sheet === 'toc' || _rd.sheet === 'marks' ? '' : 'toc');
+    else if (act === 'aa') rdSheet(_rd.sheet === 'aa' ? '' : 'aa');
+    else if (act === 'ask') rdAskFromReader(false);
+    else if (act === 'sh') rdSheet(b.getAttribute('data-k'));
+    else if (act === 'shclose') rdSheet('');
+    else if (act === 'goch') { rdSheet(''); rdLoadChapter(parseInt(b.getAttribute('data-c'), 10) || 0, 0, false); rdSavePosSoon(); }
+    else if (act === 'gomark') {
+      var m = rdMarkById(b.getAttribute('data-m')); if (!m) return;
+      rdSheet(''); if (m.c !== _rd.ch) rdLoadChapter(m.c, m.a, false); else rdGoSentence(m.a, false);
+      _rd.sel = { c: m.c, a: m.a, b: m.b }; rdSelPaint(); rdBarShow(); rdSavePosSoon();
+    }
+    else if (act === 'delmark') {
+      e.stopPropagation();
+      var id = b.getAttribute('data-m'), st = rdSt(bk.id);
+      st.marks = st.marks.filter(function (x) { return x.id !== id; }); st.id = bk.id; rdStSave(bk.id); rdMarksPaint(); rdSheet('marks');
+    }
+    else if (act === 'fs') rdPrefSet('fs', parseInt(b.getAttribute('data-d'), 10) || 0);
+    else if (act === 'pf') rdPrefSet(b.getAttribute('data-k'), b.getAttribute('data-v'));
+    else if (act === 'mark') rdMarkToggle();
+    else if (act === 'more') rdExtend();
+    else if (act === 'share') rdShare();
+    else if (act === 'askq') rdAskFromReader(true);
+  }
+  function rdMarkById(id) { var st = _rd.book ? rdSt(_rd.book.id) : null; if (!st) return null; for (var k = 0; k < st.marks.length; k++) if (st.marks[k].id === id) return st.marks[k]; return null; }
+
+  // ══════ 分享给 TA：攒进和 TA 的私聊（不发、不消耗回复），打开那个私聊 ══════
+  function rdShareText(r) {
+    var ch = r.c && r.c !== r.t ? r.c : '';
+    return '[分享了《' + r.t + '》' + ch + '里的一段：「' + String(r.q).replace(/\s*\n\s*/g, ' / ') + '」]';
+  }
+  function rdShare() {
+    var s = _rd.sel, bk = _rd.book; if (!s || !bk) return;
+    var q = rdSelText(_rd.sents, s.a, s.b); if (q.length > RD_QMAX) q = q.slice(0, RD_QMAX - 1) + '…';
+    var r = { b: bk.id, t: bk.meta.title, a: bk.meta.author || '', c: bk.chapters[s.c].t, q: q };
+    rdSavePos();
+    var empty = '通讯录里还没有人——先在聊天里加个联系人';
+    var ok = pickContact(function (c) { rdShareTo(c, r); }, { title: '分享给谁？会攒进和 TA 的聊天，你补一句再点 ➤ 才发出去', empty: empty, app: RD_APP });
+    if (!ok) phoneToast('info', empty, RD_APP);
+  }
+  async function rdShareTo(c, r) {
+    var m = { sender: 'user', kind: 'quote', text: rdShareText(r), time: hhmm(), d: stampD(), id: phoneUid('u'), read: r };
+    await histAppend(c.id, [m], 1);                     // 攒着：和回车攒一条一样，「攒了几条」同一笔写
+    rdLeaveReader();
+    try { if (typeof chatBackTo === 'function') chatBackTo('readbook', c.id); } catch (e) {}
+    phoneToast('success', '攒进和 ' + c.name + ' 的聊天了，补一句再点 ➤ 发', RD_APP);
+    if (isOpen()) showScreen('chat', c.id);
+  }
+  // 聊天里那张书摘小卡（宿主 msgHtml 认 m.kind === 'quote'，hooks H3；没接就是一条普通文字气泡）
+  function readBubbleHtml(m) {
+    var r = m && m.read; if (!r || !r.q) return '<div class="tk-bub">' + esc((m && m.text) || '') + '</div>';
+    return '<div class="tk-bub tk-skd tk-rd-bub"><div class="tk-rd-bq">' + esc(r.q) + '</div>' +
+      '<div class="tk-rd-bs">' + RD_SV.book + '<span>《' + esc(r.t) + '》' + (r.c && r.c !== r.t ? ' · ' + esc(r.c) : '') + '</span></div></div>';
+  }
+  // 私聊提示词里加的一句（hooks H4）：这一轮{{user}}发的里面有一段书，请 TA 就着这段字本身、用自己的口气回
+  function readChatHint(c, hist) {
+    try {
+      var h = Array.isArray(hist) ? hist : [], got = null;
+      for (var i = h.length - 1; i >= 0 && i >= h.length - 15; i--) {
+        var m = h[i]; if (!m) continue;
+        if (m.sender !== 'user') break;
+        if (m.kind === 'quote' && m.read && m.read.q) { got = m.read; break; }
+      }
+      if (!got) return '';
+      var nm = c && c.name ? c.name : 'TA';
+      return '【{{user}}刚分享的书】{{user}}在读《' + got.t + '》' + (got.a ? '（' + got.a + '）' : '') + '，把其中一段发给了' + nm + '（聊天记录里「分享了《' + got.t + '》…里的一段」那一条）。' +
+        nm + '就着这段字本身回：读到它的第一反应、它让' + nm + '想起的事，或者顺着它和{{user}}说两句；用' + nm + '自己平时说话的口气，像朋友转来一句话时那样接，几句家常话就好。\n\n';
+    } catch (e) { return ''; }
+  }
+  // 写进正文的聊天记录里那一行（hooks H5）：认出「[分享了《…》…里的一段：「…」]」就画成小卡；认不出原样不动
+  function readFloorBub(bb, text) {
+    var mm = String(text || '').match(RD_SHARE_RE); if (!mm || !bb) return;
+    bb.textContent = '';
+    bb.style.whiteSpace = 'normal';
+    var q = DOC.createElement('div');
+    q.textContent = mm[3];
+    q.style.cssText = 'font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",STSong,serif;line-height:1.75;padding:1px 0 1px 9px;border-left:2px solid currentColor;opacity:.95';
+    var s = DOC.createElement('div');
+    s.textContent = '📖 《' + mm[1] + '》' + (mm[2] ? ' · ' + mm[2] : '');
+    s.style.cssText = 'margin-top:6px;font-size:11px;opacity:.68;letter-spacing:.02em';
+    bb.appendChild(q); bb.appendChild(s);
+  }
+
+  // ══════ 问 AI：和 AI 聊这本书（每问一次＝一次回复；不进正文）══════
+  // 上下文：选中那段（没选就是这一屏第一句）前后各 RD_AROUND 字
+  function rdCtxOf(bk, c, a, b, withQuote) {
+    var ch = bk.chapters[c]; if (!ch) return null;
+    var ps = rdParse(ch.x), S = ps.sents, x = ch.x;
+    a = Math.max(0, Math.min(S.length - 1, a || 0)); b = Math.max(a, Math.min(S.length - 1, b == null ? a : b));
+    var st = S.length ? S[a].off : 0, en = S.length ? S[b].off + S[b].t.length : 0;
+    var from = Math.max(0, st - (withQuote ? RD_AROUND : RD_AROUND / 2)), to = Math.min(x.length, withQuote ? en + RD_AROUND : st + RD_AROUND * 1.5);
+    var around = (from > 0 ? '……' : '') + x.slice(from, to).replace(/^# /gm, '').replace(/^> /gm, '').trim() + (to < x.length ? '……' : '');
+    return { c: c, ct: ch.t, q: withQuote ? rdSelText(S, a, b) : '', around: around, a: a, b: b };
+  }
+  function rdAskFromReader(withSel) {
+    var bk = _rd.book; if (!bk) return;
+    var s = withSel ? _rd.sel : null, i = rdAnchor();
+    var ctx = s ? rdCtxOf(bk, s.c, s.a, s.b, true) : rdCtxOf(bk, _rd.ch, i, i, false);
+    rdSavePos(); rdLeaveReader();
+    _rd.ask.ctx = ctx; _rd.ask.id = bk.id; _rd.ask.from = 'readbook'; _rd.ask.err = '';
+    if (s && !_rd.ask.q) _rd.ask.q = '';
+    showScreen('readchat', bk.id);
+  }
+  function rdAskFromShelf(id) {
+    _rd.ask.id = id; _rd.ask.from = 'read'; _rd.ask.ctx = null; _rd.ask.err = '';
+    rdLoadBook(id).then(function (bk) {
+      if (!bk) { phoneToast('info', '这本书不在这台设备上了', RD_APP); return; }
+      var st = rdSt(id), pos = st.pos || { c: 0, i: 0 };
+      _rd.ask.ctx = rdCtxOf(bk, Math.min(pos.c, bk.chapters.length - 1), pos.i, pos.i, false);
+      showScreen('readchat', id);
+    });
+  }
+  function rdAskRender(id) {
+    id = id || _rd.ask.id;
+    var bk = _rd.book && _rd.book.id === id ? _rd.book : null;
+    if (!bk) {
+      if (!id) { showScreen('read'); return; }
+      rdLoadBook(id).then(function (b) { if (currentScreen !== 'readchat') return; if (!b) { showScreen('read', 'shelf'); return; } if (!_rd.ask.ctx) { var st = rdSt(id), pos = st.pos || { c: 0, i: 0 }; _rd.ask.ctx = rdCtxOf(b, Math.min(pos.c, b.chapters.length - 1), pos.i, pos.i, false); } rdAskRender(id); });
+      body().innerHTML = navHtml('和 AI 聊这本书', '') + '<div class="tk-rd-page"><div class="tk-rd-root"><div class="tk-rd-empty"><span class="tk-rd-spin"></span></div></div></div>';
+      return;
+    }
+    _rd.ask.id = id;
+    var st = rdSt(id), ctx = _rd.ask.ctx, A = _rd.ask;
+    var oldLog = $('rd-alog'), stick = !oldLog || oldLog.scrollHeight - oldLog.scrollTop - oldLog.clientHeight < 40, keepTop = oldLog ? oldLog.scrollTop : 0;
+    var h = '<div class="tk-rd-ask"><div class="tk-rd-alog" id="' + NS + '-rd-alog">';
+    if (ctx) h += '<div class="tk-rd-actx"><small>' + (ctx.q ? '划出来的这段 · ' : '读到这里 · ') + esc(ctx.ct) + '</small><div class="tk-rd-actq' + (ctx.q ? '' : ' dim') + '">' + esc(ctx.q || ctx.around.replace(/\s*\n\s*/g, ' ').slice(0, 120) + '…') + '</div></div>';
+    h += '<p class="tk-rd-anote">AI 读过这本书。每问一次消耗 1 次回复；聊的内容只留在这本书里，不写进正文。</p>';
+    var lastRef = '';
+    st.chat.forEach(function (t) {
+      var ref = t.sq ? (t.ct || '') + '|' + t.sq : '', showRef = ref && ref !== lastRef; lastRef = ref;
+      h += '<div class="tk-rd-q">' + (showRef ? '<small>' + esc(t.ct || '') + ' · 「' + esc(t.sq.length > 24 ? t.sq.slice(0, 23) + '…' : t.sq) + '」</small>' : '') + '<span>' + esc(t.q) + '</span></div>' +
+        '<div class="tk-rd-a"><i>' + RD_SV.book + '</i><span>' + esc(t.a) + '</span></div>';
+    });
+    if (A.busy) h += '<div class="tk-rd-q pend"><span>' + esc(A.pend) + '</span></div><div class="tk-rd-a"><i>' + RD_SV.book + '</i><span class="tk-rd-dots"><b></b><b></b><b></b></span></div>';
+    else if (A.err) h += '<div class="tk-rd-aerr"><span>' + esc(A.err) + '</span>' + (A.pend ? '<button type="button" data-rd="aretry">再问一次</button>' : '') + '</div>';
+    if (st.chat.length && !A.busy) h += '<button type="button" class="tk-rd-aclr" data-rd="aclear">清空这本书的聊天</button>';
+    h += '</div>';
+    var chips = ctx && ctx.q ? ['这段在说什么', '为什么这么写', '你怎么看这段'] : ['这一章讲了什么', '这本书好在哪', '作者是个怎样的人'];
+    h += '<div class="tk-rd-abar"><div class="tk-rd-chips">' + chips.map(function (c) { return '<button type="button" data-rd="chip">' + esc(c) + '</button>'; }).join('') + '</div>' +
+      '<div class="tk-rd-ain"><textarea id="' + NS + '-rd-aq" rows="1" maxlength="300" placeholder="想问什么都行" autocomplete="off" name="tk-rd-aq">' + esc(A.q || '') + '</textarea>' +
+      '<button type="button" class="tk-rd-asend' + (A.busy ? ' busy' : '') + '" data-rd="asend" aria-label="问 AI（消耗 1 次回复）" title="问 AI（消耗 1 次回复）">' + RD_SV.send + '</button></div></div></div>';
+    body().innerHTML = navHtml('和 AI 聊这本书', rdPlain('《' + bk.meta.title + '》')) + h;
+    var log = $('rd-alog'); if (log) log.scrollTop = stick ? log.scrollHeight : keepTop;
+    var bkb = $('back'); if (bkb) bkb.addEventListener('click', function () {
+      var q0 = $('rd-aq'); if (q0) A.q = q0.value;
+      if (A.from === 'readbook') { _rd.jump = null; rdOpenBook(id); } else showScreen('read', 'shelf');
+    });
+    var askEl = body().querySelector('.tk-rd-ask'); if (askEl) askEl.addEventListener('click', rdAskClick);
+    var ta = $('rd-aq');
+    if (ta) {
+      var fit = function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 88) + 'px'; };
+      ta.addEventListener('input', function () { A.q = ta.value; fit(); });
+      ta.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); rdAskSend(); } });
+      fit();
+    }
+  }
+  function rdAskClick(e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-rd]') : null; if (!b || b.disabled) return;
+    var act = b.getAttribute('data-rd');
+    if (act === 'chip') { var ta = $('rd-aq'); if (ta) { ta.value = b.textContent; _rd.ask.q = ta.value; ta.focus(); } }
+    else if (act === 'asend') rdAskSend();
+    else if (act === 'aretry') rdAskSend(_rd.ask.pend);
+    else if (act === 'aclear') {
+      if (!phoneConfirm('清空和 AI 聊这本书的记录？')) return;
+      var st = rdSt(_rd.ask.id); st.chat = []; st.id = _rd.ask.id; rdStSave(_rd.ask.id); _rd.ask.err = ''; rdAskRender();
+    }
+  }
+  function rdAskPrompt(bk, ctx, q, turns) {
+    var m = bk.meta, by = [m.author, rdTr(m.tr)].filter(Boolean).join('，');
+    var p = '你在和一位正在读书的朋友聊天。你读过这本书，熟悉它的内容、作者和成书的年代。\n\n' +
+      '【书】《' + m.title + '》' + (by ? '（' + by + '）' : '') + '\n' +
+      (ctx ? '【对方读到的地方】' + ctx.ct + '\n【这一段前后的原文】\n' + ctx.around + '\n' + (ctx.q ? '【对方划出来的那一段】\n「' + ctx.q + '」\n' : '') : '') + '\n' +
+      (turns.length ? '【你们刚才聊的】\n' + turns.map(function (t) { return '对方：' + t.q + '\n你：' + t.a; }).join('\n') + '\n\n' : '') +
+      '【对方这次说】\n' + q + '\n\n' +
+      '【怎么回】\n' +
+      '- 像读过这本书的朋友坐在旁边接话：口语，先说你的看法和感受，需要时补一点背景、典故或字句的意思\n' +
+      '- 三五句话，150 字上下；想引原文就短短引一句\n' +
+      '- 后面的情节：对方问到就照实说，对方没问就留给对方自己读\n' +
+      '- 从回答的第一句话直接写起';
+    return p;
+  }
+  async function rdAskSend(again) {
+    var A = _rd.ask, id = A.id, bk = _rd.book && _rd.book.id === id ? _rd.book : null; if (!bk || A.busy) return;
+    var ta = $('rd-aq'), q = String(again || (ta ? ta.value : A.q) || '').trim().slice(0, 300);
+    if (!q) { if (ta) ta.focus(); return; }
+    if (generating) { A.err = '手机正忙（有人在回消息），等它忙完再问一次。'; A.pend = q; rdAskRender(); return; }
+    var st = rdSt(id), ctx = A.ctx, turns = st.chat.slice(-RD_TURNS);
+    A.busy = true; A.err = ''; A.pend = q; if (!again) { A.q = ''; if (ta) ta.value = ''; }
+    generating = true;
+    rdAskRender();
+    var raw = '';
+    try {
+      raw = await phoneGenerate(rdAskPrompt(bk, ctx, q, turns), { raw: true, noWatch: true, board: false, feature: RD_APP + ' · 聊《' + bk.meta.title + '》' });
+    } catch (e) { raw = ''; console.log('[手机·' + RD_APP + '] 问 AI 出错', e); }
+    finally { generating = false; }
+    var a = String(raw || '').replace(/^\s*(你|AI|回答|答)\s*[:：]\s*/, '').trim();
+    if (a.length > 900) a = a.slice(0, 899) + '…';
+    A.busy = false;
+    if (a) {
+      st.chat.push({ q: q, a: a, ct: ctx ? ctx.ct : '', sq: ctx && ctx.q ? (ctx.q.length > 60 ? ctx.q.slice(0, 59) + '…' : ctx.q) : '', at: Date.now() });
+      if (st.chat.length > RD_CHAT_MAX) st.chat = st.chat.slice(-RD_CHAT_MAX);
+      st.id = id; rdStSave(id); A.pend = '';
+    } else A.err = 'AI 没回（可能卡住了；要是 AI 不肯说，手机会弹出它的原话）';
+    if (currentScreen === 'readchat' && isOpen()) rdAskRender();
+  }
+
+  // ─── 桌面图标（珍珠果冻感那一套；@ 是 id 占位，宿主 iconHtml 换成唯一前缀）：矢车菊蓝到靛青的底，一本摊开的书，粉色书签带垂下来；
+  //     书页上的字行在小号里藏掉（class="d"）
+  var RD_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#B7CCFF"/><stop offset=".55" stop-color="#7B93EE"/><stop offset="1" stop-color="#3F52C2"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#EEF1FF"/></linearGradient>' +
+    '<linearGradient id="@q" x1=".8" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F1EEFB"/></linearGradient>' +
+    '<linearGradient id="@r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFA3B8"/><stop offset="1" stop-color="#EC5C80"/></linearGradient></defs>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/>' +
+    '<ellipse cx="30" cy="48.6" rx="15" ry="2.4" fill="#1B2470" opacity=".24"/>' +
+    '<path d="M11.2 18.6V43c6.8-1.1 13.4-.3 18.8 2.9 5.4-3.2 12-4 18.8-2.9V18.6z" fill="#2F3FA8"/>' +
+    '<path d="M30 19.4c-4.6-2.8-10.6-3.4-16.6-2.2V41c6-1.1 12-.4 16.6 2.4z" fill="url(#@p)"/>' +
+    '<path d="M30 19.4c4.6-2.8 10.6-3.4 16.6-2.2V41c-6-1.1-12-.4-16.6 2.4z" fill="url(#@q)"/>' +
+    '<path d="M30 19.4v24" stroke="#C7CFF2" stroke-width=".9"/>' +
+    '<g class="d" fill="none" stroke="#B9C3EE" stroke-width="1.3" stroke-linecap="round"><path d="M17 23.2c3.2-.6 6.6-.3 9.6.9M17 27.4c3.2-.6 6.6-.3 9.6.9M17 31.6c3.2-.6 6.6-.3 9.6.9M17 35.8c2.2-.4 4.4-.3 6.4.3"/>' +
+    '<path d="M33.4 24.1c3-1.2 6.4-1.5 9.6-.9M33.4 28.3c3-1.2 6.4-1.5 9.6-.9"/></g>' +
+    '<path d="M38.2 17.6v21.2l2.5-2.3 2.5 2.3V17.4c-1.7-.2-3.4-.1-5 .2z" fill="url(#@r)"/>' +
+    '<ellipse cx="18.6" cy="20.4" rx="2.8" ry="1.1" fill="#fff" transform="rotate(-12 18.6 20.4)"/>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+
+  // ─── 注册 ───
+  registerApp({
+    id: 'read', name: RD_APP, color: 'linear-gradient(135deg,#B7CCFF,#3F52C2)', icon: RD_ICON,
+    open: function () {
+      _rd.sheet = '';
+      if (_rd.idxErr && !_rd.idxP) _rd.idxTried = false;       // 上次没拿到书单：这次打开再试
+      rdShelfLoad(); rdEnsureIdx();
+      showScreen('read');
+    }
+  });
+  registerScreen('read', rdHome);
+  registerScreen('readbook', rdReader);
+  registerScreen('readchat', rdAskRender);
+
+  APP_CSS.push(
+    // ── 首页：书城 / 书架 ──
+    P + ' .tk-rd-page{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;--rd-ind:#4057C9;--rd-ind2:#7C93F0;--rd-cream:#FBF7EE;--rd-card:#FFFDF8;--rd-line:rgba(64,87,201,.10)}',
+    P + ' .tk-rd-root{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:8px 10px 8px;padding:0 0 12px;border-radius:14px;background:var(--rd-cream);color:var(--ink);box-shadow:0 6px 18px rgba(40,46,110,.13);scrollbar-width:thin}',
+    P + ' .tk-rd-tabs{position:sticky;top:0;z-index:3;padding:10px 10px 8px;background:rgba(251,247,238,.97);box-shadow:0 6px 8px -8px rgba(40,46,110,.25)}',
+    P + ' .tk-rd-seg{display:flex;gap:3px;padding:3px;border-radius:11px;background:rgba(64,87,201,.08)}',
+    P + ' .tk-rd-seg button{flex:1;height:30px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--ink2);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px}',
+    P + ' .tk-rd-seg button.on{background:#fff;color:var(--rd-ind);box-shadow:0 1px 4px rgba(40,46,110,.14)}',
+    P + ' .tk-rd-seg button i{font-style:normal;min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:rgba(64,87,201,.12);color:var(--rd-ind);font-size:10.5px;line-height:17px}',
+    P + ' .tk-rd-cats{display:flex;gap:4px;margin-top:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}', P + ' .tk-rd-cats::-webkit-scrollbar{display:none}',
+    P + ' .tk-rd-cats button{flex:1 0 auto;min-width:38px;height:26px;padding:0 6px;border-radius:999px;border:1px solid rgba(64,87,201,.16);background:#fff;color:var(--ink2);font:inherit;font-size:12px;cursor:pointer;line-height:1}',
+    P + ' .tk-rd-cats button.on{background:var(--rd-ind);border-color:var(--rd-ind);color:#fff;font-weight:600}',
+    P + ' .tk-rd-cats button.ad:not(.on){color:#A3243C;border-color:rgba(163,36,60,.22)}', P + ' .tk-rd-cats button.ad.on{background:#A3243C;border-color:#A3243C}',
+    P + ' .tk-rd-lead{margin:4px 14px 8px;font-size:11.5px;line-height:1.6;color:var(--ink2)}',
+    P + ' .tk-rd-foot{margin:12px 16px 2px;text-align:center;font-size:10.5px;line-height:1.65;color:var(--ink3)}',
+    P + ' .tk-rd-note{margin:6px 10px 8px;padding:7px 10px;border-radius:10px;font-size:11.5px;line-height:1.5;background:rgba(217,164,65,.14);color:#7A5418}',
+    P + ' .tk-rd-empty{text-align:center;padding:26px 18px 16px;display:flex;flex-direction:column;align-items:center;gap:8px}',
+    P + ' .tk-rd-empty b{font-size:13.5px;color:var(--ink)}', P + ' .tk-rd-empty p{margin:0;font-size:12px;line-height:1.7;color:var(--ink2)}',
+    P + ' .tk-rd-btn{border:0;border-radius:999px;padding:9px 18px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--rd-ind2),var(--rd-ind));box-shadow:0 2px 8px rgba(64,87,201,.3)}',
+    P + ' .tk-rd-spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid rgba(64,87,201,.2);border-top-color:#4057C9;animation:' + NS + '-rdspin .8s linear infinite}',
+    '@keyframes ' + NS + '-rdspin{to{transform:rotate(360deg)}}',
+    // 一本书（书城）/ 书架上的一行
+    P + ' .tk-rd-bk,' + P + ' .tk-rd-sh{display:flex;align-items:flex-start;gap:11px;margin:0 10px 8px;padding:11px 11px 10px;background:var(--rd-card);border:1px solid var(--rd-line);border-radius:13px;box-shadow:0 1px 3px rgba(40,46,110,.05);min-width:0}',
+    P + ' .tk-rd-sh{align-items:center;cursor:pointer}', P + ' .tk-rd-sh:active{transform:scale(.99)}',
+    P + ' .tk-rd-sh:focus-visible{outline:2px solid var(--rd-ind2);outline-offset:1px}',
+    P + ' .tk-rd-cv{flex:none;position:relative;width:42px;height:58px;border-radius:3px 7px 7px 3px;display:flex;align-items:center;justify-content:center;font-style:normal;overflow:hidden;' +
+      'background:linear-gradient(160deg,var(--cv1),var(--cv2));box-shadow:inset 3px 0 0 rgba(0,0,0,.14),inset 4px 0 0 rgba(255,255,255,.18),0 2px 5px rgba(40,30,20,.22)}',
+    P + ' .tk-rd-cv::after{content:"";position:absolute;left:0;right:0;top:0;height:45%;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0));pointer-events:none}',
+    P + ' .tk-rd-cv b{writing-mode:vertical-rl;white-space:nowrap;font-size:10.5px;font-weight:700;letter-spacing:1px;color:#FFFBF2;text-shadow:0 1px 2px rgba(0,0,0,.28);max-height:50px;overflow:hidden;line-height:1.15;padding-left:3px}',
+    P + ' .tk-rd-bm{flex:1;min-width:0}',
+    P + ' .tk-rd-bt{display:flex;align-items:center;gap:6px;min-width:0}',
+    P + ' .tk-rd-bt b{font-size:14px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+    P + ' .tk-rd-adult{flex:none;padding:0 6px;border-radius:5px;font-size:10px;line-height:16px;font-weight:600;background:rgba(163,36,60,.10);color:#A3243C}',
+    P + ' .tk-rd-new{flex:none;padding:0 6px;border-radius:5px;font-size:10px;line-height:16px;font-weight:600;background:rgba(64,87,201,.12);color:var(--rd-ind)}',
+    P + ' .tk-rd-bm small{display:block;margin-top:2px;font-size:11px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-rd-bm p{margin:5px 0 0;font-size:12px;line-height:1.55;color:#4a4036;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    P + ' .tk-rd-brow{display:flex;align-items:center;gap:8px;margin-top:7px}',
+    P + ' .tk-rd-meta{flex:1;min-width:0;font-size:10.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}', P + ' .tk-rd-meta i{font-style:normal;margin:0 5px;opacity:.7}',
+    P + ' .tk-rd-dl{flex:none;position:relative;overflow:hidden;min-width:58px;height:27px;padding:0 12px;border-radius:999px;border:0;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--rd-ind2),var(--rd-ind));box-shadow:0 2px 6px rgba(64,87,201,.28)}',
+    P + ' .tk-rd-dl span{position:relative}',
+    P + ' .tk-rd-dl.got{background:#fff;color:var(--rd-ind);border:1px solid rgba(64,87,201,.35);box-shadow:none}',
+    P + ' .tk-rd-dl.busy{cursor:default;color:var(--rd-ind);background:rgba(64,87,201,.10);box-shadow:none;font-weight:600}',
+    P + ' .tk-rd-dl.busy::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);background:rgba(64,87,201,.22);transition:width .2s}',
+    P + ' .tk-rd-dl:active{transform:scale(.97)}',
+    P + ' .tk-rd-err{margin-top:5px;font-size:11px;color:#B5424F}',
+    P + ' .tk-rd-prog{height:3px;margin-top:8px;border-radius:2px;background:rgba(64,87,201,.12);overflow:hidden}', P + ' .tk-rd-prog i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--rd-ind2),var(--rd-ind))}',
+    P + ' .tk-rd-shm{display:flex;gap:8px;margin-top:5px;font-size:10.5px;color:var(--ink2);min-width:0}', P + ' .tk-rd-shm .c{color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+    P + ' .tk-rd-more{flex:none;width:30px;height:30px;border-radius:50%;border:0;background:none;color:var(--ink3);cursor:pointer;display:flex;align-items:center;justify-content:center}', P + ' .tk-rd-more:hover{background:rgba(0,0,0,.05)}',
+    // 底下弹出来的板（书架的「⋯」、读书时的目录 / 划线 / 字号）
+    P + ' .tk-rd-sheet{display:none}', P + ' .tk-rd-sheet.on{display:flex;position:absolute;top:0;left:0;right:0;bottom:0;z-index:30;flex-direction:column;justify-content:flex-end}',
+    P + ' .tk-rd-shbg{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(20,22,50,.32)}',
+    P + ' .tk-rd-shbox{position:relative;margin:0 8px 8px;padding:10px 10px 10px;border-radius:18px;background:#FBF7EE;box-shadow:0 -4px 24px rgba(20,22,60,.25);max-height:76%;display:flex;flex-direction:column;animation:' + NS + '-rdup .18s ease-out;color:#2a221a}',
+    P + ' .tk-rd-shbox.menu{padding:14px 12px 10px;gap:7px;text-align:center}',
+    P + ' .tk-rd-mt{display:block;font-size:14px;color:#2a221a;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-rd-shbox.menu button{height:38px;border-radius:999px;border:1px solid rgba(64,87,201,.18);background:#fff;color:#4057C9;font:inherit;font-size:13px;cursor:pointer}',
+    P + ' .tk-rd-shbox.menu button.warn{color:#B5424F;border-color:rgba(181,66,79,.25)}', P + ' .tk-rd-shbox.menu button.quiet{border:0;background:none;color:#6a5d50}',
+    '@keyframes ' + NS + '-rdup{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}',
+    P + ' .tk-rd-shtabs{display:flex;gap:3px;padding:3px;border-radius:11px;background:rgba(64,87,201,.08);flex:none;margin-bottom:6px}',
+    P + ' .tk-rd-shtabs button{flex:1;height:30px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;font-weight:600;color:#6a5d50;cursor:pointer}',
+    P + ' .tk-rd-shtabs button.on{background:#fff;color:#4057C9;box-shadow:0 1px 4px rgba(40,46,110,.14)}',
+    P + ' .tk-rd-shl{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:2px}',
+    P + ' .tk-rd-tc{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:9px 10px;border:0;border-radius:9px;background:none;font:inherit;font-size:13px;color:#2a221a;cursor:pointer}',
+    P + ' .tk-rd-tc span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', P + ' .tk-rd-tc:hover{background:rgba(64,87,201,.06)}',
+    P + ' .tk-rd-tc.on{color:#4057C9;font-weight:700;background:rgba(64,87,201,.08)}', P + ' .tk-rd-tc small{flex:none;font-size:10.5px;font-weight:600}',
+    P + ' .tk-rd-mk{position:relative;padding:9px 34px 9px 11px;border-radius:10px;background:#fff;border:1px solid rgba(64,87,201,.10);cursor:pointer;margin-bottom:4px}',
+    P + ' .tk-rd-mk p{margin:0;font-size:12.5px;line-height:1.65;color:#2a221a;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;text-decoration:underline;text-decoration-color:rgba(224,122,95,.75);text-decoration-thickness:1.5px;text-underline-offset:4px}',
+    P + ' .tk-rd-mk small{display:block;margin-top:4px;font-size:10.5px;color:#a2978b}',
+    P + ' .tk-rd-mkx{position:absolute;right:4px;top:5px;width:28px;height:28px;border:0;border-radius:50%;background:none;color:#a2978b;cursor:pointer;display:flex;align-items:center;justify-content:center}', P + ' .tk-rd-mkx svg{width:15px;height:15px}',
+    P + ' .tk-rd-shempty{padding:22px 12px;text-align:center;font-size:12px;color:#8a7d70;line-height:1.7}',
+    P + ' .tk-rd-aa{display:flex;flex-direction:column;gap:12px;padding:8px 6px 6px}',
+    P + ' .tk-rd-aar{display:flex;align-items:center;gap:10px}', P + ' .tk-rd-aar>span{flex:none;width:34px;font-size:12px;color:#6a5d50}',
+    P + ' .tk-rd-fs{flex:1;display:flex;align-items:center;gap:10px}', P + ' .tk-rd-fs b{flex:1;text-align:center;font-size:14px;color:#2a221a;font-variant-numeric:tabular-nums}',
+    P + ' .tk-rd-fs button{width:64px;height:32px;border-radius:999px;border:1px solid rgba(64,87,201,.2);background:#fff;color:#4057C9;font:inherit;font-size:14px;font-weight:600;cursor:pointer}',
+    P + ' .tk-rd-pills{flex:1;display:flex;gap:6px}',
+    P + ' .tk-rd-pills button{flex:1;height:32px;border-radius:999px;border:1px solid rgba(64,87,201,.16);background:#fff;color:#6a5d50;font:inherit;font-size:12.5px;cursor:pointer}',
+    P + ' .tk-rd-pills button.on{background:#4057C9;border-color:#4057C9;color:#fff;font-weight:600}',
+    // ── 读书页：铺满屏幕的一张纸 ──
+    P + ' .tk-screen[data-scr=readbook] .tk-shade{display:none}',
+    P + ' .tk-screen[data-scr=readbook] .tk-rail{background:#F6F0E3;color:#5a4d40;text-shadow:none}',
+    P + ' .tk-screen[data-scr=readbook] .tk-x{background:rgba(0,0,0,.14)}',
+    P + ' .tk-screen[data-scr=readbook].tk-rdn .tk-rail{background:#1D1C1A;color:#BDB4A6}', P + ' .tk-screen[data-scr=readbook].tk-rdn .tk-x{background:rgba(255,255,255,.14)}',
+    P + ' .tk-screen[data-scr=readbook] .tk-home{position:absolute;left:50%;bottom:6px;margin:0 0 0 -48px;background:rgba(90,77,64,.32);opacity:1;box-shadow:none}',
+    P + ' .tk-screen[data-scr=readbook].tk-rdn .tk-home{background:rgba(220,210,195,.28)}',
+    P + ' .tk-rd-rd{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;--rd-pg:#F6F0E3;--rd-ink:#3A3027;--rd-ink2:#8A7D70;--rd-sel:rgba(91,120,214,.20);--rd-hl:#E07A5F;--rd-bd:rgba(90,70,40,.10);background:var(--rd-pg);color:var(--rd-ink)}',
+    P + ' .tk-rd-rd.night{--rd-pg:#1D1C1A;--rd-ink:#CDC4B6;--rd-ink2:#81796E;--rd-sel:rgba(120,150,235,.26);--rd-hl:#D98A6C;--rd-bd:rgba(255,255,255,.08)}',
+    P + ' .tk-rd-top{flex:none;display:flex;align-items:center;gap:2px;min-height:40px;padding:2px 6px 2px 2px;border-bottom:.5px solid var(--rd-bd)}',
+    P + ' .tk-rd-top .tk-back{color:var(--rd-ink2)}',
+    P + ' .tk-rd-tt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}',
+    P + ' .tk-rd-tt b{font-size:13px;font-weight:600;color:var(--rd-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-rd-tt small{font-size:10.5px;color:var(--rd-ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', P + ' .tk-rd-tt small:empty{display:none}',
+    P + ' .tk-rd-ib{flex:none;width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--rd-ink2);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}',
+    P + ' .tk-rd-ib:hover{background:rgba(127,127,127,.12)}', P + ' .tk-rd-ib svg{width:19px;height:19px}',
+    P + ' .tk-rd-ib.aa span{font:600 15px/1 Georgia,"Times New Roman",serif;letter-spacing:-.5px}', P + ' .tk-rd-ib.aa small{font-size:11px}',
+    P + ' .tk-rd-stage{flex:1;min-height:0;position:relative;overflow-x:hidden;overflow-y:auto;outline:none;touch-action:pan-y;scrollbar-width:thin;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}',
+    P + ' .tk-rd-stage.paged{overflow:hidden}',
+    P + ' .tk-rd-flow{box-sizing:border-box;font-size:var(--rd-fs,17px);line-height:1.85;letter-spacing:.02em;color:var(--rd-ink);will-change:transform;orphans:1;widows:1;' +
+      'font-family:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC","Helvetica Neue",sans-serif}',
+    P + ' .tk-rd-rd.serif .tk-rd-flow{font-family:"Songti SC","Noto Serif SC","Source Han Serif SC","Source Han Serif CN",STSong,SimSun,serif}',
+    P + ' .tk-rd-chh{margin:2px 0 1.1em;break-inside:avoid}',
+    P + ' .tk-rd-chh small{display:block;font-size:11px;letter-spacing:.12em;color:var(--rd-ink2)}',
+    P + ' .tk-rd-chh h3{margin:4px 0 0;font-size:1.22em;line-height:1.45;font-weight:700;color:var(--rd-ink)}',
+    P + ' .tk-rd-p{margin:0 0 .55em;text-indent:2em;text-align:justify;overflow-wrap:anywhere}',
+    P + ' .tk-rd-p.pre{text-indent:0;font-size:.9em;color:var(--rd-ink2);margin-bottom:.9em}',
+    P + ' .tk-rd-rd.verse .tk-rd-p{text-indent:0;text-align:left;margin:0}',
+    P + ' .tk-rd-gap{height:.85em}',
+    P + ' .tk-rd-h{margin:1.25em 0 .45em;font-size:1.02em;font-weight:700;line-height:1.5;color:var(--rd-ink);break-after:avoid}',
+    P + ' .tk-rd-h:first-of-type{margin-top:.3em}',
+    P + ' .tk-rd-s{border-radius:3px;cursor:pointer;transition:background-color .15s;-webkit-box-decoration-break:clone;box-decoration-break:clone}',
+    P + ' .tk-rd-s.hl{text-decoration:underline;text-decoration-color:var(--rd-hl);text-decoration-thickness:2px;text-underline-offset:.28em;text-decoration-skip-ink:none}',
+    P + ' .tk-rd-s.sel{background:var(--rd-sel)}',
+    P + ' .tk-rd-cend{break-inside:avoid;padding:1.4em 0 .6em;text-align:center}',
+    P + ' .tk-rd-cend p{margin:0;font-size:12px;color:var(--rd-ink2);letter-spacing:.2em}',
+    P + ' .tk-rd-cend button{max-width:100%;height:34px;padding:0 16px;border-radius:999px;border:1px solid var(--rd-bd);background:rgba(127,127,127,.06);color:var(--rd-ink);font:inherit;font-size:12.5px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-rd-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 8px 20px;font-size:11px;color:var(--rd-ink2);font-variant-numeric:tabular-nums}',
+    P + ' .tk-rd-pg{width:44px;height:28px;border:0;border-radius:8px;background:none;color:var(--rd-ink2);font-size:20px;line-height:1;cursor:pointer}',
+    P + ' .tk-rd-pg:hover:not(:disabled){background:rgba(127,127,127,.12)}', P + ' .tk-rd-pg:disabled{opacity:.25;cursor:default}',
+    P + ' .tk-rd-rd .tk-rd-sheet.on{z-index:40}', P + ' .tk-rd-rd .tk-rd-shbox{margin-bottom:22px}',
+    P + ' .tk-rd-rd .tk-rd-shbox:not(.aa){max-height:68%;min-height:170px}',
+    // 选中一句以后的小栏
+    P + ' .tk-rd-bar{position:absolute;z-index:20;display:flex;gap:2px;padding:4px;border-radius:14px;background:#2B2A33;box-shadow:0 8px 22px rgba(10,10,30,.32)}',
+    P + ' .tk-rd-bar[hidden]{display:none}',
+    P + ' .tk-rd-bar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:56px;height:46px;padding:0 6px;border:0;border-radius:10px;background:none;color:#F1EDF6;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}',
+    P + ' .tk-rd-bar button svg{width:18px;height:18px}', P + ' .tk-rd-bar button:hover:not(:disabled){background:rgba(255,255,255,.10)}', P + ' .tk-rd-bar button:disabled{opacity:.35;cursor:default}',
+    P + ' .tk-rd-caret{position:absolute;bottom:-5px;width:10px;height:10px;margin-left:-5px;background:#2B2A33;transform:rotate(45deg);border-radius:2px}',
+    P + ' .tk-rd-bar.below .tk-rd-caret{bottom:auto;top:-5px}',
+    // ── 聊天里的书摘小卡 ──
+    P + ' .tk-chat .tk-bub.tk-rd-bub{position:relative;max-width:232px;padding:11px 13px 9px 14px!important;border-radius:12px!important;background:#FFFCF5!important;color:#3A3027!important;border:1px solid rgba(120,90,50,.16);box-shadow:0 2px 8px rgba(60,40,20,.10)!important}',
+    P + ' .tk-chat .tk-bub.tk-rd-bub::before{content:"\\201C";position:absolute;left:9px;top:7px;font:700 24px/1 Georgia,serif;color:rgba(224,122,95,.6)}',
+    P + ' .tk-rd-bq{font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",STSong,SimSun,serif;font-size:13px;line-height:1.75;color:#3A3027;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden;text-indent:1.15em}',
+    P + ' .tk-rd-bs{display:flex;align-items:center;gap:5px;margin-top:8px;padding-top:7px;border-top:1px dashed rgba(120,90,50,.22);font-size:10.5px;color:#8a7d70;min-width:0}',
+    P + ' .tk-rd-bs svg{flex:none;color:#4057C9}', P + ' .tk-rd-bs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+    // ── 和 AI 聊这本书 ──
+    P + ' .tk-rd-ask{flex:1;min-height:0;display:flex;flex-direction:column;margin:8px 10px 8px;border-radius:14px;overflow:hidden;background:#FBF7EE;box-shadow:0 6px 18px rgba(40,46,110,.13)}',
+    P + ' .tk-rd-alog{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 10px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}',
+    P + ' .tk-rd-actx{padding:10px 12px;border-radius:12px;background:#fff;border:1px solid rgba(64,87,201,.12);border-left:3px solid #7C93F0}',
+    P + ' .tk-rd-actx small{display:block;font-size:10.5px;color:#4057C9;font-weight:600;letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-rd-actq{margin-top:5px;font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",STSong,SimSun,serif;font-size:12.5px;line-height:1.7;color:#3A3027;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}',
+    P + ' .tk-rd-actq.dim{color:#8a7d70;-webkit-line-clamp:3}',
+    P + ' .tk-rd-anote{margin:0 4px 2px;font-size:10.5px;line-height:1.6;color:#a2978b;text-align:center}',
+    P + ' .tk-rd-q{align-self:flex-end;max-width:84%;display:flex;flex-direction:column;align-items:flex-end;gap:3px}',
+    P + ' .tk-rd-q small{font-size:10px;color:#a2978b;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-rd-q span{padding:8px 12px;border-radius:14px;border-top-right-radius:4px;background:#E3E8FF;color:#26306E;font-size:13px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}',
+    P + ' .tk-rd-q.pend span{opacity:.75}',
+    P + ' .tk-rd-a{align-self:flex-start;max-width:90%;display:flex;gap:7px;align-items:flex-start}',
+    P + ' .tk-rd-a>i{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#B7CCFF,#4057C9);color:#fff;font-style:normal;margin-top:1px}',
+    P + ' .tk-rd-a>i svg{width:14px;height:14px;color:#fff}',
+    P + ' .tk-rd-a>span{padding:8px 12px;border-radius:14px;border-top-left-radius:4px;background:#fff;color:#2a221a;font-size:13px;line-height:1.65;box-shadow:0 1px 2px rgba(42,34,26,.08);overflow-wrap:anywhere;white-space:pre-wrap}',
+    P + ' .tk-rd-dots{display:inline-flex!important;gap:4px;padding:11px 12px!important}',
+    P + ' .tk-rd-dots b{width:6px;height:6px;border-radius:50%;background:#a2978b;animation:' + NS + '-dot 1.4s ease-in-out infinite}', P + ' .tk-rd-dots b:nth-child(2){animation-delay:.2s}', P + ' .tk-rd-dots b:nth-child(3){animation-delay:.4s}',
+    P + ' .tk-rd-aerr{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(181,66,79,.08);color:#9B3442;font-size:11.5px;line-height:1.5}',
+    P + ' .tk-rd-aerr span{flex:1;min-width:0}', P + ' .tk-rd-aerr button{flex:none;height:26px;padding:0 10px;border-radius:999px;border:1px solid rgba(181,66,79,.3);background:#fff;color:#9B3442;font:inherit;font-size:11.5px;cursor:pointer}',
+    P + ' .tk-rd-aclr{align-self:center;margin-top:4px;border:0;background:none;color:#a2978b;font:inherit;font-size:11px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}',
+    P + ' .tk-rd-abar{flex:none;padding:7px 9px 9px;background:rgba(255,253,248,.96);border-top:1px solid rgba(64,87,201,.10)}',
+    P + ' .tk-rd-chips{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;margin-bottom:7px}', P + ' .tk-rd-chips::-webkit-scrollbar{display:none}',
+    P + ' .tk-rd-chips button{flex:none;height:25px;padding:0 10px;border-radius:999px;border:1px solid rgba(64,87,201,.18);background:#fff;color:#4057C9;font:inherit;font-size:11.5px;cursor:pointer}',
+    P + ' .tk-rd-ain{display:flex;align-items:flex-end;gap:7px}',
+    P + ' .tk-rd-ain textarea{flex:1;min-width:0;min-height:34px;max-height:88px;padding:7px 12px;border:1px solid rgba(64,87,201,.18);border-radius:17px;background:#fff;color:#2a221a;font:inherit;font-size:13px;line-height:1.4;resize:none;outline:none;-webkit-text-fill-color:#2a221a;color-scheme:light}',
+    P + ' .tk-rd-ain textarea:focus{border-color:#7C93F0}',
+    P + ' .tk-rd-asend{flex:none;width:34px;height:34px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer;background:linear-gradient(135deg,#7C93F0,#4057C9);box-shadow:0 2px 6px rgba(64,87,201,.35)}',
+    P + ' .tk-rd-asend svg{margin-left:2px}', P + ' .tk-rd-asend.busy{opacity:.45;pointer-events:none}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-rd-flow{transition:none!important}' + P + ' .tk-rd-shbox{animation:none}}'
+  );
+
+  // 测试台用：页面上事先放了 __readTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
+  try {
+    if (typeof VIEW.__readTestHook === 'function') VIEW.__readTestHook({ st: _rd,
+      db: { get: rdGet, put: rdPut, del: rdDel, all: rdAll, open: rdDb }, idxOk: rdIdxOk, bookOk: rdBookOk, split: rdSplit, parse: rdParse,
+      shareText: rdShareText, bubble: readBubbleHtml, hint: readChatHint, floor: readFloorBub, askPrompt: rdAskPrompt, ctxOf: rdCtxOf,
+      ensureIdx: rdEnsureIdx, download: rdDownload, shelfLoad: rdShelfLoad, open: rdOpenBook, next: rdNext, prev: rdPrev, select: rdSelect,
+      extend: rdExtend, mark: rdMarkToggle, share: rdShare, ask: rdAskFromReader, askSend: rdAskSend, cur: rdCurSentence, anchor: rdAnchor, savePos: rdSavePos,
+      sheet: rdSheet, prefSet: rdPrefSet, pref: rdPref, setFetch: function (f) { _rd.fetch = typeof f === 'function' ? f : null; }, RD_ICON: RD_ICON });
+  } catch (e) {}
+  // <<< fragment:read
+
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
   //  屏幕里放这张卡的封面（和手机壁纸同一个来源 wallSources()）；顶上两只很小的狸猫耳朵；左上角挂一颗小心心。
@@ -18694,7 +19951,7 @@
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
     $('b-clear').addEventListener('click', async function () {
-      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、围观群、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡都会清掉。')) return;
+      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡都会清掉。')) return;
       await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir)$/.test(k)) delete p[k]; }); });   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       _walPend = [];
@@ -18715,9 +19972,9 @@
       h += '<div class="tk-empty"><div class="tk-empty-ico">\u{1F4D2}</div><b>这张卡的通讯录还是空的</b>' +
         '<p>可以让手机把这张卡的介绍和世界书读一遍，找出里面的人，勾好再加；也可以自己一个个加。剧情里有人给你发消息，手机也会先把 TA 临时加上。</p>' +
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-fp-go">从这张卡里找人</button><button class="tk-btn" id="' + NS + '-add-one">加个联系人</button></div></div>' +
-        watchListItem() + '</div>';
+        '</div>';
       body().innerHTML = h;
-      bindWatchListItem(); bindWizOffer();
+      bindWizOffer();
       $('fp-go').addEventListener('click', function () { _peopleFrom = 'home'; startFindPeople('home'); });
       $('add-one').addEventListener('click', function () { _peopleFrom = 'home'; _peopleBackTo = 'home'; showScreen('person', ''); });
       $('gear').addEventListener('click', function () { showScreen('settings'); });
@@ -18751,14 +20008,13 @@
         '<div><div class="tk-nm">' + esc(c.name) + cardDotHtml(c.id) + qtag(c.id) + '</div><div class="tk-pv">' + esc(pv) + '</div></div>' +
         '<div class="tk-tm">' + (last ? esc(last.time || '') : '') + '</div></div>';
     });
-    h += watchListItem();               // 围观群永远在最下面（不置顶，Fan 定的），只有设置里开了才有
+    // 以前围观群挂在这里最下面；12-04 起搬成桌面上的「小狸Live」app（§8c）
     h += '</div>';
     body().innerHTML = h;
     bindWizOffer();
     body().querySelectorAll('.tk-item[data-a]').forEach(function (el) {
       el.addEventListener('click', function () { showScreen(el.dataset.a, el.dataset.id); });
     });
-    bindWatchListItem();
     $('gear').addEventListener('click', function () { showScreen('settings'); });
     $('people').addEventListener('click', function () { openPeople('home'); });
     var wl = $('wal'); if (wl) wl.addEventListener('click', openWallet);
@@ -18963,6 +20219,7 @@
         '<div class="vc-text">' + esc(m.text || '') + '</div>';
     } else if (m.kind === 'pic') inner = '<div class="tk-bub gm-photo' + bubbleSkin(me, m.sender, 1) + '"><i>\u{1F4F7}</i><span>' + esc(m.text || '') + '</span></div>';   // 用文字描述的「照片」（小游戏）
     else if (m.tarot && typeof tarotBubbleHtml === 'function') inner = tarotBubbleHtml(m);   // 塔罗（§4t）
+    else if (m.kind === 'quote' && m.read && typeof readBubbleHtml === 'function') inner = readBubbleHtml(m);   // 阅读（§4o）：分享给 TA 的那段书
     else if (bqb && STICKERS[bqb[1]]) inner = '<div class="tk-bub stk">' + stickerImg(bqb[1]) + '</div>';
     else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '<i class="tk-tsp"></i></div>';
     // 通讯录里有这个人：小头像走共用的 maHtml（没头像＝名字第一个字 + TA 的颜色，小游戏、各 app 一个样子）；找不到的（群里的路人）照消息里记的
@@ -19031,7 +20288,9 @@
     });
   }
   function unreadOf(chatId) { return phoneData()['u_' + chatId] || 0; }
-  function totalUnread() { var d = phoneData(), n = 0; Object.keys(d).forEach(function (k) { if (k.indexOf('u_') === 0) n += d[k] || 0; }); return n + watchUnread(); }
+  // chatUnread：聊天 app 自己的（各个聊天的 u_）；totalUnread：球上的角标，再加上小狸Live 的（12-04 起它是桌面上单独一个 app，图标上有自己的角标）
+  function chatUnread() { var d = phoneData(), n = 0; Object.keys(d).forEach(function (k) { if (k.indexOf('u_') === 0) n += d[k] || 0; }); return n; }
+  function totalUnread() { return chatUnread() + watchUnread(); }
   function clearUnread(chatId) { if (unreadOf(chatId)) updatePhone(function (p) { delete p['u_' + chatId]; }).then(syncBadge); }
 
   // ─── 攒消息：回车/表情包只入队并落盘，➤ 才触发对方回复（队列状态存变量，脚本重载不丢） ───
@@ -19728,6 +20987,7 @@
       (live ? '【' + c.name + '此刻的状态（来自剧情变量）】\n' + live + '\n\n' : '') +
       (storyClock().time ? '【手机时钟】现在是剧情里的 ' + storyDateStr() + ' ' + hhmm() + '（时间感以此为准：深夜像深夜，清晨像清晨）\n\n' : '') +
       (gx ? '【' + c.name + '和{{user}}正在一起玩的小游戏】\n' + gx + '\n\n' : '') +
+      (typeof readChatHint === 'function' ? readChatHint(c, hist) : '') +   // 阅读（§4o）：这一轮分享了一段书，请 TA 就着这段字、用自己的口气回
       (rules ? '【原卡的手机聊天规则（行为部分；输出格式以下方【输出规则】为准）】\n' + rules + '\n\n' : '') +
       OMNI_RULES(c.name) + '\n' +
       (ctx ? '【主线剧情（最近发生的事——这是给你看的背景，' + c.name + '只知道自己在场的部分）】\n' + ctx + '\n\n' : '') +
@@ -19788,6 +21048,16 @@
   var SYNC_INJ_ID = VAR_NS + '_sync_rule';
   var INBOX_KEY = VAR_NS + '_inbox';
   var INLINE_KEY = VAR_NS + '_inline';
+  // 页签：这份楼层变量是哪一楼哪一页记的（「楼号:第几页」）。有的卡 / 插件（MVU 一类）每来一楼就把上一楼的楼层变量整份抄过去，
+  // 玩家那楼、没写消息的楼、新翻出来的一页身上会带着别处收过的消息清单（12-04 真机：翻页后第 4、6 楼的消息又进了一遍手机）。只认自己这一页记的
+  var PAGE_KEY = VAR_NS + '_pg';
+  function pageTag(fm) { return String(fm.message_id) + ':' + (fm.swipe_id != null ? Number(fm.swipe_id) : 0); }
+  // 这一楼这一页自己记的（读 INBOX_KEY / INLINE_KEY 都经过这里）。老聊天没有页签：玩家的楼一律不认，AI 的楼照旧
+  function ownPhoneData(fm) {
+    var d = (fm && fm.data) || {}, tag = d[PAGE_KEY];
+    if (tag != null) return tag === pageTag(fm) ? d : {};
+    return fm && fm.role === 'assistant' ? d : {};
+  }
   // 数据块（12-02 改，之前的写法把正文剪没了：规划里一句「配合末尾的 <phone_inbox> 规范」被当成开头，一直剪到真的收尾标签）：
   //   开标签后面（空白、可选的 ``` 开头之后）必须是 [ 或 {，而且块里一个 < 都没有，才算数据块；只是提到这个标签的，一个字不动。
   //   没闭合（被截断）的：只认整条回复最末尾、[ 或 { 开头、到结尾都没有 < 的那一截。拿不准就什么都不收、什么都不剪。
@@ -20116,7 +21386,7 @@
       _syncLock[mid] = true;
       var found = inboxBlocks(txt), inl = inlineScan(txt);
       if (!found.blocks.length && !inl.items.length) return;   // 只是提到了标签：不收、不剪
-      var d0 = fm.data || {}, data = Object.assign({}, d0), blockItems = [];
+      var d0 = ownPhoneData(fm), data = Object.assign({}, fm.data || {}), blockItems = [];        // data 里别的（卡的变量）原样留着
       if (found.blocks.length) {                                                                            // 楼层变量按页存：翻回这一页时从这里还原
         var seenB = {};                                                                                     // AI 把同一段写了两遍（带标签的一份、光秃秃的一份）：两段都剪，消息只收一遍
         found.blocks.forEach(function (b) { var its = parseInbox(b.inner), key = JSON.stringify(its); if (seenB[key]) return; seenB[key] = 1; blockItems = blockItems.concat(its); });
@@ -20128,7 +21398,8 @@
       // 上一次闸门没让剪（块还留在正文里）、这一页的消息已经收过了：不再收第二遍
       var blkSame = !found.blocks.length || (Array.isArray(d0[INBOX_KEY]) && JSON.stringify(d0[INBOX_KEY]) === JSON.stringify(blockItems));
       var oi = d0[INLINE_KEY], inlSame = !inl.items.length || (!!oi && JSON.stringify(oi.items || []) === JSON.stringify(inl.items));
-      if (inl.items.length) data[INLINE_KEY] = { items: inl.items, rec: inlSame && oi && oi.rec ? 1 : 0 };
+      if (inl.items.length) data[INLINE_KEY] = { items: inl.items, rec: inlSame && oi && oi.rec ? 1 : 0 }; else delete data[INLINE_KEY];
+      data[INBOX_KEY] = blockItems; data[PAGE_KEY] = pageTag(fm);
       var wrote = false;
       if (found.blocks.length) {
         var cleaned = applySpans(txt, found.spans);
@@ -20182,7 +21453,7 @@
     try {
       var got = getChatMessages(String(mid)), fm = got && got[0];
       if (!fm || Number(fm.message_id) !== Number(mid)) return false;
-      var d = Object.assign({}, fm.data || {}), cur = d[INLINE_KEY]; if (!cur || cur.rec) return false;
+      var d = Object.assign({}, fm.data || {}), cur = ownPhoneData(fm)[INLINE_KEY]; if (!cur || cur.rec) return false;
       var txt = String(fm.message || ''), body = inlineRecordBody(mid); if (!body) return false;
       if (txt.indexOf(body) !== -1) return false;
       d[INLINE_KEY] = Object.assign({}, cur, { rec: 1 });
@@ -20194,11 +21465,16 @@
   async function restoreInbox(mid) {
     if (cfg.sync === false) return;
     try {
-      mid = floorId(mid);
-      var got = getChatMessages(String(mid)), fm = got && got[0], d = (fm && fm.data) || {};
-      var items = (Array.isArray(d[INBOX_KEY]) ? d[INBOX_KEY] : []).concat(d[INLINE_KEY] && Array.isArray(d[INLINE_KEY].items) ? d[INLINE_KEY].items : []);
-      await applyInbox(mid, items, true);
-      if (fm && fm.role === 'assistant' && !d[INLINE_KEY] && INL_HINT_RE.test(String(fm.message || ''))) setTimeout(function () { syncFromFloor(mid); }, 60);
+      // 给了楼号就用这个楼号：翻页生成新一页时酒馆的「最后一楼」跳过正在翻页的那楼，拿它夹楼号会夹到玩家那楼（12-04 真机）
+      var n = typeof mid === 'string' && /^\d+$/.test(mid) ? Number(mid) : mid;
+      if (!(typeof n === 'number' && n >= 0)) n = floorId(mid);
+      var got = getChatMessages(String(n)), fm = got && got[0];
+      if (!fm || Number(fm.message_id) !== n || fm.role !== 'assistant') return;          // 玩家的楼不带手机消息
+      var d = ownPhoneData(fm), txt = String(fm.message || '');
+      var gen = false; try { gen = typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating(); } catch (e) {}
+      var inl = !gen && INL_HINT_RE.test(txt) ? inlineScan(txt).items : [];               // 正文里的消息行从正文现读（还在生成就先不读半截的，写完 syncFromFloor 会读）
+      await applyInbox(n, (Array.isArray(d[INBOX_KEY]) ? d[INBOX_KEY] : []).concat(inl), true);
+      if (inl.length && !d[INLINE_KEY]) setTimeout(function () { syncFromFloor(n); }, 60);  // 这一页没记过：记一遍（写聊天记录）
     } catch (e) {}
   }
   // 打开一个聊天（换聊天 / 刚载入）：开场白（第 0 楼，选了别的开场白就是那一页）里写着消息行、这一页还没读过 → 读一遍（读过的记在楼层变量里，不会读第二遍）
@@ -20511,9 +21787,11 @@
   //    顺便在 <围观>…</围观> 里说一两句；phoneGenerate 在交给调用方之前把这块剪下来，存进「围观群」，各 app 拿到的和以前一样。
   //  · 玩家在围观群里说话 = 玩家自己点的一次调用。
   //  · 他们在故事外：不进通讯录 / 群 / 来信规范 / 回灌主线 / 写进正文 / 各 app 的选人菜单；「💡 采纳」那一句才一次性送进下一轮正文。
-  //  · 设置在「这张卡的手机」里（watch: {on, ids}），和别的项一样叠层，作者可以写进卡里。关着或一个都没勾 = 哪儿都没有，不花一个 token。
+  //  · 设置（watch: {on, ids}）和别的项一样叠层，作者可以写进卡里。关着或一个都没勾 = 哪儿都没有，不花一个 token。
+  //  · 12-04 起不在设置里、也不在聊天列表里了：整个搬成桌面上的「小狸Live」app（本节最后那一段）。上面 Fan 那两句是当时的话，留着备查。
   // ══════════════════════════════════════
-  var WATCH_TITLE = '围观群';
+  var WATCH_TITLE = '围观群';     // 提示词里还叫这个（发给 AI 的，玩家看不到）
+  var LIVE_APP = '小狸Live';      // 玩家看到的名字（12-04 起：桌面 app、聊天页标题、私聊里冒出来的那一条、提示）
   var WATCH_ADOPT_ID = VAR_NS + '_watch_adopt';
   // WATCH_PER_CALL：顺便写的请求一次最多带几位（1.10.0 起 2 位，Fan 12-03 同意 4a 的意见：几位的人设一起塞进去，会把正在说话的那个人的口吻带歪；
   // 多了轮着来，几次下来每位都轮得到）。通话一律不带（noWatch）；玩家自己在围观群里说话那一次不受这个限，见 watchChatPrompt
@@ -20620,7 +21898,9 @@
     var ids = Array.isArray(w.ids) ? w.ids.map(String) : ['trumpu'];
     return { on: w.on === true || w.on === 'true', ids: WATCH_IDS.filter(function (id) { return ids.indexOf(id) !== -1; }) };
   }
-  function watchOn() { try { var w = authorCfg().watch; return !phoneOff() && !!w && w.on === true && w.ids.length > 0; } catch (e) { return false; } }
+  // 12-04：桌面上的「小狸Live」被点灭了（设置 →「还装哪些 app」）= 和关着一样，哪儿都不带
+  function liveAppOn() { try { return authorCfg().apps.indexOf('live') !== -1; } catch (e) { return false; } }
+  function watchOn() { try { var w = authorCfg().watch; return !phoneOff() && liveAppOn() && !!w && w.on === true && w.ids.length > 0; } catch (e) { return false; } }
   function watchSel() { if (!watchOn()) return []; var ids = authorCfg().watch.ids; return WATCHERS.filter(function (w) { return ids.indexOf(w.id) !== -1; }); }
   function watchData() { var w = phoneData().watch; return w && typeof w === 'object' ? w : {}; }
   function watchHist() { var h = watchData().h; return Array.isArray(h) ? h : []; }
@@ -20710,47 +21990,41 @@
       syncBadge();
       if (!isOpen()) { try { unsnap(); snapSoon(5000); } catch (e) {} return; }
       if (currentScreen === 'watch') renderWatchMsgs();
-      else if (currentScreen === 'home') renderHome();
+      else if (currentScreen === 'desk' && !_deskEdit && !_deskDrag) showScreen('desk');   // 桌面上小狸Live 的角标跟着变（正在排图标时不打断）
       else if (currentScreen === 'chat' || currentScreen === 'group') watchPeek(lines);
     });
   }
-  // 正在私聊 / 群聊里：顶上冒一条「围观群 · 名字：话」，几秒后自己收起，点了去围观群
+  // 正在私聊 / 群聊里：顶上冒一条「小狸Live · 名字：话」，几秒后自己收起，点了去小狸Live 的聊天页
   function watchPeek(lines) {
     var sc = DOC.querySelector('#' + NS + '-panel .tk-screen'); if (!sc || !lines.length) return;
     var old = $('wpeek'); if (old && old.parentNode) old.parentNode.removeChild(old);
     var x = lines[lines.length - 1], w = watcherById(x.w) || { emoji: '', name: x.name };
     var el = DOC.createElement('div'); el.className = 'tk-wpeek'; el.id = NS + '-wpeek';
-    el.innerHTML = '<b>\u{1F440} ' + esc(WATCH_TITLE) + (lines.length > 1 ? ' +' + lines.length : '') + '</b><span>' + esc(w.emoji + w.name + '：' + x.text) + '</span>';
+    el.innerHTML = '<b>\u{1F440} ' + esc(LIVE_APP) + (lines.length > 1 ? ' +' + lines.length : '') + '</b><span>' + esc(w.emoji + w.name + '：' + x.text) + '</span>';
     el.addEventListener('click', function () { if (el.parentNode) el.parentNode.removeChild(el); showScreen('watch'); });
     sc.appendChild(el);
     setTimeout(function () { el.classList.add('out'); }, 5200);
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 5700);
   }
-  // 聊天列表最下面那一行
-  function watchListItem() {
-    if (!watchOn()) return '';
-    var h = watchHist(), last = h[h.length - 1], u = watchUnread();
-    var pv = last ? (last.sender === 'user' ? '我：' : ((watcherById(last.w) || { name: last.name || '' }).name + '：')) + preview(last.text || '') : watchSel().map(function (w) { return w.name; }).join('、');
-    return '<div class="tk-item tk-witem" id="' + NS + '-witem"><div class="tk-av g tk-wav">\u{1F440}</div>' +
-      '<div><div class="tk-nm">' + esc(WATCH_TITLE) + '<span class="tk-wtag">场外</span>' + (u ? '<span class="tk-un">' + (u > 9 ? '9+' : u) + '</span>' : '') + '</div><div class="tk-pv">' + esc(pv) + '</div></div>' +
-      '<div class="tk-tm">' + (last ? esc(last.time || '') : '') + '</div></div>';
-  }
-  function bindWatchListItem() { var it = $('witem'); if (it) it.addEventListener('click', function () { showScreen('watch'); }); }
 
-  // ─── 围观群页 ───
+  // ─── 小狸Live 的聊天页（以前的围观群页；屏幕名还叫 'watch'）───
   var _wFail = false;
   function renderWatch() {
-    if (!watchOn()) { showScreen('home'); return; }
+    if (!watchOn()) { _lp = null; showScreen('livePick'); return; }   // 还没选人 / 关掉了：去选人页
     if (watchData().u) updatePhone(function (p) { if (p.watch) p.watch.u = 0; }).then(syncBadge);
     var sel = watchSel();
     body().innerHTML =
-      '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(WATCH_TITLE) + '</h2><small>场外 · ' + sel.map(function (w) { return w.emoji; }).join('') + '</small></div>' +
+      '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(LIVE_APP) + '</h2><small class="tk-lv-who">场外 · ' + sel.map(function (w) { return w.emoji; }).join('') + '</small>' +
+        '<span class="tk-lv-set" id="' + NS + '-lvset" role="button" tabindex="0" title="换几位，或者全部关掉">选人</span></div>' +
       '<div class="tk-wnote">他们在故事外面看你玩，说的话不进剧情。点某一句的「\u{1F4A1} 采纳」，那一句才悄悄送进下一轮正文。</div>' +
       '<div class="tk-chat" id="' + NS + '-chat"></div>' +
       '<div class="tk-inbar"><textarea class="tk-in" id="' + NS + '-in" rows="1" placeholder="跟他们说两句…" autocomplete="off" name="tk-wmsg"></textarea>' +
         '<div class="tk-send' + (generating ? ' busy' : '') + '" id="' + NS + '-send">➤</div></div>';
     renderWatchMsgs();
-    $('back').addEventListener('click', function () { showScreen('home'); });
+    $('back').addEventListener('click', function () { showScreen(homeScreen()); });
+    var lvs = $('lvset'), toPick = function () { _lp = null; showScreen('livePick'); };
+    lvs.addEventListener('click', toPick);
+    lvs.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toPick(); } });
     $('send').addEventListener('click', function () { sendWatch(false); });
     var input = $('in');
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendWatch(false); } });
@@ -20775,7 +22049,7 @@
   function renderWatchMsgs() {
     var area = $('chat'); if (!area || currentScreen !== 'watch') return;
     var h = watchHist();
-    area.innerHTML = h.length ? h.map(watchMsgHtml).join('') : '<div class="tk-sys"><span>还没人说话。你和人聊天、刷动态的时候，他们会在这里接两句；也可以直接跟他们说</span></div>';
+    area.innerHTML = h.length ? h.map(watchMsgHtml).join('') : '<div class="tk-sys"><span>还没人说话。你和人聊天、刷动态的时候，他们会在这里接两句；也可以直接跟他们说，每发一句消耗 1 次回复</span></div>';
     if (_wFail) area.insertAdjacentHTML('beforeend', '<div class="tk-sys tk-wfail"><span>没人接话（AI 这次没回内容，或者没认出是谁说的）<b id="' + NS + '-wretry">再试一次</b></span></div>');
     var rt = $('wretry'); if (rt) rt.addEventListener('click', function () { sendWatch(true); });
     area.scrollTop = area.scrollHeight;
@@ -20804,7 +22078,7 @@
     _wFail = false; setBusy(true); renderWatchMsgs(); showTyping();
     var got = [];
     try {
-      var raw = await phoneGenerate(watchChatPrompt(), { raw: true, noWatch: true, feature: '围观群' });
+      var raw = await phoneGenerate(watchChatPrompt(), { raw: true, noWatch: true, feature: LIVE_APP });
       got = watchParseLines(raw, watchSel(), 4);
       if (!got.length && raw) console.log('[狸猫机] 围观群这次没认出是谁说的，模型原话（前 400 字）：', raw.slice(0, 400));
     } catch (e) { console.log('[狸猫机] 围观群出错', e); }
@@ -20866,9 +22140,9 @@
     if (ok) watchAdoptUsed(id);
   }
   function watchAdopt(id) {
-    if (!watchArm(id)) { phoneToast('error', '采纳没挂上（围观的角色关着，或者这一句找不到了）', WATCH_TITLE); return; }
+    if (!watchArm(id)) { phoneToast('error', '采纳没挂上（围观的角色关着，或者这一句找不到了）', LIVE_APP); return; }
     updatePhone(function (p) { (p.watch && p.watch.h || []).forEach(function (x) { if (x.ad === 1) delete x.ad; if (x.id === id) x.ad = 1; }); }).then(renderWatchMsgs);
-    phoneToast('success', '\u{1F4A1} 塞进下一轮正文了（发出去之前还能撤回）', WATCH_TITLE);
+    phoneToast('success', '\u{1F4A1} 塞进下一轮正文了（发出去之前还能撤回）', LIVE_APP);
   }
   function watchCancelAdopt(id) {
     watchDisarm();
@@ -20880,37 +22154,121 @@
     if (id && _wAd.id === id) watchDisarm();
     updatePhone(function (p) { (p.watch && p.watch.h || []).forEach(function (x) { if (x.ad === 1 && (!id || x.id === id)) x.ad = 2; }); }).then(function () { if (currentScreen === 'watch') renderWatchMsgs(); });
   }
-  // 设置里那一块：开关 + 勾选单（只在开着时出现，就在开关下面）
-  function watchSettingsHtml(a, pill) {
-    var w = a.watch || watchCfgOf(null);
+  // ══════════════════════════════════════
+  //  小狸Live（12-04）：围观的角色搬出来，单独做成桌面上的一个 app
+  //  Fan 12-04：「小狸live 根本就没有人发现这个软件，还是单独拿出来搞app，这个不在设置里面加，就是别个点进去的时候才会让他设置，选人，
+  //  除非在这里主动发消息，不然不会主动调api，手机调api 的时候会顺带写」
+  //  · 桌面上的 app（id 'live'），新手机默认就有（APP_ORDER）；老卡存过 apps 单子的也补上（APPS_ADDED_LATER）。
+  //    设置 →「还装哪些 app」里点灭 = 和关着一样（watchOn 看 liveAppOn）。
+  //  · 设置里那一块（以前的 watchSettingsHtml / bindWatchSettings）和聊天列表最下面那一行（watchListItem）都拿掉了。
+  //  · 点开：还没选人（watchOn() 为假）→ 选人页（livePick：两句说明 + 8 位打勾 +「开始」）；选了 → 聊天页（'watch'），
+  //    右上角「选人」回到选人页：改几位（「好了」），或者「全部关掉」。
+  //  · 存法不变：叠层字段 watch = { on, ids }，savePlayerCfg 存在玩家那层；勾了至少一位 = 开，一位不勾 /「全部关掉」= { on: false, ids: [] }。
+  //    作者在这里选好、再去设置点「写进卡里」，卡里就带着这几位（CFG_FIELDS 里有 watch），玩家导入以后打开就是聊天页。
+  //  · 打开、选人、改人都不找 AI；只有玩家在聊天页发话（sendWatch）调一次。顺便写照旧（phoneGenerate 的 opt.watch）。
+  //  · 角标：小狸Live 的未读挂在它自己的图标上，聊天 app 只数聊天的（chatUnread）；球上的角标两样都算（totalUnread）。
+  // ══════════════════════════════════════
+  var _lp = null;   // 选人页的草稿：{ ids: 勾着的, edit: true = 已经开着、从聊天页点「选人」来的, note: 一句提示 }
+  function livePickInit() {
+    var w = authorCfg().watch || watchCfgOf(null);
+    _lp = { ids: (w.ids || []).slice(), edit: watchOn(), note: '' };   // 头一回：默认勾着推荐的特朗噗（watchCfgOf 的默认）
+  }
+  function livePickBtns() {
+    var n = _lp.ids.length;
+    if (!_lp.edit) return '<button class="tk-btn pri" id="' + NS + '-lv-go"' + (n ? '' : ' disabled') + '>' + (n ? '开始' : '先勾一位') + '</button>';
+    return '<button class="tk-btn warn" id="' + NS + '-lv-off">全部关掉</button>' +
+      '<button class="tk-btn pri" id="' + NS + '-lv-go">' + (n ? '好了' : '好了（全部关掉）') + '</button>';
+  }
+  function renderLivePick() {
+    if (!liveAppOn() || phoneOff()) { _lp = null; showScreen(homeScreen()); return; }
+    if (!_lp) livePickInit();
     var rows = WATCHERS.map(function (x) {
-      var on = w.ids.indexOf(x.id) !== -1;
-      return '<div class="tk-fp-row' + (on ? ' on' : '') + '" data-w="' + x.id + '"><i class="tk-tick"></i><div class="tk-fp-txt"><b>' + x.emoji + ' ' + esc(x.name) + '</b>' +
+      var on = _lp.ids.indexOf(x.id) !== -1;
+      return '<div class="tk-fp-row' + (on ? ' on' : '') + '" data-w="' + x.id + '" role="checkbox" aria-checked="' + on + '" tabindex="0"><i class="tk-tick"></i><div class="tk-fp-txt"><b>' + x.emoji + ' ' + esc(x.name) + '</b>' +
         (x.rec ? '<em>推荐</em>' : '') + '<small>' + esc(x.tag) + '</small></div></div>';
     }).join('');
-    return '<p><b>围观的角色</b>（他们在故事外面看你玩，在聊天列表最下面的「' + WATCH_TITLE + '」里说话；手机本来就要问 AI 的时候顺便写几句，不另外消耗回复）</p>' +
-      '<div class="tk-pills" id="' + NS + '-au-watch">' + pill(!w.on, 'off', '关') + pill(w.on, 'on', '开') + '</div>' +
-      '<div class="tk-wpick" id="' + NS + '-au-wpick"' + (w.on ? '' : ' style="display:none"') + '>' + rows +
-      '<p class="tk-hint">每次最多两位顺便说几句，勾得多就轮着来。</p>' +
-      '<p class="tk-hint" id="' + NS + '-au-wnone"' + (w.ids.length ? ' style="display:none"' : '') + '>一个都没勾的话就和关着一样。</p></div>';
-  }
-  function bindWatchSettings(saved, one) {
-    var box = $('au-watch'), pk = $('au-wpick'); if (!box || !pk) return;
-    function cur() {
-      var ids = []; pk.querySelectorAll('.tk-fp-row.on').forEach(function (r) { ids.push(r.dataset.w); });
-      return { on: !!box.querySelector('.tk-pill.on[data-v="on"]'), ids: ids };
-    }
-    box.querySelectorAll('.tk-pill').forEach(function (pl) {
-      pl.addEventListener('click', function () { one(box, pl); pk.style.display = pl.dataset.v === 'on' ? '' : 'none'; saved(savePlayerCfg({ watch: cur() })); });
+    body().innerHTML = navHtml(LIVE_APP, _lp.edit ? '选人' : '') +
+      '<div class="tk-list tk-lv-pick" id="' + NS + '-lvpick">' +
+        '<div class="tk-card tk-lv-intro"><p><b>围观的角色</b>坐在故事外面看你玩。手机本来就要找 AI 的时候（私聊、群聊回复，刷动态），他们顺便说一两句，不另外消耗回复。</p>' +
+          '<p>也可以在这里跟他们说话，每发一句消耗 1 次回复。他们说的话不进剧情。</p></div>' +
+        (_lp.note ? '<div class="tk-note ok tk-lv-note">' + esc(_lp.note) + '</div>' : '') +
+        '<div class="tk-sec">选谁来看</div>' + rows +
+        '<p class="tk-hint tk-lv-hint">每次最多两位顺便说几句，勾得多就轮着来。</p>' +
+        '<div class="tk-fp-foot" id="' + NS + '-lv-foot">' + livePickBtns() + '</div>' +
+      '</div>';
+    $('back').addEventListener('click', function () { var ed = _lp && _lp.edit; _lp = null; showScreen(ed && watchOn() ? 'watch' : homeScreen()); });
+    var list = $('lvpick');
+    list.querySelectorAll('.tk-fp-row').forEach(function (r) {
+      var flip = function () {
+        var id = r.dataset.w, had = _lp.ids.indexOf(id) !== -1;
+        _lp.ids = WATCH_IDS.filter(function (x) { return x === id ? !had : _lp.ids.indexOf(x) !== -1; });   // 按 WATCHERS 的顺序存
+        r.classList.toggle('on', !had); r.setAttribute('aria-checked', String(!had));
+        _lp.note = ''; var nt = list.querySelector('.tk-lv-note'); if (nt) nt.parentNode.removeChild(nt);
+        $('lv-foot').innerHTML = livePickBtns(); bindLivePickBtns();
+      };
+      r.addEventListener('click', flip);
+      r.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
     });
-    pk.querySelectorAll('.tk-fp-row').forEach(function (r) {
-      r.addEventListener('click', function () {
-        r.classList.toggle('on'); var c = cur();
-        var nn = $('au-wnone'); if (nn) nn.style.display = c.ids.length ? 'none' : '';
-        saved(savePlayerCfg({ watch: c }));
-      });
+    bindLivePickBtns();
+  }
+  function bindLivePickBtns() {
+    var go = $('lv-go'), off = $('lv-off');
+    if (go) go.addEventListener('click', function () { liveSave(_lp.ids.slice()); });
+    if (off) off.addEventListener('click', function () { liveSave([]); });
+  }
+  // 存（玩家那层，和别的设置一样）：勾了至少一位 = 开，去聊天页；一位不勾 = 关，留在选人页说一声。不找 AI
+  function liveSave(ids) {
+    var foot = $('lv-foot'); if (foot) foot.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+    var on = ids.length > 0;
+    return savePlayerCfg({ watch: { on: on, ids: ids } }).then(function () {
+      syncBadge();
+      if (currentScreen !== 'livePick') return;
+      if (on && watchOn()) { _lp = null; showScreen('watch'); return; }
+      _lp = { ids: [], edit: false, note: on ? '' : '关掉了，他们不再说话。想再看，勾上人点「开始」。' };
+      renderLivePick();
+    }, function (e) {
+      if (currentScreen !== 'livePick') return;
+      renderLivePick();
+      phoneToast('error', '没存上：' + ((e && e.message) || e), LIVE_APP);
     });
   }
+  registerScreen('livePick', renderLivePick);
+  // 桌面图标（珍珠果冻那一套，@ 是 id 占位，宿主 iconHtml 换成唯一前缀）：天蓝到长春花蓝的底，一张狸猫脸（圆耳朵、眼周一圈深色、奶油色嘴套），
+  // 下巴底下一枚红色「LIVE」小牌（直播间头像下面那种）；耳朵里、额头那一道、嘴、腮红、LIVE 几个字在小号里藏掉（class="d"）
+  var LV_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#C4E8FF"/><stop offset=".55" stop-color="#86A9F2"/><stop offset="1" stop-color="#5E6BD3"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<radialGradient id="@f" gradientUnits="userSpaceOnUse" cx="25" cy="22" r="22"><stop offset="0" stop-color="#E6CBAE"/><stop offset="1" stop-color="#A47A59"/></radialGradient>' +
+    '<linearGradient id="@r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF7590"/><stop offset="1" stop-color="#E8335A"/></linearGradient>' +
+    '</defs>' +
+    '<path d="' + ICON_SHAPE + '" fill="url(#@b)"/>' +
+    '<path d="' + ICON_SHAPE + '" fill="url(#@g)"/>' +
+    '<ellipse cx="30" cy="52.6" rx="13" ry="2.2" fill="#28306A" opacity=".24"/>' +
+    '<ellipse cx="18.2" cy="18.6" rx="5" ry="6.2" transform="rotate(-30 18.2 18.6)" fill="#6B4632"/>' +
+    '<ellipse cx="41.8" cy="18.6" rx="5" ry="6.2" transform="rotate(30 41.8 18.6)" fill="#6B4632"/>' +
+    '<ellipse class="d" cx="18.7" cy="19.4" rx="2.4" ry="3.4" transform="rotate(-30 18.7 19.4)" fill="#F2D6BC"/>' +
+    '<ellipse class="d" cx="41.3" cy="19.4" rx="2.4" ry="3.4" transform="rotate(30 41.3 19.4)" fill="#F2D6BC"/>' +
+    '<path d="M13.6 33.2l-2.6 3.2 4.4-.4z" fill="#A47A59"/><path d="M46.4 33.2l2.6 3.2-4.4-.4z" fill="#A47A59"/>' +
+    '<ellipse cx="30" cy="29.6" rx="16" ry="13.4" fill="url(#@f)"/>' +
+    '<ellipse class="d" cx="30" cy="21.4" rx="2.2" ry="3.6" fill="#F7E8D6" opacity=".85"/>' +
+    '<ellipse cx="23" cy="30.2" rx="5.6" ry="3.9" transform="rotate(-18 23 30.2)" fill="#3D2A20"/>' +
+    '<ellipse cx="37" cy="30.2" rx="5.6" ry="3.9" transform="rotate(18 37 30.2)" fill="#3D2A20"/>' +
+    '<circle cx="23.8" cy="29.6" r="1.9" fill="#FFF8EE"/><circle cx="36.2" cy="29.6" r="1.9" fill="#FFF8EE"/>' +
+    '<circle cx="24" cy="29.9" r="1.1" fill="#24170F"/><circle cx="36" cy="29.9" r="1.1" fill="#24170F"/>' +
+    '<ellipse cx="30" cy="36.4" rx="6.6" ry="4.6" fill="#FFF4E6"/>' +
+    '<ellipse cx="30" cy="34.4" rx="2.1" ry="1.45" fill="#3A261C"/>' +
+    '<path class="d" d="M30 35.6v1.3M27.7 37.4c.9.9 1.7.9 2.3 0 .6.9 1.4.9 2.3 0" fill="none" stroke="#3A261C" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<ellipse class="d" cx="19.6" cy="35.6" rx="2.3" ry="1.2" fill="#FF8FA6" opacity=".55"/><ellipse class="d" cx="40.4" cy="35.6" rx="2.3" ry="1.2" fill="#FF8FA6" opacity=".55"/>' +
+    '<ellipse cx="22.6" cy="21.8" rx="2.8" ry="1.1" transform="rotate(-32 22.6 21.8)" fill="#fff" opacity=".55"/>' +
+    '<rect x="18.6" y="42.6" width="22.8" height="9" rx="4.5" fill="url(#@r)" stroke="#fff" stroke-width="1.3"/>' +
+    '<circle cx="23.1" cy="47.1" r="1.3" fill="#fff"/>' +
+    '<text class="d" x="25.4" y="49.25" font-family="Arial,Helvetica,sans-serif" font-size="5.9" font-weight="800" letter-spacing=".25" fill="#fff">LIVE</text>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+  registerApp({
+    id: 'live', name: LIVE_APP, color: 'linear-gradient(135deg,#C4E8FF,#5E6BD3)', icon: LV_ICON,
+    open: function () { _lp = null; showScreen(watchOn() ? 'watch' : 'livePick'); },   // 只是换页，不找 AI
+    badge: function () { return watchUnread(); }
+  });
 
   // ══════════════════════════════════════
   //  §8d  人物小卡：一个聊天（一条 IF 线 / 一次游玩）里，手机记住一个人的那一页
@@ -21488,9 +22846,13 @@
   }
 
   APP_CSS.push(
-    // 围观群
-    P + ' .tk-witem .tk-wav{background:linear-gradient(135deg,#f6e7c8,#e9d3ee);font-size:20px}',
-    P + ' .tk-wtag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(0,0,0,.07);color:var(--ink2);font-size:10px;font-weight:500;line-height:16px;vertical-align:1px}',
+    // 小狸Live（以前的围观群）：聊天页右上角的「选人」、顶上那排 emoji 太长时收起来、选人页的说明
+    P + ' .tk-nav .tk-lv-set{flex:none;cursor:pointer;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.7);color:var(--ink2);font-size:11px;white-space:nowrap;-webkit-tap-highlight-color:transparent}',
+    P + ' .tk-nav .tk-lv-set:hover{background:#fff;color:var(--ink)}', P + ' .tk-nav .tk-lv-set:focus-visible{outline:2px solid var(--sky);outline-offset:1px}',
+    P + ' .tk-nav small.tk-lv-who{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-lv-intro p{font-size:11.5px;color:var(--ink2)}', P + ' .tk-lv-intro p b{color:var(--ink)}',
+    P + ' .tk-lv-pick .tk-fp-row:focus-visible{outline:2px solid var(--sky);outline-offset:1px}',
+    P + ' .tk-lv-pick .tk-lv-hint{padding:0 4px}',
     P + ' .tk-wnote{flex:none;margin:6px 10px 0;padding:7px 11px;border-radius:10px;background:var(--paper);font-size:11px;line-height:1.5;color:var(--ink2)}',
     P + ' .tk-msg .tk-wma{display:flex;align-items:center;justify-content:center;font-size:17px;color:#fff}',
     P + ' .tk-wfrom{font-style:normal;font-weight:400;font-size:10px;color:var(--ink3)}',
@@ -21500,7 +22862,6 @@
     P + ' .tk-wpeek{position:absolute;left:10px;right:10px;top:88px;z-index:70;display:flex;flex-direction:column;gap:1px;padding:7px 11px;border-radius:12px;background:rgba(255,252,246,.97);box-shadow:0 6px 18px rgba(0,0,0,.18);font-size:11.5px;color:var(--ink);cursor:pointer;transition:opacity .4s}',
     P + ' .tk-wpeek b{font-size:10.5px;color:var(--ink2);font-weight:600}', P + ' .tk-wpeek span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     P + ' .tk-wpeek.out{opacity:0}',
-    P + ' .tk-wpick{display:flex;flex-direction:column;gap:6px}',
     // 人物小卡
     P + ' .tk-cdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#e2536a;margin-left:5px;vertical-align:2px;box-shadow:0 0 0 2px rgba(255,255,255,.8)}',
     P + ' .tk-cardbtn{position:relative}', P + ' .tk-cardbtn .tk-cdot{position:absolute;top:2px;right:0;margin:0}',
@@ -21640,11 +23001,11 @@
     var onLive = function (evName, fn) { eventOn(evName, function () { if (_live) { INST.evs++; return fn.apply(this, arguments); } }); };
     // 新楼来了 → 重新认剧情时间 + 收正文来信 + 采纳过的围观主意算用掉了 + 查人物小卡要不要更新（只标记，不调模型）
     // 另外看看之前写进正文的聊天记录还在不在（fenceCheck：被别的脚本整楼盖掉了就把水位线退回去，下一次重写）
-    onLive(tavern_events.MESSAGE_RECEIVED, function (mid, type) { _story.id = -1; setTimeout(tick, 300); setTimeout(function () { syncFromFloor(mid); }, 350); setTimeout(function () { fenceCheck(mid); }, 900); watchOnReceived(mid, type); cardsCheckSoon(1200); });
-    onLive(tavern_events.GENERATION_ENDED, function (mid) { watchOnEnd(); setTimeout(function () { syncFromFloor(mid); }, 200); if (!generating) cardsCheckSoon(1500); });   // 流式：整条写完再读
+    onLive(tavern_events.MESSAGE_RECEIVED, function (mid, type) { streamTail(); _story.id = -1; setTimeout(tick, 300); setTimeout(function () { syncFromFloor(mid); }, 350); setTimeout(function () { fenceCheck(mid); }, 900); watchOnReceived(mid, type); cardsCheckSoon(1200); });
+    onLive(tavern_events.GENERATION_ENDED, function (mid) { streamTail(); watchOnEnd(); setTimeout(function () { syncFromFloor(mid); }, 200); if (!generating) cardsCheckSoon(1500); });   // 流式：整条写完再读
     // 采纳的那句（§8c，1.10.0）：正文这一轮开始 / 停下（手机自己走 generateRaw，不发这两个事件）
     if (tavern_events.GENERATION_STARTED) onLive(tavern_events.GENERATION_STARTED, watchOnStart);
-    if (tavern_events.GENERATION_STOPPED) onLive(tavern_events.GENERATION_STOPPED, watchOnEnd);
+    if (tavern_events.GENERATION_STOPPED) onLive(tavern_events.GENERATION_STOPPED, function () { streamTail(); watchOnEnd(); });
     onLive(tavern_events.MESSAGE_SWIPED, function (mid) { _story.id = -1; setTimeout(tick, 300); setTimeout(function () { restoreInbox(mid); }, 300); cardsCheckSoon(1200); });      // 翻页：撤掉上一页带来的，换成这一页的（变量也可能退回去）
     onLive(tavern_events.MESSAGE_DELETED, function () { _story.id = -1; setTimeout(tick, 300); setTimeout(purgeInboxAbove, 300); cardsCheckSoon(1200); });                           // 删楼：那楼带来的消息一起走
     if (tavern_events.MESSAGE_EDITED) onLive(tavern_events.MESSAGE_EDITED, function () { _story.id = -1; setTimeout(tick, 300); });
@@ -21732,7 +23093,7 @@
         if (row.who === lastWho) av.style.visibility = 'hidden';
         var bw = DOC.createElement('div'); bw.className = 'bw';
         if (!isMe && row.who !== lastWho) { var nm = DOC.createElement('div'); nm.className = 'bn'; nm.textContent = row.who; if (ct) nm.style.color = ct.theme; bw.appendChild(nm); }
-        var bb = DOC.createElement('div'); bb.className = 'bb'; bb.textContent = row.text;
+        var bb = DOC.createElement('div'); bb.className = 'bb'; bb.textContent = row.text; if (typeof readFloorBub === 'function') { try { readFloorBub(bb, row.text); } catch (eR) {} }   // 阅读（§4o）：分享的那段书画成小卡
         bw.appendChild(bb); line.appendChild(av); line.appendChild(bw); wrap.appendChild(line);
         lastWho = row.who;
       });
@@ -21777,7 +23138,7 @@
   function startFloorObserver() {
     if (!DOC.getElementById(NS + '-floor-style')) { var fs = DOC.createElement('style'); fs.id = NS + '-floor-style'; fs.textContent = FLOOR_CSS; DOC.head.appendChild(fs); }
     try {
-      _bubObs = new MutationObserver(function () { clearTimeout(_bubTimer); _bubTimer = setTimeout(function () { _bubTimer = null; floorPass(); }, 260); });
+      _bubObs = new MutationObserver(function () { streamHide(); clearTimeout(_bubTimer); _bubTimer = setTimeout(function () { _bubTimer = null; floorPass(); }, 260); });
       _bubObs.observe(DOC.getElementById('chat') || DOC.body, { childList: true, subtree: true });
     } catch (e) {}
     setTimeout(floorPass, 500);
@@ -21802,12 +23163,29 @@
         if (!/\[\s*\{\s*["\u201c]from["\u201d]/.test(tx.textContent || '')) continue;
         var mid = Number(el.getAttribute('mesid')); if (!(mid >= 0)) continue;
         var got = getChatMessages(String(mid)), fm = got && got[0]; if (!fm || Number(fm.message_id) !== mid) continue;
-        var took = fm.data && Array.isArray(fm.data[INBOX_KEY]) ? fm.data[INBOX_KEY] : [];
+        var own = ownPhoneData(fm), took = Array.isArray(own[INBOX_KEY]) ? own[INBOX_KEY] : [];
         if (!took.length || !inboxBlocks(String(fm.message || '')).blocks.length) continue;
         n += hideIn(tx, took);
       }
     } catch (e) { console.log('[狸猫机] 藏数据块时出错', e); }
     return n;
+  }
+  // 流式中的数据块（12-04 真机：多数预设下正文最后几秒能看到一串 [{"from":…}]，写完手机剪掉才没了）。
+  // 正文生成中、和刚写完的 STREAM_TAIL_MS 里，最后一楼一变就把从块开头到楼尾的字藏起来（块按规矩写在整条回复最末尾）。
+  // 楼层观察器的回调在浏览器画之前跑，看不到闪；酒馆下一次重画这一楼时再藏一次。剪掉以后原文里没有块，这里什么都不做
+  var STREAM_BLOCK_RE = /<phone_inbox\b|\[\s*\{\s*["\u201c]from["\u201d]\s*[:\uff1a]/, STREAM_TAIL_MS = 4000, _strTail = 0, _strTailId = '';
+  function streamTail() { _strTail = Date.now() + STREAM_TAIL_MS; try { _strTailId = String(getLastMessageId()); } catch (e) { _strTailId = ''; } }   // 只管刚写完的那一楼
+  function streamHide() {
+    if (cfg.sync === false || phoneOff()) return;
+    var gen = false; try { gen = typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating(); } catch (e) {}
+    if (!gen && (Date.now() > _strTail || !_strTailId)) return;
+    try {
+      var list = DOC.querySelectorAll('#chat .mes'), el = list[list.length - 1], tx = el && el.querySelector('.mes_text'); if (!tx) return;
+      if (!gen && el.getAttribute('mesid') !== _strTailId) return;
+      var w = DOC.createTreeWalker(tx, 4), nodes = [], str = '', t;
+      while ((t = w.nextNode())) { var pe = t.parentNode; if (pe && pe.closest && pe.closest('.tk-inbox-hid,.tk-bubs,.tk-bubs-fold,script,style,textarea')) continue; nodes.push({ n: t, a: str.length }); str += t.nodeValue; }
+      var m = str.match(STREAM_BLOCK_RE); if (m) hideRange(nodes, m.index, str.length);
+    } catch (e) {}
   }
   function hideIn(root, took) {
     var w = DOC.createTreeWalker(root, 4), nodes = [], s = '', t;
@@ -21873,6 +23251,7 @@
       contacts: function () { return CONTACTS; }, groups: function () { return GROUPS; }, extras: function () { return EXTRAS; },
       // 围观的角色 / 人物小卡 / 剧情时间
       WATCHERS: WATCHERS, watchExtract: watchExtract, watchParseLines: watchParseLines, watchPlan: watchPlan, watchInstruction: watchInstruction, watchOn: watchOn, watchSel: watchSel,
+      watchUnread: watchUnread, chatUnread: chatUnread, liveAppOn: liveAppOn, LIVE_APP: LIVE_APP,
       watchChatPrompt: watchChatPrompt, syncRuleText: syncRuleText, refreshInjection: refreshInjection, phoneGenerate: phoneGenerate,
       // 别人挂进请求的工具（§2 副轨生成）
       replyParts: replyParts, replyText: replyText, genDiag: genDiag, genHook: genHook, floorId: floorId,
@@ -21911,7 +23290,7 @@
       cfgDefaults: cfgDefaults, writeCardCfg: writeCardCfg, STORY_NOW_HEAD: STORY_NOW_HEAD, WATCH_PER_CALL: WATCH_PER_CALL,
       watchAdopt: watchAdopt, watchCancelAdopt: watchCancelAdopt, watchArm: watchArm, wAd: function () { return { id: _wAd.id, gen: _wAd.gen ? JSON.parse(JSON.stringify(_wAd.gen)) : null, everStart: _wAd.everStart, loose: _wAd.loose }; },
       fdRefresh: typeof fdRefresh === 'function' ? fdRefresh : null, gmStart: typeof gmStart === 'function' ? gmStart : null, gmMutate: typeof gmMutate === 'function' ? gmMutate : null,
-      gmGame: typeof gmGame === 'function' ? gmGame : null, tySetTarget: typeof tySetTarget === 'function' ? tySetTarget : null, tyStart: typeof tyStart === 'function' ? tyStart : null,
+      gmGame: typeof gmGame === 'function' ? gmGame : null, vgAi: typeof vgAi === 'function' ? vgAi : null, gamesInjectionText: typeof gamesInjectionText === 'function' ? gamesInjectionText : null, tySetTarget: typeof tySetTarget === 'function' ? tySetTarget : null, tyStart: typeof tyStart === 'function' ? tyStart : null,
       tyStop: typeof tyStop === 'function' ? tyStop : null, callBoardLine: typeof callBoardLine === 'function' ? callBoardLine : null, swBoardMatch: typeof swBoardMatch === 'function' ? swBoardMatch : null,
       // 作者向导 / 桌面排列 / 模型拒绝 / 关于
       wizState: function () { _author = null; applyPeople(); return wizState(); }, wizCardDiff: function () { _author = null; return wizCardDiff(); }, wizGo: wizGo, openWizard: openWizard,
