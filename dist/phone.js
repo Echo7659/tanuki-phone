@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.16.1';
+  var VERSION = '1.16.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -170,7 +170,7 @@
     if (/^data:/i.test(f) || /^(https?:)?\/\//i.test(f) || f.charAt(0) === '/' || f.indexOf('/') > 0) return safeUrl(f);
     return safeUrl(CATBOX + f);
   }
-  // 头像：有图用图，没图就是名字的第一个字（底色 = 这个人的颜色）；剧情里临时加的人没图时用默认头像（下面 avdOf，拿到之前也是第一个字）
+  // 头像：有图用图，没图就是名字的第一个字（底色 = 这个人的颜色）；没图的人用默认头像（12-04 起不只剧情里临时加的人；下面 avdFor，拿到之前也是第一个字）
   function avBox(c, cls) {
     var u = c ? catUrl(c.avatar) : '', ad = '';
     if (!u && avdWants(c)) { var hn = avdHintOf(c); u = avdFor(c.name, hn); if (!u) ad = avdAttr(c.name, hn); }
@@ -183,26 +183,82 @@
   // 第一次要画这种头像时才去拿单子（和塔罗、狸猫魔爪一样走 jsDelivr 三个域名、跟着脚本的提交号；离线版用 @main），每张图先在后台载好才换上；
   // 单子或图拿不到，就一直是名字的第一个字。挑哪一张：按名字算一个固定的数，同一个人永远是同一张——
   // k=elder（老人）只给名字 / 人设里像长辈的（奶奶 / 爷爷 / 外婆 / 外公 / 姥 / 妈 / 爸 / 叔 / 姨 / 伯）；人设里清楚写着男 / 他（女 / 她）就只在 g=m（g=f）里挑；
-  // 都看不出来就在老人以外的全部里挑。自己有头像的人不碰；翻糖配上的人（照片 / 卡片颜色是玩家选的）、替正文里的群建的临时聊天不用
+  // 都看不出来就在老人以外、不分男女的那些里挑（动物、宠物、风景、物件、线条；12-04 起）。自己有头像的人不碰；翻糖配上的人（照片 / 卡片颜色是玩家选的）、替正文里的群建的临时聊天不用
   var AVD_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、狸猫魔爪、在线版加载器同一个顺序
   var _avd = { st: '', p: null, list: null, host: 0, img: {}, tm: 0 };   // st：'' 还没拿 / 'load' / 'ok' / 'bad'；img[f]：{ok,u} / {bad} / {load}
   function avdUrl(h, f) { return 'https://' + AVD_HOSTS[h] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/avatars/' + f; }
-  function avdWants(c) { return !!c && !c.avatar && c.dyn === true && !c.grp && !c.from && !!c.name; }
+  // 12-04 Fan（张伟的房客卡，作者写的 7 个人都没放图）：「怎么随机头像也没有了」→ 作者写的人、存进通讯录的人没图也用默认头像，不只剧情里临时加的人
+  function avdWants(c) { return !!c && !c.avatar && !c.grp && !c.from && !!c.name; }
   function avdHint(name, persona) {
     var p = String(persona || ''), all = String(name || '') + ' ' + p;
     var elder = /奶奶|爷爷|外婆|外公|姥|妈|爸|叔|姨|伯/.test(all), f = /女|她/.test(p), m = /男|他/.test(p);
     return (elder ? 'e' : '') + (f && !m ? 'f' : m && !f ? 'm' : '');
   }
-  function avdHintOf(c) { return avdHint(c.name, [c.voice, c.relation].filter(Boolean).join(' ')); }
-  function avdAttr(name, hint) { return _avd.st === 'bad' ? '' : ' data-avd="' + esc(name) + '" data-avh="' + esc(hint) + '"'; }
+  // 人设里看不出男女：再看卡的世界书里这个人自己那一条（12-04 Fan：张伟的房客卡，作者只写了「1705-4租客」和说话口吻，男房客全拿到猫猫狗狗——「租客都是男的啊，我的手机是给女性向用户做的」）。
+  // 世界书还没读完（_wbCache 还是空）：先是名字的字、不挑图，读完重画一次，免得先给一张猫再换成男生
+  var _avdWb = 0;   // 0 还没读、1 在读、2 读过了（卡没有世界书也算读过）
+  function avdHintOf(c) {
+    var h = avdHint(c.name, [c.voice, c.relation].filter(Boolean).join(' '));
+    if (/[mf]/.test(h)) return h;
+    if (!_wbCache && _avdWb < 2) { avdWbWait(); return h + '?'; }
+    var own = null; try { own = _wbCache ? wbOwnEntry(_wbCache, c) : null; } catch (e) {}
+    return h + (own ? avdGenderOf(own.text) : '');
+  }
+  function avdGenderOf(t) {
+    t = String(t || ''); var m = t.match(/性别\s*[:：]\s*(男|女)/); if (m) return m[1] === '男' ? 'm' : 'f';
+    var nm = (t.match(/男|他/g) || []).length, nf = (t.match(/女|她/g) || []).length;
+    return nm >= 3 && nm >= nf * 2 ? 'm' : nf >= 3 && nf >= nm * 2 ? 'f' : '';
+  }
+  function avdWbWait() {
+    if (_avdWb) return; _avdWb = 1;
+    wbEntries().then(function () { _avdWb = 2; try { if (isOpen()) showScreen(currentScreen, currentChatId); } catch (e) {} }, function () { _avdWb = 2; });
+  }
+  function avdAttr(name, hint) { return _avd.st === 'bad' || /\?/.test(hint) ? '' : ' data-avd="' + esc(name) + '" data-avh="' + esc(hint) + '"'; }
+  // 这个人能用的图，按种类分好：男——男生脸 + 不分男女的 + 男生照片；女——反过来；看不出男女——只有不分男女的；长辈——长辈那一组
+  function avdKinds(hint) {
+    var L = _avd.list || [], by = {}; hint = String(hint || ''); var g = hint.replace('e', ''), old = hint.indexOf('e') >= 0;
+    L.forEach(function (x) {
+      if (old ? x.k !== 'elder' : x.k === 'elder') return;
+      if (!old && x.g && x.g !== g) return;                                 // 别的性别的脸 / 照片不要；看不出男女时有性别的都不要
+      var fk = x.k === 'pet' ? 'animal' : x.k;                              // 卡通小动物和宠物照算一种（「还是太多小动物了」）
+      (by[fk] = by[fk] || []).push(x);
+    });
+    if (!Object.keys(by).length) L.forEach(function (x) { if (x.k !== 'elder') (by[x.k] = by[x.k] || []).push(x); });
+    return by;
+  }
+  // 同一部手机里没放图的人一起分（先作者写的、再剧情里按出现先后加的，后来的人不会把前面的人挤走）：
+  //   先挑种类——用得最少的种类先分，人脸（动漫男生 / 女生）先分、多分一份，一部手机里大概一两个动漫脸，其余照片、风景、物件、线描、动物、沙雕轮着来；
+  //   再在这个种类里按名字挑，和前面的人不重复
+  // （12-04 Fan，张伟的房客卡：「全是二次元动漫男生，全是动物，全是沙雕都不行」；之前还撞过同一张）
+  var _avdMap = { sig: '', m: null };
+  function avdAssign() {
+    var ppl = []; try { ppl = CONTACTS.concat(dynContacts()).filter(avdWants); } catch (e) { return {}; }
+    var hs = ppl.map(function (c) { return avdHintOf(c); });
+    var sig = ppl.map(function (c, i) { return c.name + '|' + hs[i]; }).join(',') + '#' + (_avd.list ? _avd.list.length : 0);
+    if (_avdMap.m && sig === _avdMap.sig) return _avdMap.m;
+    var used = {}, kuse = {}, m = {};
+    ppl.forEach(function (c, i) {
+      var h = hs[i], key = c.name + '|' + h; if (/\?/.test(h) || m[key]) return;
+      var by = avdKinds(h), ks = Object.keys(by).sort(); if (!ks.length) return;
+      var hn = nameHash(c.name), best = '', bs = Infinity;
+      ks.forEach(function (k, j) {
+        var face = k === 'boy' || k === 'girl', sc = (kuse[k] || 0) / (face ? 2 : 1) - (face ? 0.6 : 0) + ((hn + j * 7) % ks.length) / (ks.length * 10);
+        if (sc < bs) { bs = sc; best = k; }
+      });
+      var pool = by[best], k0 = hn % pool.length, t = 0;
+      while (t < pool.length - 1 && used[pool[(k0 + t) % pool.length].f]) t++;
+      var f = pool[(k0 + t) % pool.length].f; used[f] = 1; kuse[best] = (kuse[best] || 0) + 1; m[key] = f;
+    });
+    _avdMap = { sig: sig, m: m }; return m;
+  }
+  // 通讯录以外的（信息流里的路人）：按名字先挑种类、再挑一张，种类是平均的
   function avdPick(name, hint) {
     var L = _avd.list; if (!L || !L.length) return '';
-    hint = String(hint || '');
-    var pool = L.filter(function (x) { return hint.indexOf('e') >= 0 ? x.k === 'elder' : x.k !== 'elder'; });
-    var g = hint.replace('e', '');
-    if (g) { var pg = pool.filter(function (x) { return x.g === g; }); if (pg.length) pool = pg; }
-    if (!pool.length) pool = L.filter(function (x) { return x.k !== 'elder'; });
-    return pool.length ? pool[nameHash(String(name || '')) % pool.length].f : '';
+    var m = avdAssign(), key = String(name || '') + '|' + String(hint || '');
+    if (m[key]) return m[key];
+    var by = avdKinds(hint), ks = Object.keys(by).sort(); if (!ks.length) return '';
+    var hn = nameHash(String(name || '')), pool = by[ks[hn % ks.length]];
+    return pool[Math.floor(hn / ks.length) % pool.length].f;
   }
   function avdLoad() {
     if (_avd.p) return _avd.p;
@@ -235,7 +291,7 @@
   }
   // 现在就能用的那张图的地址（没准备好返回 ''，并在后台去拿：拿到以后把页面上还是字的那几个换掉）
   function avdFor(name, hint) {
-    if (_avd.st === 'bad' || !name) return '';
+    if (_avd.st === 'bad' || !name || /\?/.test(String(hint || ''))) return '';   // 男女还没看完（世界书在读）：先是字
     if (_avd.st !== 'ok') { avdLoad().then(function (ok) { if (ok) avdPatchSoon(); }); return ''; }
     var f = avdPick(name, hint); if (!f) return '';
     var st = _avd.img[f];
@@ -1803,7 +1859,12 @@
   }
 
   // ─── 叠层 ───
-  function baseCfg() { return Object.assign(cfgDefaults(), pickCfg(legacyRaw(), true), pickCfg(cardRaw(), true)); }   // 玩家没改时的样子
+  function hasPackKey(l) { return !!l && Object.prototype.hasOwnProperty.call(l, 'iconPack'); }
+  function baseCfg() {   // 玩家没改时的样子
+    var l0 = pickCfg(legacyRaw(), true), l1 = pickCfg(cardRaw(), true), o = Object.assign(cfgDefaults(), l0, l1);
+    if (!hasPackKey(l0) && !hasPackKey(l1)) o.iconPack = creatorPack();   // 卡里没写图标包：卡的作者自己画的那套（没有就是自带）
+    return o;
+  }
   var _author = null;
   // 现在生效的这一套（名字沿用 authorCfg，各处都在用）：{apps, chat, color, wall, wallet, contacts, extras, groups, name, off}
   function authorCfg() {
@@ -1811,6 +1872,7 @@
     var e = playerEntry();
     var layers = [pickCfg(legacyRaw(), true), pickCfg(cardRaw(), true), pickCfg(e.ov, false)];
     _author = Object.assign(cfgDefaults(), layers[0], layers[1], layers[2]);
+    if (!layers.some(hasPackKey)) _author.iconPack = creatorPack();
     var hasOff = layers.some(function (l) { return Array.isArray(l.appsOff); }), hasApps = layers.some(function (l) { return Array.isArray(l.apps); });
     var offs = _author.appsOff || [], had = _author.apps || ['chat'];
     _author.apps = APP_ORDER.filter(function (id) {
@@ -2069,7 +2131,7 @@
   // 包里的图在公开仓库 icons/<包>/（pack.json 列着 app id → 文件，聊天 app 跟着聊天软件：chat-wechat / chat-whatsapp / chat-line），
   // jsDelivr 三个域名、跟着脚本的提交号（和塔罗、默认头像一样）；有包在用、或者打开小商城的「图标」才去拿 pack.json。
   // 每张图先在后台载好才换上：拿到之前、拿不到都是自带的 SVG（不出破图，大小也一样，不跳）。图只在手机里看，不进提示词、不进正文。
-  var ICON_PACKS = [{ id: 'heibaimao', name: '黑白猫', by: '张伟', n: 20, say: '手绘的黑白小猫，趴在每一个 app 上' }];   // index.json 拿不到时也认得的几套
+  var ICON_PACKS = [{ id: 'heibaimao', name: '黑白猫', by: '张伟', n: 20, say: '手绘的黑白小猫，趴在每一个 app 上', floor: 'sketch' }];   // floor：这位画师自己的卡上，正文里的气泡用哪套样子（12-04）   // index.json 拿不到时也认得的几套
   var ICON_PACK_PRICE = 8, ICON_DATA_MAX = AVATAR_DATA_MAX, PACK_OWN_KEY = VAR_NS + '_skins';
   var ICON_IDS = APP_ORDER.concat(['settings', 'ball']);
   var ICON_SHAPE = 'M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z';   // 和自带图标同一个圆角方块
@@ -2162,8 +2224,24 @@
       }, { type: 'global' });
     });
   }
-  function packBaked(id) { try { return !!id && baseCfg().iconPack === id; } catch (e) { return false; } }   // 作者写进卡里的：这张卡上不用买
+  function packBaked(id) { try { return !!id && (baseCfg().iconPack === id || creatorPack() === id); } catch (e) { return false; } }   // 作者写进卡里的、卡的作者自己画的：这张卡上不用买
+  // 卡的作者自己画过图标包（卡的「作者」和图标包的作者是同一个名字）、卡里没写图标包 → 算进这张卡的默认（baseCfg / authorCfg），玩家选别的（含「自带」）照存（12-04 Fan：张伟的房客卡没带上黑白猫）
+  function creatorPack() {
+    try {
+      var cd = getCharData('current'), who = String((cd && (cd.creator || (cd.data && cd.data.creator))) || '').trim(); if (!who) return '';
+      var pk = iconPackList().filter(function (x) { return x && String(x.by || '').trim() === who; })[0];
+      return pk ? icpId(pk.id) : '';
+    } catch (e) { return ''; }
+  }
   function packUsable(id) { return !!icpId(id) && (packOwned().indexOf(id) !== -1 || !walletOn() || packBaked(id)); }
+  // 正文里的气泡：卡的作者自己画过图标包、那套图标包配着一套正文气泡（ICON_PACKS 里的 floor）→ 只在他自己的卡上用（12-04 Fan：张伟的房客卡，「正文气泡穿插适配她的美化，不突兀的，只给她这张卡」）
+  // 手绘那套用张伟冰箱状态栏自己的字体 Tanugo-R-TTF（12-04 Fan：「不要用我们字体吧，看看她自己状态栏用的什么」）：和冰箱同一个地址，按字切片，页面上有哪些字才下哪些
+  var FLOOR_FONT = { sketch: 'https://fontsapi.zeoseven.com/143/main/result.css' };
+  function floorFontLoad(sk) {
+    var u = FLOOR_FONT[sk]; if (!u) return;
+    try { if (DOC.querySelector('link[data-tk-floorfont="' + sk + '"]')) return; var l = DOC.createElement('link'); l.rel = 'stylesheet'; l.href = u; l.setAttribute('data-tk-floorfont', sk); (DOC.head || DOC.documentElement).appendChild(l); } catch (e) {}
+  }
+  function floorSkin() { try { var id = creatorPack(); if (!id) return ''; var m = ICON_PACKS.filter(function (x) { return x.id === id; })[0]; return m && m.floor ? String(m.floor) : ''; } catch (e) { return ''; } }
   function iconPackNow() { var p = authorCfg().iconPack; return p && packUsable(p) ? p : ''; }
   function iconCustom(appId) { var o = authorCfg().icons; return o && typeof o[appId] === 'string' ? o[appId] : ''; }
   // 用哪张图（上面那个顺序）：现在就能画的地址，或者 ''（画自带的；要等的那张在后台去拿，到了 iconRefresh 换上）
@@ -16077,7 +16155,7 @@
       W + ' .tk-inbar .tk-plus{order:3;width:32px;height:38px}',
       W + ' .tk-inbar .tk-plus .ti-plus{display:none}', W + ' .tk-inbar .tk-plus .ti-plusc{display:block}',
       W + ' .tk-inbar .tk-stkb .ti,' + W + ' .tk-inbar .tk-plus .ti{width:27px;height:27px}',
-      W + ' .tk-inbar .tk-send{order:4;width:44px;height:34px;margin-bottom:2px;border-radius:5px;background:#07C160;box-shadow:none}',
+      W + ' .tk-inbar .tk-send{order:4;width:44px;height:34px;margin-bottom:2px;border-radius:5px;background:#07C160;box-shadow:none}', W + ' .tk-inbar:has(textarea.tk-in:placeholder-shown) .tk-send:not(.has){width:32px;background:none;color:#B4B4B4}',   // 没打字、也没攒着：像真微信一样不抢眼（12-04 Fan：「发送键有点雷霆」）
       W + ' .tk-inbar .tk-stkb.on{background:none;color:#07C160}',
 
       // ══ WhatsApp：米色上一层淡涂鸦、圆润的气泡、尾巴在下角、时间和已读的勾在气泡里、白色圆按钮 ══
@@ -16125,7 +16203,7 @@
       A + ' .tk-inbar .tk-field textarea.tk-in{min-height:38px;padding:9px 4px 9px 14px;border:0;border-radius:19px;background:transparent;font-size:14.5px}',
       A + ' .tk-inbar .tk-stkb{width:32px;height:38px;border-radius:0}',
       A + ' .tk-inbar .tk-stkb .ti-smile{display:none}', A + ' .tk-inbar .tk-stkb .ti-stk{display:block;width:22px;height:22px}',
-      A + ' .tk-inbar .tk-send{width:38px;height:38px;background:#1DAA61;box-shadow:none}',
+      A + ' .tk-inbar .tk-send{width:38px;height:38px;background:#1DAA61;box-shadow:none}', A + ' .tk-inbar:has(textarea.tk-in:placeholder-shown) .tk-send:not(.has){background:none;color:#A3ABAF}',
       A + ' .tk-inbar .tk-stkb.on{background:none;color:#1DAA61}',
 
       // ══ LINE：灰蓝、圆头像、白色的 TA 和圆气泡、尾巴在上角、时间和「已读」在气泡外面的下角 ══
@@ -21676,7 +21754,7 @@
     var own = ownProtoNow();
     return head +
       (own ? '- 这一轮剧情里如果有人给{{user}}的手机发来消息，照这张卡自己的手机消息格式，写在正文里消息到达的地方。\n'
-        : '- 这一轮剧情里如果有人给{{user}}的手机发来消息，在正文里消息到达的地方另起一行写出来，一条消息一行，HH:MM 写剧情里的时间：\n' +
+        : '- 这一轮剧情里如果有人给{{user}}的手机发来消息，在正文里消息到达的地方另起一行写出来，一条消息一行，HH:MM 写这条消息在剧情里发出的时间，跟着剧情往后走、不早于前面已经发出的消息：\n' +
           '[消息|左|发信人|HH:MM]：内容\n' +
           '- 语音、转账、图片、表情包也是一条一行，写法一样：\n' +
           '[语音|左|发信人|时长|短/中/长|HH:MM]：说的话\n' +
@@ -23625,6 +23703,15 @@
     '.tk-bubs-fold .bf-c{flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg);margin:-3px 3px 0 2px;opacity:.7;transition:transform .18s}',
     '.tk-bubs-fold[open]>summary .bf-c{transform:rotate(-135deg);margin-top:3px}',
     '.tk-bubs-fold>.tk-bubs{margin:6px 0 0}',
+    /* 手绘（12-04，张伟的房客卡：跟着他的手绘冰箱状态栏走——奶油纸、深棕墨线、他冰箱的字体 Tanugo、每个气泡微微歪一点、不加阴影） */
+    '.tk-bubs.tk-fl-sketch{--fink:#3a2e2b;--ffaint:#7b6a5e;--fpaper:#fef8e8;--frose:#f7c5d0;--frose-ink:#3a2e2b;--fline:#3a2e2b;--fsky:#3a2e2b;font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}',
+    '.tk-fl-sketch .bb,.tk-fl-sketch .br.me .bb{border:1.3px solid #3a2e2b}', '.tk-fl-sketch .bb{border-radius:15px 17px 15px 5px}', '.tk-fl-sketch .br.me .bb{border-radius:17px 15px 5px 15px}',
+    '.tk-fl-sketch .br:nth-child(3n+1) .bb{transform:rotate(-.6deg)}', '.tk-fl-sketch .br:nth-child(3n+2) .bb{transform:rotate(.5deg)}',
+    '.tk-fl-sketch .av,.tk-fl-sketch .br.me .av{border:1.3px solid #3a2e2b;border-radius:50%}',
+    '.tk-fl-sketch .bn,.tk-fl-sketch .bd{color:#3a2e2b}',
+    '.tk-fl-sketch .bn{font-size:11.5px;margin-bottom:2px}', '.tk-fl-sketch .bd{font-size:11.5px;letter-spacing:.5px}',
+    '.tk-fl-sketch .bd::before,.tk-fl-sketch .bd::after{height:0;background:none;border-top:1.3px dashed rgba(58,46,43,.5)}',
+    '.tk-bubs-fold.tk-fl-sketch>summary{border:1.3px solid #3a2e2b;background:#fef8e8;color:#3a2e2b;border-radius:14px;font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
     /* 剪不掉的数据块（§8b）：原文不动，只在屏幕上藏起来 */
     '.tk-inbox-hid{display:none!important}'
   ].join('\n');
@@ -23645,7 +23732,8 @@
   }
   function buildBubs(groups) {
     var me = userName();
-    var wrap = DOC.createElement('div'); wrap.className = 'tk-bubs';
+    var wrap = DOC.createElement('div'); wrap.className = 'tk-bubs'; var fsk = floorSkin();
+    if (fsk) { wrap.className += ' tk-fl-' + fsk; floorFontLoad(fsk); }
     groups.forEach(function (grp) {
       if (grp.title) { var dv = DOC.createElement('div'); dv.className = 'bd'; dv.textContent = grp.title; wrap.appendChild(dv); }
       var lastWho = null;
@@ -23654,12 +23742,16 @@
         var isMe = row.who === me || row.who === 'User' || row.who === '我';
         var line = DOC.createElement('div'); line.className = 'br' + (isMe ? ' me' : '');
         var av = DOC.createElement('div'); av.className = 'av'; av.title = row.who;
-        var ct = isMe ? null : contactByName(row.who), ctu = ct ? catUrl(ct.avatar) : '';
+        var ct = isMe ? null : contactByName(row.who), ctu = ct ? catUrl(ct.avatar) : '', avh = '';
+        if (!ctu && ct && avdWants(ct)) { avh = avdHintOf(ct); ctu = avdFor(ct.name, avh); }   // 没放头像的人：用手机里分给 TA 的那张默认头像（12-04，正文里和手机里是同一张）
         if (ctu) av.style.backgroundImage = 'url(\'' + ctu + '\')';
-        else av.textContent = (String(row.who).replace(/[^A-Za-z一-鿿]/g, '')[0] || '\xB7').toUpperCase();
+        else {
+          av.textContent = (String(row.who).replace(/[^A-Za-z一-鿿]/g, '')[0] || '\xB7').toUpperCase();
+          if (avh && _avd.st !== 'bad' && avh.indexOf('?') < 0) { av.setAttribute('data-avd', ct.name); av.setAttribute('data-avh', avh); }   // 图还在路上：到了 avdPatch 换上
+        }
         if (row.who === lastWho) av.style.visibility = 'hidden';
         var bw = DOC.createElement('div'); bw.className = 'bw';
-        if (!isMe && row.who !== lastWho) { var nm = DOC.createElement('div'); nm.className = 'bn'; nm.textContent = row.who; if (ct) nm.style.color = ct.theme; bw.appendChild(nm); }
+        if (!isMe && row.who !== lastWho) { var nm = DOC.createElement('div'); nm.className = 'bn'; nm.textContent = row.who; if (ct && !fsk) nm.style.color = ct.theme; bw.appendChild(nm); }
         var bb = DOC.createElement('div'); bb.className = 'bb'; bb.textContent = row.text; if (typeof readFloorBub === 'function') { try { readFloorBub(bb, row.text); } catch (eR) {} }   // 阅读（§4o）：分享的那段书画成小卡
         bw.appendChild(bb); line.appendChild(av); line.appendChild(bw); wrap.appendChild(line);
         lastWho = row.who;
@@ -23670,7 +23762,7 @@
   // 正文里的气泡默认展开；设置里改成折叠后折成一行「📱 与 X 的私聊 · 6 条 ⌄」，点开是气泡。
   // 已经换成气泡的块不会再被观察器碰（它只认 <pre><code>），所以玩家点开的那块不会被收回去；楼层重新渲染才回到默认
   function foldBubs(groups, inner) {
-    var det = DOC.createElement('details'); det.className = 'tk-bubs-fold';
+    var det = DOC.createElement('details'); det.className = 'tk-bubs-fold'; var fsk = floorSkin(); if (fsk) det.className += ' tk-fl-' + fsk;
     if (cfg.fold !== true) det.open = true;                // 默认展开；玩家在设置里选了折叠（fold === true）才收成一行
     var titles = [], n = 0;
     groups.forEach(function (g) {
@@ -25306,7 +25398,7 @@
       splitTail: splitTail, appendFloorBubbles: appendFloorBubbles, INBOX_RE: INBOX_RE, INBOX_OPEN_RE: INBOX_OPEN_RE,
       // 正文同步那一轮：正文穿插 / 光秃秃的数据块 / 藏起来 / 默认头像
       inlineScan: inlineScan, inboxStrict: inboxStrict, cardDrawsLines: cardDrawsLines, syncOpening: syncOpening, ownProtoCheck: ownProtoCheck, ownProtoNow: ownProtoNow,
-      inlineBubbles: inlineBubbles, syncNoise: syncNoise, hideStuck: hideStuck, INLINE_KEY: INLINE_KEY, INBOX_KEY: INBOX_KEY, promoteTemp: promoteTemp,
+      inlineBubbles: inlineBubbles, floorSkin: floorSkin, creatorPack: creatorPack, syncNoise: syncNoise, hideStuck: hideStuck, INLINE_KEY: INLINE_KEY, INBOX_KEY: INBOX_KEY, promoteTemp: promoteTemp,
       avdFor: avdFor, avdPick: avdPick, avdHint: avdHint, avdLoad: avdLoad, avdState: function () { return { st: _avd.st, n: _avd.list ? _avd.list.length : 0, host: _avd.host, img: JSON.parse(JSON.stringify(_avd.img)) }; },
       // 12-03 别的预设（预设分析）：围栏位置、围栏还在不在、回话拆包、拒绝后用预设再问
       fenceInsert: fenceInsert, fenceCheck: fenceCheck, fenceRecs: function () { return JSON.parse(JSON.stringify(_fenceRecs)); }, unwrapPreset: unwrapPreset, bodyOf: bodyOf,
