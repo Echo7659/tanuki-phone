@@ -16,13 +16,13 @@
 
 ## 它能干什么
 
-- **聊天**：微信或 WhatsApp 两种样子，私聊、群聊、表情包、红包、语音、撤回、「↻ 重新回」；回车先攒着，攒几条点 ➤ 一起发。
+- **聊天**：微信、WhatsApp 或 LINE 三种样子，私聊、群聊、表情包、红包、语音、撤回、「↻ 重新回」；回车先攒着，攒几条点 ➤ 一起发。
 - **语音和通话**：私聊 ＋ 里能和 TA 语音通话、视频通话（TA 先决定接不接，接了你说一句 TA 回一句，挂断后记一份通话纪要）。在 设置 →「语音」里填好语音服务（Fish Audio、OpenAI 兼容、Gemini、MiniMax 或自己的本地服务），TA 的语音条点一下就能听到，电话里 TA 的话也会念出来；不填也照样能用，语音条显示文字，电话照样打。
 - **通讯录是数据，不是代码**：没配过的卡打开是空通讯录，可以「从这张卡里找人」（读卡的介绍和世界书，消耗 1 次回复，勾好存进通讯录）或者自己「加个联系人」。剧情里有人给你发消息，手机也收得到，临时加上的人可以存进通讯录。
 - **资料页**：点聊天顶上的头像，换头像（相册 / 卡的封面 / 链接）、改名字关系、给 TA 换气泡。
 - **人物小卡**：第一次和一个人聊天时，手机用酒馆现在接的 AI 把卡里关于 TA 的设定读一遍、记成这个聊天里的小卡；剧情数值走到下一个阶段时自动重读。
 - **正文联动**：聊完以 ```` ```chat ```` 围栏写入正文（默认折叠成一行，点开是气泡），另外悄悄告诉正文最近几条；正文里发来的消息写入手机。手机读正文时会读最近几楼原文（最新一楼单独标出来：此刻正在发生什么、人在不在一处），再往前读每楼的摘要、记忆表格和酒馆总结。手机里各个 app 互相知道最近发生了什么（点了外卖、打了电话、谁刚发了帖），不会私聊里说在医院、一刷微博又在海边。
-- **更多 app**（新手机默认全部都有，设置里可以点灭）：微博 / 小红书 / Instagram / 论坛、翻糖（交友，可配照片）、外卖、同城（天气、节日、这几天能去的地方和本地新闻，挑一件「让这件事发生」带进下一轮正文）、小剧场（社区作者写的番外提示，点一下放进酒馆输入框，自己看过再发；第一组是特蕾莎的「阿P的魔丸小剧场」201 个）、塔罗（78 张牌面，抽一张，牌会扣着最近的剧情说话，最后给一个古怪的小动作）、查岗（翻一翻 TA 的手机：聊天、浏览记录、购物车、备忘录、相册，还有藏起来的那一格；不写进正文）、小游戏、小商城（聊天气泡皮肤）、TOY·LINK（遥控装置）、钱包。桌面图标长按可以拖着换位置。
+- **更多 app**（新手机默认全部都有，设置里可以点灭）：微博 / 小红书 / Instagram / 论坛、翻糖（交友，可配照片）、外卖、同城（天气、节日、这几天能去的地方和本地新闻，挑一件「让这件事发生」带进下一轮正文）、狸猫魔爪（转一下大转盘，往下一轮正文里丢一件小事：甜的、出洋相的、使坏的、酸的、冷不丁的、过节的、变戏法的；一次给三个让正文自己挑；不花回复）、小剧场（社区作者写的番外提示，点一下放进酒馆输入框，自己看过再发；第一组是特蕾莎的「阿P的魔丸小剧场」201 个）、塔罗（78 张牌面，抽一张，牌会扣着最近的剧情说话，最后给一个古怪的小动作）、查岗（翻一翻 TA 的手机：聊天、浏览记录、购物车、备忘录、相册，还有藏起来的那一格；不写进正文）、情趣衣橱（成套的情趣内衣、猫耳猫尾、玩具；穿上以后正文知道；图取自「镜前私语」）、小游戏、小商城（聊天气泡皮肤）、TOY·LINK（遥控装置）、钱包。桌面图标长按可以拖着换位置。
 - **剧情时间**：手机的时钟和日期跟着剧情走。
 - **围观的角色**（默认关）：几位场外的人顺便在聊天列表最下面吐槽两句，不另外消耗回复。
 - **怎么用 / 常见问题**：第一次打开手机有一张「怎么用」，设置里随时能再看。
@@ -40,7 +40,7 @@
 1. **通讯录**：「从这张卡里找人」或者自己加。
 2. **头像和关系**：给主要的人换头像、填关系。
 3. **群**（可以跳过）：建群、选成员。
-4. **装什么**：要哪些 app、微信还是 WhatsApp、开不开钱包；每个 app 下面可以写一两句它在这张卡里是什么样（比如「这张卡的论坛是军校内部的匿名墙」），手机写这个 app 时会照着来。
+4. **装什么**：要哪些 app、微信、WhatsApp 还是 LINE、开不开钱包；每个 app 下面可以写一两句它在这张卡里是什么样（比如「这张卡的论坛是军校内部的匿名墙」），手机写这个 app 时会照着来。
 5. **好看**：主色、背景图、气泡。
 6. **试聊一下**：给主角发一条，看回得像不像；点 TA 的头像能看手机读出来的人物小卡（小卡是每个玩家在自己的聊天里重新读的，不写进卡）。
 7. **起名字，写进卡里**：「手机叫什么」，然后点「写进卡里」。
@@ -49,7 +49,7 @@
 
 ## 什么跟着卡走
 
-**跟卡走**：狸猫机本身（在卡的角色脚本里）；点「写进卡里」时写进角色卡变量的这一套——手机的名字、装了哪些 app（连同每个 app 下面写的那一两句）、微信 / WhatsApp、主色、背景图、钱包开关和开局金额、通讯录和群、围观的角色、翻糖的两个选择、气泡（作者放进卡里的皮肤这张卡上不用买）、每个人用什么声音（只有音色，不带语音密钥）、桌面图标的默认排列。相册里选的头像和背景图会嵌进卡里。
+**跟卡走**：狸猫机本身（在卡的角色脚本里）；点「写进卡里」时写进角色卡变量的这一套——手机的名字、装了哪些 app（连同每个 app 下面写的那一两句）、微信 / WhatsApp / LINE、主色、背景图、钱包开关和开局金额、通讯录和群、围观的角色、翻糖的两个选择、气泡（作者放进卡里的皮肤这张卡上不用买）、每个人用什么声音（只有音色，不带语音密钥）、桌面图标的默认排列。相册里选的头像和背景图会嵌进卡里。
 
 **不跟卡走**：手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球显示、折叠默认、读多少正文（都在玩家自己的浏览器里）；买到的气泡皮肤和自己排的桌面（玩家自己的，每张卡都在）；聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天存）；玩家在这张卡上自己改的设置（存在玩家自己的酒馆里）。
 
@@ -90,7 +90,7 @@
 
 **Players**: Tavern Helper → Script library → *global scripts* → import `狸猫机-在线版.json` (the online version always loads the latest release; `狸猫机-离线版.json` has everything embedded) and switch it on (imported scripts start disabled). Every card now has a phone; hide it on one card with 「这张卡关掉手机」. If a card ships its own copy, only one phone runs (newer version wins; on a tie the card's copy), and either 「📱手机」 button works.
 
-**Features**: WeChat- or WhatsApp-style private and group chats with stickers, red packets and voice notes (read aloud if you configure a TTS service) and voice / video calls; contacts as data (an empty card can scan its own description and lorebook to suggest contacts); per-contact profile pages; per-chat persona notes read once by the main model; chats written back into the story as a folded ```` ```chat ```` block; incoming messages from the story; optional apps (feeds, dating app, food delivery, mini games, bubble-skin shop, wallet); story-synced clock; rearrangeable home screen; an author setup guide; optional separate API for phone traffic; when the model refuses, the phone asks once more through the player's own preset, and a final refusal is shown to the player instead of failing silently.
+**Features**: WeChat-, WhatsApp- or LINE-style private and group chats with stickers, red packets and voice notes (read aloud if you configure a TTS service) and voice / video calls; contacts as data (an empty card can scan its own description and lorebook to suggest contacts); per-contact profile pages; per-chat persona notes read once by the main model; chats written back into the story as a folded ```` ```chat ```` block; incoming messages from the story; optional apps (feeds, dating app, food delivery, mini games, bubble-skin shop, wallet); story-synced clock; rearrangeable home screen; an author setup guide; optional separate API for phone traffic; when the model refuses, the phone asks once more through the player's own preset, and a final refusal is shown to the player instead of failing silently.
 
 **Authors**: import `狸猫机-在线版.json` into your card's *character scripts* and switch it on, then follow the 7 steps (also in Settings → author guide): contacts → avatars and relations → groups (optional) → which apps → looks → test chat → name the phone and write it into the card. Export the card; players get the phone with it and need nothing else.
 

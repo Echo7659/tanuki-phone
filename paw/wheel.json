@@ -1,0 +1,57 @@
+{
+ "v": 1,
+ "size": 600,
+ "layers": [
+  {
+   "f": "face.webp",
+   "r0": 40,
+   "r1": 174,
+   "spin": 0
+  },
+  {
+   "f": "inner.webp",
+   "r0": 46,
+   "r1": 64,
+   "spin": -1
+  },
+  {
+   "f": "band.webp",
+   "r0": 174,
+   "r1": 232,
+   "spin": -1
+  },
+  {
+   "f": "rim.webp",
+   "r0": 232,
+   "r1": 298.5,
+   "spin": 1
+  },
+  {
+   "f": "hub.webp",
+   "r0": 0,
+   "r1": 47,
+   "spin": 0,
+   "shadow": 6
+  },
+  {
+   "f": "pointer.webp",
+   "r0": 168.0,
+   "r1": 297.0,
+   "spin": 0,
+   "at": "top"
+  },
+  {
+   "f": "glow.webp",
+   "r0": 174,
+   "r1": 298.5,
+   "spin": 0,
+   "blend": "screen"
+  }
+ ],
+ "slices": {
+  "r0": 64,
+  "r1": 174,
+  "after": "face.webp"
+ },
+ "note": "layers bottom-to-top; slices drawn by code right after face.webp; spin: 1 clockwise, -1 counter-clockwise, 0 still; inner turns opposite to the slice ring"
+}

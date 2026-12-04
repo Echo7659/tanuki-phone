@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.12.0';
+  var VERSION = '1.13.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -942,6 +942,7 @@
     try { var tl = typeof toyInjectionText === 'function' ? toyInjectionText() : ''; if (tl) out += tl + '\n\n'; } catch (e) {}
     try { var vl = typeof voiceInjectionText === 'function' ? voiceInjectionText() : ''; if (vl) out += vl + '\n\n'; } catch (e) {}
     try { var tal = typeof tarotInjectionText === 'function' ? tarotInjectionText() : ''; if (tal) out += tal + '\n\n'; } catch (e) {}   // 塔罗（§4t）
+    try { var bdl = typeof boudoirInjectionText === 'function' ? boudoirInjectionText() : ''; if (bdl) out += bdl + '\n\n'; } catch (e) {}   // 情趣衣橱（§4d）：穿着的那身，每轮都在，脱下就没有
     try { uninjectPrompts([INJ_ID]); } catch (e) {}
     if (!out || cfg.inject === false || phoneOff()) return;
     out = '<手机记录>\n' + out.trim() + '\n</手机记录>\n（以上是{{user}}手机里的聊天记录，角色可自然地知道并在正文中带出。）';
@@ -1381,10 +1382,14 @@
     /* ── 锁屏 ── */
 
     /* ── 通用：导航栏 / 列表 ── */
-    P + ' .tk-nav{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px 8px 10px;margin:8px 10px 0;',
-    'background:var(--paper);border:1px solid rgba(120,80,40,.10);border-radius:14px;',
-    'box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 6px 18px rgba(70,40,15,.10);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
-    P + ' .tk-back{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:18px;color:var(--ink2);flex:none}',
+    // 顶栏（12-03 第二轮，Fan：「查岗和塔罗也有那个大东西浮在最上面」）：还是浮在壁纸上的圆角毛玻璃、位置不变，
+    // 只是矮了（38px，以前 46px 上下）、边距紧了、影子淡了、返回是一根细线箭头（--ic-back 在 §4L）
+    P + ' .tk-nav{flex:none;display:flex;align-items:center;gap:6px;min-height:38px;padding:2px 11px 2px 3px;margin:8px 10px 0;',
+    'background:var(--paper);border:1px solid rgba(120,80,40,.09);border-radius:12px;',
+    'box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 3px 10px rgba(70,40,15,.07);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
+    P + ' .tk-back{position:relative;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:0;color:var(--ink2);flex:none}',
+    P + ' .tk-back::before{content:"";display:block;width:8px;height:14px;background:currentColor;-webkit-mask:var(--ic-back) center/contain no-repeat;mask:var(--ic-back) center/contain no-repeat}',
+    P + ' .tk-back::after{content:"";position:absolute;inset:-4px}',   // 点的范围比看见的大一圈
     P + ' .tk-back:hover{background:rgba(0,0,0,.06)}',
     P + ' .tk-nav h2{margin:0;flex:1;font-size:15px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     P + ' .tk-nav small{font-size:11px;color:var(--ink3)}',
@@ -1536,7 +1541,7 @@
   //   老卡只存过 apps、没有 appsOff → 照作者当时选的，再加上那之后才有的 app（APPS_ADDED_LATER）
   var APPS_ADDED_LATER = ['skit'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -1611,7 +1616,7 @@
     var o = {}; if (!a || typeof a !== 'object') return o;
     if (Array.isArray(a.apps)) { var on = a.apps.map(String); o.apps = APP_ORDER.filter(function (id) { return id === 'chat' || on.indexOf(id) !== -1; }); }   // 聊天是手机的本体，永远在
     if (Array.isArray(a.appsOff)) { var offs = a.appsOff.map(String); o.appsOff = APP_ORDER.filter(function (id) { return id !== 'chat' && offs.indexOf(id) !== -1; }); }
-    if (a.chat === 'whatsapp' || a.chat === 'wechat') o.chat = a.chat;
+    if (a.chat === 'whatsapp' || a.chat === 'wechat' || a.chat === 'line') o.chat = a.chat;
     if (typeof a.color === 'string' && (a.color === '' || /^#[0-9a-f]{6}$/i.test(a.color))) o.color = a.color;
     if (typeof a.wall === 'string') { var w = cleanWall(a.wall); if (w || !a.wall.trim()) o.wall = w; }
     if (a.wallet && typeof a.wallet === 'object') o.wallet = walletCfgOf(a.wallet);
@@ -1799,9 +1804,11 @@
   }
   function swipeCfgOf(s) { s = (s && typeof s === 'object') ? s : {}; return { who: ['f', 'm', 'all'].indexOf(s.who) !== -1 ? s.who : '', photos: s.photos !== false && s.photos !== 'false' }; }
   function walletCfgOf(w) { w = (w && typeof w === 'object') ? w : {}; return { on: w.on === true || w.on === 'true', start: moneyInt(w.start) }; }
-  function isWhatsApp() { return authorCfg().chat === 'whatsapp'; }
-  function chatAppName() { return isWhatsApp() ? 'WhatsApp' : '微信'; }
-  function packetName() { return isWhatsApp() ? '红包' : '微信红包'; }
+  // 聊天软件（12-03 晚加了 LINE，Fan：「也做一个 LINE」）：'wechat'（默认）/ 'whatsapp' / 'line'
+  function chatSkin() { var k = authorCfg().chat; return k === 'whatsapp' || k === 'line' ? k : 'wechat'; }
+  function isWhatsApp() { return chatSkin() === 'whatsapp'; }
+  function chatAppName() { var k = chatSkin(); return k === 'whatsapp' ? 'WhatsApp' : k === 'line' ? 'LINE' : '微信'; }
+  function packetName() { return chatSkin() === 'wechat' ? '微信红包' : '红包'; }
   function enabledApps() { var on = authorCfg().apps; return APP_ORDER.filter(function (id) { return on.indexOf(id) !== -1 && APPS[id]; }); }
   function multiApp() { return enabledApps().length > 1; }
   function homeScreen() { return multiApp() ? 'desk' : 'home'; }
@@ -1818,15 +1825,17 @@
   }
   function applySkin() {
     var pn = DOC.getElementById(NS + '-panel'); if (!pn) return;
-    pn.classList.toggle('tk-wa', isWhatsApp());
+    var sk = chatSkin();
+    pn.classList.toggle('tk-wx', sk === 'wechat'); pn.classList.toggle('tk-wa', sk === 'whatsapp'); pn.classList.toggle('tk-ln', sk === 'line');
     var col = authorCfg().color;
-    if (col) {
+    if (col) {   // 作者选了主色：聊天页里自己的气泡也用主色（盖过默认的粉，§4L）
       var c = hexRgb(col), lum = (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000;
       pn.style.setProperty('--rose', lum > 170 ? col : mixHex(col, 255, 0.62));
       pn.style.setProperty('--rose-ink', mixHex(col, 0, lum > 170 ? 0.68 : 0.55));
       pn.style.setProperty('--sky', lum > 170 ? mixHex(col, 0, 0.38) : col);
       pn.style.setProperty('--sky-soft', 'rgba(' + c.join(',') + ',.16)');
-    } else ['--rose', '--rose-ink', '--sky', '--sky-soft'].forEach(function (k) { pn.style.removeProperty(k); });
+      pn.style.setProperty('--me-bub', 'var(--rose)'); pn.style.setProperty('--me-ink', 'var(--rose-ink)');
+    } else ['--rose', '--rose-ink', '--sky', '--sky-soft', '--me-bub', '--me-ink'].forEach(function (k) { pn.style.removeProperty(k); });
     var ball = DOC.getElementById(NS + '-ball'), srcs = wallSources(), first = srcs[0] || '';
     if (ball) {
       ball.title = phoneName();
@@ -1837,11 +1846,13 @@
     var wall = pn.querySelector('.tk-wall');
     if (wall && wall.getAttribute('data-own') !== first) {
       wall.setAttribute('data-own', first); wall.dataset.i = '0';
+      pn.classList.remove('tk-wallon');                         // 聊天页那层淡淡的卡面：图真的显示出来了才有（§4L）
       if (!first) { wall.removeAttribute('src'); wall.style.display = 'none'; return; }
       wall.style.display = 'block';
+      wall.onload = function () { pn.classList.add('tk-wallon'); };
       wall.onerror = function () {
         var i = parseInt(wall.dataset.i || '0', 10) + 1;
-        if (i < srcs.length) { wall.dataset.i = String(i); wall.src = srcs[i]; } else { wall.style.display = 'none'; }
+        if (i < srcs.length) { wall.dataset.i = String(i); wall.src = srcs[i]; } else { wall.style.display = 'none'; pn.classList.remove('tk-wallon'); }
       };
       wall.src = first;
     }
@@ -1857,6 +1868,7 @@
 
   // 桌面图标（12-02 重画：珍珠果冻感的一套，画法说明和预览在 图标预览-狸猫机.html；@ 是 id 占位，宿主 iconHtml 画的时候换成唯一前缀）
   var TK_ICONS = {
+    ln: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#8CEBA9"/><stop offset="1" stop-color="#10B65A"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#EEF6F0"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="30" cy="49" rx="14" ry="2.4" fill="#0b5a2c" opacity=".2"/><path d="M30 13.5c-10.2 0-18 6.3-18 14.2 0 7 6.1 12.6 14.4 13.9.6.1 1 .5.9 1.1l-.3 2.1c-.1.8.7 1.3 1.4.9 5.3-3 11.6-7.6 15-11.6 2.9-2.9 4.6-5.5 4.6-8.4 0-7.9-7.8-14.2-18-14.2Z" fill="url(#@p)"/><ellipse cx="21.8" cy="20.6" rx="3.6" ry="1.7" fill="#fff" transform="rotate(-24 21.8 20.6)"/><g class="d" fill="#22B864"><rect x="19.6" y="25.4" width="3" height="7" rx="1.5"/><rect x="25.6" y="25.4" width="3" height="7" rx="1.5"/><rect x="31.6" y="25.4" width="3" height="7" rx="1.5"/><rect x="37.6" y="25.4" width="3" height="7" rx="1.5"/></g><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
     wx: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#A6F0B6"/><stop offset="1" stop-color="#2FB463"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="28" cy="48" rx="13" ry="2.4" fill="#0f5a2c" opacity=".22"/><rect x="31" y="11.5" width="18" height="12.5" rx="6.25" fill="#E3FAE9"/><g class="d" fill="#5CC985"><circle cx="35.6" cy="17.8" r="1.4"/><circle cx="40" cy="17.8" r="1.4"/><circle cx="44.4" cy="17.8" r="1.4"/></g><path d="M23 20h9a11 11 0 0 1 0 22h-10.6l-5.4 4c-.7.5-1.6 0-1.4-.9l1-4.8A11 11 0 0 1 23 20z" fill="url(#@p)"/><ellipse cx="19.5" cy="24.6" rx="3.4" ry="1.7" fill="#fff" transform="rotate(-24 19.5 24.6)"/><g fill="#3DB26B"><circle cx="21.6" cy="31.4" r="2.1"/><circle cx="27.8" cy="31.4" r="2.1"/><circle cx="34" cy="31.4" r="2.1"/></g><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
     wa: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#93F3C2"/><stop offset="1" stop-color="#14A874"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="30" cy="48" rx="12" ry="2.4" fill="#0b5a3c" opacity=".22"/><path d="M19.5 15h21a7.5 7.5 0 0 1 7.5 7.5v10a7.5 7.5 0 0 1-7.5 7.5h-1.2l1.6 4.9c.3.9-.7 1.6-1.4 1L33 40H19.5A7.5 7.5 0 0 1 12 32.5v-10a7.5 7.5 0 0 1 7.5-7.5z" fill="url(#@p)"/><ellipse cx="18" cy="19.6" rx="3.4" ry="1.6" fill="#fff" transform="rotate(-24 18 19.6)"/><path d="M18.6 27.9l3.6 3.6 6.4-7.2M27 30.6l.9.9 7.2-8.1" fill="none" stroke="#3AA9EA" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
     settings: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#F6F2F8"/><stop offset="1" stop-color="#B9B0C8"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient><linearGradient id="@k" x1=".15" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#E4DDEC"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="30" cy="48" rx="12" ry="2.4" fill="#3a2f4a" opacity=".22"/><path d="M40.9 25.9 46.3 26.7 46.3 33.3 40.9 34.1 40.6 34.8 43.8 39.2 39.2 43.8 34.8 40.6 34.1 40.9 33.3 46.3 26.7 46.3 25.9 40.9 25.2 40.6 20.8 43.8 16.2 39.2 19.4 34.8 19.1 34.1 13.7 33.3 13.7 26.7 19.1 25.9 19.4 25.2 16.2 20.8 20.8 16.2 25.2 19.4 25.9 19.1 26.7 13.7 33.3 13.7 34.1 19.1 34.8 19.4 39.2 16.2 43.8 20.8 40.6 25.2Z" fill="url(#@k)" stroke="url(#@k)" stroke-width="2" stroke-linejoin="round"/><circle cx="30" cy="30" r="6.6" fill="#D8CFE3"/><circle cx="30" cy="30" r="3.1" fill="#BCB0CD"/><ellipse cx="21.6" cy="21" rx="2.6" ry="1.1" fill="#fff" transform="rotate(-40 21.6 21)"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
@@ -1864,8 +1876,8 @@
   };
   registerApp({
     id: 'chat', name: chatAppName,
-    color: function () { return isWhatsApp() ? '#25D366' : '#07C160'; },
-    icon: function () { return isWhatsApp() ? TK_ICONS.wa : TK_ICONS.wx; },
+    color: function () { var k = chatSkin(); return k === 'whatsapp' ? '#25D366' : k === 'line' ? '#06C755' : '#07C160'; },
+    icon: function () { var k = chatSkin(); return k === 'whatsapp' ? TK_ICONS.wa : k === 'line' ? TK_ICONS.ln : TK_ICONS.wx; },
     open: function () { showScreen('home'); },
     badge: function () { return totalUnread(); }
   });
@@ -2132,15 +2144,35 @@
   );
 
   // ─── 设置页「这张卡的手机」：每点一下就存成玩家自己的设置（只对这张卡，不动卡）───
+  // 「这张卡的手机」整块默认收起（12-04 Fan：普通玩家看到一长串设置「吓死人」）；点标题展开，记在这台浏览器里
+  //   后来语音、正文联动、写进卡里（给作者）也照这样收（Fan：用的人不多 / 一般人不会改）；手机专用 API 不收（「很重要大家填习惯了」）
+  function foldKey(k) { return k === 'pc' ? 'tanuki_phone_pcfold' : 'tanuki_phone_fold_' + k; }
+  function foldOpen(k) { try { return VIEW.localStorage.getItem(foldKey(k)) === '1'; } catch (e) { return false; } }
+  function foldCls(k) { return ' tk-pcfold' + (foldOpen(k) ? '' : ' shut'); }
+  function foldHead(k, title, sum) { return '<h3 data-fold="' + k + '" role="button" tabindex="0">' + title + '<i class="tk-pc-chev">›</i></h3><p class="tk-pc-sum">' + sum + '</p>'; }
+  function foldSet(card, open) {
+    if (!card) return; var h = card.querySelector('h3[data-fold]'); if (!h) return;
+    try { VIEW.localStorage.setItem(foldKey(h.getAttribute('data-fold')), open ? '1' : '0'); } catch (e) {}
+    card.classList.toggle('shut', !open);
+  }
+  function foldBind(root) {
+    if (!root || root.__tkFold) return; root.__tkFold = 1;
+    root.addEventListener('click', function (e) { var h = e.target && e.target.closest ? e.target.closest('.tk-pcfold>h3[data-fold]') : null; if (h && root.contains(h)) foldSet(h.parentNode, h.parentNode.classList.contains('shut')); });
+  }
+  function pcFoldOpen() { return foldOpen('pc'); }
+  function pcFoldSet(open) { foldSet($('pc'), open); }
+  // 「这张卡开不开手机」是给把手机装成全局 / 跟着预设的人用的（某一张卡不想要手机）；嵌在卡里的手机不显示这一行（12-04 Fan）
+  function offRowShown(a) { var m = ''; try { m = scriptMode(); } catch (e) {} return m !== 'character' || !!(a && a.off); }
   function phoneCardHtml() {
     var a = authorCfg(), ov = playerOverrides(), nOv = Object.keys(ov).length;
     var pill = function (on, v, label, extra) { return '<span class="tk-pill' + (on ? ' on' : '') + '" data-v="' + esc(v) + '"' + (extra || '') + '>' + label + '</span>'; };
-    return '<div class="tk-card" id="' + NS + '-pc"><h3>这张卡的手机</h3>' +
+    return '<div class="tk-card tk-pcfold' + (pcFoldOpen() ? '' : ' shut') + '" id="' + NS + '-pc"><h3 id="' + NS + '-pc-h" data-fold="pc" role="button" tabindex="0">这张卡的手机<i class="tk-pc-chev">›</i></h3>' +
+      '<p class="tk-pc-sum">聊天软件、装哪些 app、颜色、壁纸、钱包这些。平时不用管，想自己调再点开。</p>' +
       '<p>改了马上生效、马上存：存在你自己的酒馆里，只管这张卡，不会改动卡。</p>' +
       '<div class="tk-restore" id="' + NS + '-au-restorerow"' + (hasAuthorLayer() && nOv ? '' : ' style="display:none"') + '>' +
         '<span>这张卡的作者配过手机，你改了其中 ' + nOv + ' 项</span><button class="tk-btn" id="' + NS + '-au-restore">恢复成作者的设置</button></div>' +
       '<p><b>聊天软件</b></p>' +
-      '<div class="tk-pills" id="' + NS + '-au-chat">' + pill(a.chat !== 'whatsapp', 'wechat', '微信') + pill(a.chat === 'whatsapp', 'whatsapp', 'WhatsApp') + '</div>' +
+      '<div class="tk-pills" id="' + NS + '-au-chat">' + pill(a.chat !== 'whatsapp' && a.chat !== 'line', 'wechat', '微信') + pill(a.chat === 'whatsapp', 'whatsapp', 'WhatsApp') + pill(a.chat === 'line', 'line', 'LINE') + '</div>' +
       '<p><b>还装哪些 app</b>（点亮＝装上）</p>' +
       '<div class="tk-pills" id="' + NS + '-au-apps">' + APP_ORDER.filter(function (id) { return id !== 'chat' && APPS[id]; }).map(function (id) { return pill(a.apps.indexOf(id) !== -1, id, '<i class="tk-pic">' + iconHtml(APPS[id], true) + '</i>' + esc(appName(APPS[id]))); }).join('') + '</div>' +
       appNotesHtml(a) +
@@ -2161,8 +2193,10 @@
       watchSettingsHtml(a, pill) +
       '<p><b>通讯录和群</b>：' + CONTACTS.length + ' 个人、' + GROUPS.length + ' 个群</p>' +
       '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-au-people">管理通讯录和群</button></div>' +
+      '<div id="' + NS + '-au-offrow"' + (offRowShown(a) ? '' : ' style="display:none"') + '>' +
       '<p><b>这张卡开不开手机</b>（关掉的话球会藏起来；想用时点输入框旁边的「' + esc(BTN) + '」按钮）</p>' +
       '<div class="tk-pills" id="' + NS + '-au-off">' + pill(!a.off, 'on', '这张卡用手机') + pill(a.off, 'off', '这张卡关掉手机') + '</div>' +
+      '</div>' +
       '<div class="tk-note" id="' + NS + '-au-saved"></div>' +
     '</div>';
   }
@@ -2182,7 +2216,7 @@
     var mode = scriptMode(), inCard = hasCardCfg(), cn = (pickCfg(cardRaw(), true).name) || '';
     var hint = mode === 'global' ? '手机现在是全局脚本：名字只改手机里显示的。要发卡，先把狸猫机放进这张卡的角色脚本（看作者向导第 0 步）。'
       : mode === 'character' ? '写进卡里时，卡里这个脚本在脚本库里的名字也会改成它。' : '';
-    return '<div class="tk-card" id="' + NS + '-ac"><h3>写进卡里（给作者）</h3>' +
+    return '<div class="tk-card' + foldCls('ac') + '" id="' + NS + '-ac">' + foldHead('ac', '写进卡里（给作者）', '作者用：把现在这一套写进卡文件，别人导入就是这个样子。自己玩不用管。') +
       '<p>把上面这一套（连同通讯录和群）写进这张卡。别人导入这张卡，打开手机就是这个样子；他们自己再改，只存在他们那边。</p>' +
       (inCard ? '<p class="tk-incard">这张卡里已经有一套手机设置' + (cn ? '（叫「' + esc(cn) + '」）' : '') + '。</p>' : '') +
       '<div class="tk-f"><label>手机叫什么（不填就叫「' + esc(DEFAULT_NAME) + '」）</label><input id="' + NS + '-au-name" placeholder="' + esc(DEFAULT_NAME) + '" value="' + esc(cn) + '" autocomplete="off" maxlength="20"></div>' +
@@ -2217,7 +2251,7 @@
     }
     function one(box, pl) { box.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); }); }
     var chatBox = $('au-chat'), appBox = $('au-apps');
-    chatBox.querySelectorAll('.tk-pill').forEach(function (pl) {       // 微信 / WhatsApp 二选一
+    chatBox.querySelectorAll('.tk-pill').forEach(function (pl) {       // 微信 / WhatsApp / LINE 三选一
       pl.addEventListener('click', function () { one(chatBox, pl); saved(savePlayerCfg({ chat: pl.dataset.v })); });
     });
     appBox.querySelectorAll('.tk-pill').forEach(function (pl) {
@@ -3400,6 +3434,12 @@
     P + ' .tk-f input::placeholder,' + P + ' .tk-f textarea::placeholder{color:var(--ink3);-webkit-text-fill-color:var(--ink3);opacity:1}',
     P + ' .tk-hint,' + P + ' .tk-card p.tk-hint{font-size:10.5px;color:var(--ink3);margin:0;line-height:1.5}',
     P + ' .tk-card p.tk-incard{color:var(--ink2)}',
+    P + ' .tk-pcfold>h3{display:flex;align-items:center;justify-content:space-between;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    P + ' .tk-pc-chev{font-style:normal;font-size:16px;line-height:1;opacity:.5;transform:rotate(90deg);transition:transform .2s ease;margin-left:8px}',
+    P + ' .tk-pcfold.shut .tk-pc-chev{transform:none}',
+    P + ' .tk-pcfold.shut>*:not(h3):not(.tk-pc-sum){display:none!important}',
+    P + ' .tk-pcfold.shut>h3{margin-bottom:2px}',
+    P + ' .tk-pcfold:not(.shut)>.tk-pc-sum{display:none}',
     P + ' .tk-restore{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 10px;border-radius:10px;background:var(--sky-soft);font-size:11.5px;color:var(--ink);line-height:1.45}',
     P + ' .tk-restore span{flex:1 1 140px;min-width:0}', P + ' .tk-restore .tk-btn{flex:none;min-width:0;height:30px;padding:0 12px;font-size:12px}',
     P + ' .tk-confirm{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:10px;border:1px solid var(--sky);background:#fff;font-size:12.5px;color:var(--ink)}',
@@ -3454,7 +3494,7 @@
       q: ['头像可以从相册选、用卡的封面或者贴链接；写进卡里时，相册里选的图会一起嵌进卡里。', '关系写几个字就行（哥哥、同桌、上司），手机写消息时会用到。'] },
     groups: { t: '群（可以跳过）', d: '卡里有群聊的话，把群和成员建上。',
       q: ['群里几个人一起说话，一轮只消耗 1 次回复；大群可以开「群里会有路人说话」。', '卡里没有群就跳过，玩家照样能私聊。'] },
-    apps: { t: '手机上装什么', d: 'app、微信还是 WhatsApp、钱包；每个 app 下面可以写一两句它在这张卡里是什么样。',
+    apps: { t: '手机上装什么', d: 'app、聊天用微信 / WhatsApp / LINE、钱包；每个 app 下面可以写一两句它在这张卡里是什么样。',
       q: ['点亮哪个 app 就装哪个，只装聊天时没有桌面。钱包开了，红包、外卖、小商城从一个钱包走钱。', '点亮的 app 下面有个小框，比如写「这张卡的论坛是军校内部的匿名墙」，手机找 AI 写论坛时会带上；不写就照平常的样子。', '这些会随「写进卡里」带给玩家，玩家自己还能再改（只改他自己那边）。'] },
     looks: { t: '好看', d: '主色、背景图、气泡。',
       q: ['主色只换气泡和按钮的颜色；背景图不填就用这张卡的封面。', '气泡皮肤在「小商城」里挑，也能在每个人的资料页里给 TA 换；写进卡里的皮肤，玩家在这张卡上不用买。'], skins: true },
@@ -3561,6 +3601,7 @@
   // 点一行：去已经有的那一页（_wizTrip 记着这一趟能走哪几页，走出去就回向导）
   function wizScrollTo(el) {
     if (!el) return;
+    try { var fc = el.closest ? el.closest('.tk-pcfold.shut') : null; if (fc) foldSet(fc, true); } catch (e) {}   // 向导带过来的：先展开
     try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
     el.classList.add('tk-wz-flash'); setTimeout(function () { if (el.isConnected) el.classList.remove('tk-wz-flash'); }, 1700);
   }
@@ -3592,7 +3633,7 @@
 
   // ─── 第 8 步「发出去」：只读的一页。作者只有一条路（12-03 Fan：「让作者放角色卡然后导出比较好，不要搞其他」）：
   //     狸猫机放进这张卡的角色脚本 → 配好 →「写进卡里」→ 导出卡。手机还不在卡里时，这一页说先放进去 ───
-  var WIZ_TRAVEL = ['狸猫机本身（在这张卡的角色脚本里）', '手机的名字', '通讯录和群（相册里选的头像会嵌进卡里）', '装了哪些 app、微信还是 WhatsApp、钱包和开局金额', '每个 app 下面写的那一两句', '主色、背景图、气泡皮肤', '围观的角色、翻糖的两个选择', '每个人用什么声音（只有音色，不带语音密钥）', '桌面图标的排列（玩家自己排过就用玩家的）'];
+  var WIZ_TRAVEL = ['狸猫机本身（在这张卡的角色脚本里）', '手机的名字', '通讯录和群（相册里选的头像会嵌进卡里）', '装了哪些 app、聊天用微信 / WhatsApp / LINE、钱包和开局金额', '每个 app 下面写的那一两句', '主色、背景图、气泡皮肤', '围观的角色、翻糖的两个选择', '每个人用什么声音（只有音色，不带语音密钥）', '桌面图标的排列（玩家自己排过就用玩家的）'];
   var WIZ_STAY = ['玩家自己在这张卡上改的设置（存在玩家自己的酒馆里）', '手机专用 API 和密钥、语音设置和密钥、提示词开关、悬浮球、读多少正文（玩家的浏览器里）', '聊天记录、通话记录、钱包余额、各 app 的内容、人物小卡、围观群（跟着每一个聊天）', '玩家买到的气泡皮肤'];
   function wizSetupOl() {
     return '<ol class="tk-wz-ol"><li>拿到「狸猫机-在线版.json」（github.com/' + esc(SCRIPT_REPO) + '）。</li>' +
@@ -9040,15 +9081,18 @@
   //  气泡上怎么挂：宿主 msgHtml 普通文字气泡加 tk-sk-<代号>（TA 的再加 them）；聊天区和预览外面套 .tk-skz。
   //    皮肤只改气泡的底、边、字色，微信 / WhatsApp 两套样子和作者主色照旧。写进正文的聊天记录（楼里的气泡）SD 也不挂皮肤，这里一样不挂。
   // ══════════════════════════════════════
-  var SK_APP = '小商城';
+  var SKN_APP = '小商城';                  // 12-03：以前和小剧场片段用同一个变量名，后定义的盖掉前面的，标题成了「小剧场」
   var SK_OWN_KEY = VAR_NS + '_skins';
-  // [代号, 名字, 价钱（元）, 一句话, 标签]
+  // [代号, 名字, 价钱（元）, 一句话, 标签, 素款]
+  //   素款 = 1：只换颜色、不加花样（微信原版绿）。聊天页里形状和尾巴跟着聊天软件走（§4L）；
+  //   别的都是有花样的，聊天页里挂 tk-skd，§4L 不去动它们的样子
   var SKINS = [
     ['unicorn', '独角兽', 36, '马卡龙三色渐变，带一颗会跳的小心心', '人气'],
     ['frost', '糖霜玻璃', 18, '磨砂玻璃上一层糖霜，透一点点底色', '新款'],
     ['letter', '情书信笺', 16, '横格信纸、和纸胶带和一枚小火漆心', '新款'],
     ['pixel', '像素心动', 12, '八位机的像素边框，角上一颗像素心', '新款'],
     ['berry', '草莓奶油', 15, '粉色草莓牛奶，顶上挂着一圈奶油', '新款'],
+    ['wxgreen', '微信原版绿', 6, '最熟悉的那抹绿，不加花样', '新款', 1],   // 12-03 夜 Fan：「商城里面加一个微信原版绿气泡」
     ['lace', '粉色蕾丝', 9, '玫瑰粉配蕾丝虚线边', ''],
     ['holo', '全息', 24, '会流动的彩虹镭射', ''],
     ['galaxy', '星河', 20, '深空里撒满星星', ''],
@@ -9080,10 +9124,11 @@
   function skinCfg() { var b = authorCfg().bubble; return b && typeof b === 'object' ? b : { mine: '', them: {} }; }
   function skinMine() { var k = skinCfg().mine; return k && skinUsable(k) ? k : ''; }
   function skinThem(cid) { var k = (skinCfg().them || {})[cid]; return k && skinUsable(k) ? k : ''; }
-  // 宿主 msgHtml 用：普通文字气泡挂哪款（'' = 原版）
-  function skinClassFor(me, sender) {
+  // 宿主 msgHtml 用：普通文字气泡挂哪款（'' = 原版）；plainOnly = 语音、照片气泡，只穿素款（微信原版绿：语音也是绿的），有花样的照旧不挂
+  function skinClassFor(me, sender, plainOnly) {
     var k = me ? skinMine() : skinThem(sender);
-    return k ? ' tk-sk-' + k + (me ? '' : ' them') : '';
+    if (k && plainOnly && !SKIN_BY[k][5]) k = '';
+    return k ? ' tk-sk-' + k + (SKIN_BY[k][5] ? '' : ' tk-skd') + (me ? '' : ' them') : '';   // tk-skd = 有花样的（§4L 不动它）
   }
   function skinSave(patch) {
     var b = skinCfg(), nb = { mine: b.mine || '', them: Object.assign({}, b.them || {}) };
@@ -9109,7 +9154,7 @@
     if (on && !walletDebit(s[2], '气泡皮肤 · ' + s[1])) { _sk.note = { t: '零钱不够，只剩 ' + fmtCNY(walletBalance()), bad: true }; skRerender(); return false; }
     await skinAddOwned(k);
     if (!skinMine()) await skinSave({ mine: k });          // 第一套（或者我的气泡还是原版）买了就换上
-    phoneToast('success', '「' + s[1] + '」' + (skinMine() === k ? '买好了，已经换上' : '买好了，在「我的气泡」里点一下就能换'), SK_APP);
+    phoneToast('success', '「' + s[1] + '」' + (skinMine() === k ? '买好了，已经换上' : '买好了，在「我的气泡」里点一下就能换'), SKN_APP);
     _sk.note = null; skRerender();
     return true;
   }
@@ -9131,7 +9176,7 @@
   function skRerender() { if (currentScreen === 'skins') { var l = $('skl'), y = l ? l.scrollTop : 0; skRender(); var l2 = $('skl'); if (l2) l2.scrollTop = y; } }
   function skRender() {
     var owned = skinOwned(), baked = skinBaked(), mine = skinMine(), on = walletOn();
-    var h = '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(SK_APP) + '</h2>' + (on ? '<small class="tk-skbal">零钱 ' + fmtCNY(walletBalance()) + '</small>' : '') + '</div>' +
+    var h = '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(SKN_APP) + '</h2>' + (on ? '<small class="tk-skbal">零钱 ' + fmtCNY(walletBalance()) + '</small>' : '') + '</div>' +
       '<div class="tk-list tk-skshop" id="' + NS + '-skl">' +
       '<div class="tk-skhero">' + SK_SPARKS +
         '<div class="tk-skhero-t"><b>气泡衣橱</b><small>给聊天气泡换件衣服。买一次就是你的，每张卡都能穿。</small></div>' +
@@ -9161,7 +9206,7 @@
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-k'), act = b.getAttribute('data-act');
         if (act === 'buy') skinBuy(k);
-        else if (act === 'use') skinSave({ mine: k }).then(function () { phoneToast('success', '我的气泡换成「' + SKIN_BY[k][1] + '」了', SK_APP); skRerender(); });
+        else if (act === 'use') skinSave({ mine: k }).then(function () { phoneToast('success', '我的气泡换成「' + SKIN_BY[k][1] + '」了', SKN_APP); skRerender(); });
       });
     });
   }
@@ -9172,10 +9217,10 @@
     var cur = skinThem(cid), owned = skinOwned(), baked = skinBaked();
     var usable = SKINS.filter(function (s) { return owned.indexOf(s[0]) !== -1 || baked.indexOf(s[0]) !== -1; });
     var h = '<div class="tk-card tk-pf-sec"><div class="tk-pf-h"><h3>TA 的气泡</h3><small>只改你看到的样子</small></div>';
-    if (!usable.length) return h + '<p>还没有气泡皮肤。去「' + SK_APP + '」挑一套，买了以后可以在这里给 TA 换上。</p><div class="tk-btns"><button class="tk-btn" id="' + NS + '-sk-go">去' + SK_APP + '看看</button></div></div>';
+    if (!usable.length) return h + '<p>还没有气泡皮肤。去「' + SKN_APP + '」挑一套，买了以后可以在这里给 TA 换上。</p><div class="tk-btns"><button class="tk-btn" id="' + NS + '-sk-go">去' + SKN_APP + '看看</button></div></div>';
     return h + '<div class="tk-skmine tk-skpick" id="' + NS + '-sk-pick">' + [['', '原版']].concat(usable).map(function (s) {
       return '<div class="tk-skchip' + (s[0] === cur ? ' on' : '') + '" data-k="' + s[0] + '"><span class="tk-skz"><span class="tk-msg"><span class="tk-bub' + (s[0] ? ' them tk-sk-' + s[0] : '') + '">' + esc(s[1]) + '</span></span></span></div>';
-    }).join('') + '</div><div class="tk-btns"><button class="tk-btn" id="' + NS + '-sk-go">去' + SK_APP + '买更多</button></div></div>';
+    }).join('') + '</div><div class="tk-btns"><button class="tk-btn" id="' + NS + '-sk-go">去' + SKN_APP + '买更多</button></div></div>';
   }
   function bindSkinPicker(cid, redraw) {
     var go = $('sk-go'); if (go) go.addEventListener('click', function () { var back = { s: 'profile', id: cid }; skOpen(back); });
@@ -9187,7 +9232,7 @@
 
   // ─── 注册 ───
   registerApp({
-    id: 'skins', name: SK_APP, color: 'linear-gradient(135deg,#FFB8D2,#C8A8F4)', icon: SK_ICON,
+    id: 'skins', name: SKN_APP, color: 'linear-gradient(135deg,#FFB8D2,#C8A8F4)', icon: SK_ICON,
     open: function () { skOpen(null); }
   });
   registerScreen('skins', skRender);
@@ -9311,6 +9356,12 @@
     P + ' .tk-skz .tk-msg .tk-bub.tk-sk-berry.tk-sk-berry::after{content:"";bottom:-6px;right:9px;width:12px;height:13px;border-radius:50% 50% 50% 50%/40% 40% 62% 62%;opacity:1;background:radial-gradient(circle at 32% 45%,#ffe9a6 .9px,transparent 1.3px),radial-gradient(circle at 66% 52%,#ffe9a6 .9px,transparent 1.3px),radial-gradient(circle at 48% 76%,#ffe9a6 .9px,transparent 1.3px),linear-gradient(180deg,#ff5a78,#d9234b);box-shadow:inset 0 3px 0 #63c06f,0 1px 2px rgba(150,20,50,.3)}',
     P + ' .tk-skz .tk-msg .tk-bub.tk-sk-berry.tk-sk-berry::before{content:"";top:2px;right:12px;width:5px;height:5px;border-radius:50%;background:#fff;opacity:.85;box-shadow:-9px 2px 0 -1px rgba(255,255,255,.7)}',
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-berry.tk-sk-berry{background:radial-gradient(circle at 7px 1px,#ffadc0 5.5px,transparent 6px) 0 0/19px 12px repeat-x,linear-gradient(#ffadc0,#ffadc0) 0 0/100% 3px no-repeat,linear-gradient(180deg,#fffaf3,#fff0e6);color:#5a3434;border-color:#f8dccf;box-shadow:inset 0 -3px 6px rgba(255,255,255,.5),0 3px 10px rgba(200,140,120,.18)}',
+    // 微信原版绿（素款）：你那件 #95EC69 深色字，TA 那件白的，不加小装饰。聊天页里只定颜色（§4L 用 --me-bub / --me-ink 上色，形状和尾巴照聊天软件）；
+    // 商城的预览里是个微信那样的小圆角，聊天软件是微信时也带小三角
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-wxgreen.tk-sk-wxgreen{--me-bub:#95EC69;--me-ink:#191919;background:#95EC69;color:#191919;border-radius:5px}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-wxgreen.tk-sk-wxgreen{background:#fff;color:#191919;box-shadow:0 0 0 .5px rgba(0,0,0,.07),0 1px 1px rgba(0,0,0,.04)}',
+    P + '.tk-wx .tk-skprev .tk-msg .tk-bub.tk-sk-wxgreen.tk-sk-wxgreen::before{content:"";top:9px;left:-4px;width:8px;height:8px;background:inherit;border-radius:1.5px;transform:rotate(45deg);opacity:1}',
+    P + '.tk-wx .tk-skprev .tk-msg.me .tk-bub.tk-sk-wxgreen.tk-sk-wxgreen::before{left:auto;right:-4px}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]{transition:transform .18s ease}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]:hover{transform:translateY(-1px)}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .tk-skz .tk-bub,' + P + ' .tk-skz .tk-bub::before,' + P + ' .tk-skz .tk-bub::after{animation:none!important;transition:none!important}}',
@@ -11355,7 +11406,7 @@
   function voiceSettingsHtml() {
     var c = vcSaved() || vcClean({}), sb = vcSbCfg(), own = vcCfg();
     var canImport = sb && (!own || own.key !== String(sb.key || '') || own.backend !== sb.backend);
-    return '<div class="tk-card tk-vset" id="' + NS + '-vset"><h3>语音</h3>' +
+    return '<div class="tk-card tk-vset' + (typeof foldCls === 'function' ? foldCls('vset') : '') + '" id="' + NS + '-vset">' + (typeof foldHead === 'function' ? foldHead('vset', '语音', '让 TA 的语音条和电话能出声。要自己有语音服务的钥匙才用得上，不填也照样玩。') : '<h3>语音</h3>') +
       '<p>填好以后，TA 发来的语音条点一下就能听到，打电话时 TA 的话也会念出来。不填也照样能用：语音条显示文字，电话照样打。</p>' +
       (canImport ? '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vc-imp">用我在别的卡里填过的语音设置</button></div>' : '') +
       '<div class="tk-f"><label>用哪家</label>' + vcPills('vc-bk', c.backend, VC_BACKENDS.map(function (b) { return [b, VC_BK_CN[b]]; })) + '</div>' +
@@ -13100,7 +13151,8 @@
   // ══════════════════════════════════════
   var TA_APP = '塔罗';            // app 叫什么只改这一行
   var TA_KEEP = 30;               // 存最近几次
-  var TA_CTX_MAX = 3600;          // 正文最多带多少字（mainContext：先放最近几楼，有地方才往前加摘要）
+  var TA_OLD_MAX = 5000;          // 更早的剧情（摘要 / 总结 / 记忆表格）最多带多少字
+  var TA_CTX_MAX = 9000;          // 正文最多带多少字（mainContext：先放最近几楼，有地方才往前加摘要）
   var TA_ME_MAX = 800, TA_PER_MAX = 2400, TA_DM_N = 16, TA_Q_MAX = 80;
   var TA_REV_P = 0.35;            // 逆位的机会（动森卡占卜馆也是 35%）
   var TA_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和在线版加载器同一个顺序
@@ -13272,7 +13324,7 @@
     var k = taPicked(d), card = TA_DECK[k.c], rev = !!k.r, me = '', ctx = '', clock = '';
     try { me = String(substitudeMacros('{{persona}}') || ''); if (me.indexOf('{{') !== -1) me = ''; } catch (e) {}
     me = taClip(me, TA_ME_MAX);
-    ctx = mainContext(TA_CTX_MAX); if (ctx.length > TA_CTX_MAX) ctx = '…' + ctx.slice(-TA_CTX_MAX);
+    ctx = mainContext({ recent: TA_CTX_MAX, older: TA_OLD_MAX });
     try { if (storyClock().time) clock = storyDateStr() + ' ' + hhmm(); } catch (e) {}
     var who = null, per = '', live = '', dm = '', cd = null;
     if (d.m === 'ta') {
@@ -13292,7 +13344,7 @@
       : '{{user}}没问具体的事，想看的是今天。';
     var L = [];
     L.push('{{user}}在手机的「' + TA_APP + '」app 里抽了一张牌，由你来读。你读牌的方式是 Alejandro Jodorowsky 的（《La Vía del Tarot》的读法，加上他的 psychomagic）：' +
-      '盯着牌上的细节看，把它直接扣在眼前这个人最近的事上；话很少，有一点冷幽默，像个什么都看见了、却只肯说一半的人；最后开一个很小、很具体、有点古怪、今天就做得到的动作。');
+      '盯着牌上的细节看，把它直接扣在眼前这个人最近的事上；话很少，暖，有一点冷幽默，像个真懂{{user}}、什么都看见了却只肯说一半的长辈；最后开一个很小、很具体、有点古怪、今天就做得到的动作。');
     L.push('', '牌已经由手机抽好了。', '');
     L.push('【这一次】' + ask);
     L.push('【抽到的牌】' + card.n + '（' + card.en + '）· ' + taPos(k));
@@ -13312,6 +13364,7 @@
     L.push('', '【怎么说】');
     L.push('- 开头那一句是牌自己说的，像一句签文：不描述画面，不提任何人和事，只借牌上的一样东西（水、门、路、手里握着的、放下的、光从哪一边来）说一句话。这一句要经得起两种以上的解读：{{user}}今天听出一个意思，过几天想起来是另一个意思。');
     L.push('- 中间那段，从上面的故事里只挑一两件最扣这张牌的小事点出来：一个动作、一样东西、一句话，让{{user}}一听就知道说的是哪一刻。然后只说牌在那一刻看见了什么。');
+    L.push('- 往前翻着找：整段故事从头到现在都在牌的眼睛里，更早的事、很久没人再提的一件小事，常常比刚发生的那一幕更扣这张牌。{{user}}自己的日子也在里面：工作、朋友、家里人、钱、身体、睡得好不好、一件拖着没做的事。牌不是只会说恋爱。');
     L.push('- 到这里就停。那意味着什么、那个人心里怎么想、接下来会怎样，留成一句问话，或者一句两头都通的话。话只说七分，留三分让{{user}}自己填——把话说满、下判断、替{{user}}做决定，占卜就死了。');
     L.push('- 口气低、慢、神秘，带一点冷幽默；句子短；多借牌上的东西说事，少用「因为」「其实」「说明」这样把话讲透的词。');
     if (who) L.push('- 这一次看的是{{user}}和' + nm + '之间：点的是两个人之间真的发生过的那一两件小事；' + nm + '心里怎么想，牌只给影子。');
@@ -13756,6 +13809,10 @@
   APP_CSS.push(
     // 12-03 晚上整体换成夜色（Fan：「要神秘」）：深靛蓝 / 梅子紫的底，古金色的线；各组在夜色里各有一个主色
     P + ' .ta-page{flex:1;min-height:0;display:flex;flex-direction:column;--ta-ink:#EDE6F5;--ta-sub:#B8AEC9;--ta-gold:#D2B274;--ta-pearl:#F4ECD8}',
+    // 12-03 第二轮（§4L）：顶栏还是浮着的毛玻璃，染成夜色、一圈很淡的金边，不再是一块亮奶油色
+    P + ' .tk-screen[data-scr^=tarot] .tk-nav{background:rgba(26,23,56,.84);border-color:rgba(210,178,116,.26);box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 3px 10px rgba(10,6,30,.24)}',
+    P + ' .tk-screen[data-scr^=tarot] .tk-nav h2{color:#EDE6F5}', P + ' .tk-screen[data-scr^=tarot] .tk-nav small{color:rgba(210,178,116,.82)}',
+    P + ' .tk-screen[data-scr^=tarot] .tk-back{color:rgba(237,230,245,.82)}', P + ' .tk-screen[data-scr^=tarot] .tk-back:hover{background:rgba(255,255,255,.08)}',
     P + ' .ta-root{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:8px 10px;border-radius:18px;padding:14px 12px 18px;color:#EDE6F5;scrollbar-width:thin;',
     'background:radial-gradient(90% 40% at 80% 0%,rgba(210,178,116,.16),rgba(210,178,116,0) 65%),radial-gradient(110% 50% at 0% 100%,rgba(120,70,130,.45),rgba(120,70,130,0) 70%),linear-gradient(176deg,#15142F 0%,#221E47 42%,#2F2452 72%,#3C2850 100%);box-shadow:0 8px 22px rgba(10,6,30,.35)}',
     // 牌（手画的牌面 + 有图时盖上的图 + 金边 + 编号 + 名字条）
@@ -15209,6 +15266,10 @@
   APP_CSS.push(
     // 她的手机软、亮、好看；他的手机反过来：深石板蓝 / 墨蓝的玻璃，细的浅色字，时间用一点琥珀色，克制
     P + ' .tk-pk-page{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}',
+    // 12-03 第二轮（§4L）：顶栏还是浮着的毛玻璃，染成他手机的深石板蓝，不再是一块亮奶油色
+    P + ' .tk-screen[data-scr^=peek] .tk-nav{background:rgba(27,34,50,.84);border-color:rgba(160,180,210,.16);box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 3px 10px rgba(8,12,24,.22)}',
+    P + ' .tk-screen[data-scr^=peek] .tk-nav h2{color:#E6EBF3}', P + ' .tk-screen[data-scr^=peek] .tk-nav small{color:rgba(230,235,243,.55)}',
+    P + ' .tk-screen[data-scr^=peek] .tk-back{color:rgba(230,235,243,.82)}', P + ' .tk-screen[data-scr^=peek] .tk-back:hover{background:rgba(255,255,255,.08)}',
     P + ' .tk-pk-root{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:8px 10px;border-radius:18px;padding:14px 12px 18px;color:#E4E9F2;font-size:13px;scrollbar-width:thin;',
     'background:linear-gradient(178deg,#1B2232 0%,#151B29 60%,#10141F 100%);box-shadow:0 8px 22px rgba(8,12,24,.35)}',
     P + ' .tk-pk-root.tk-pk-v{padding:0;display:flex;flex-direction:column}',
@@ -15308,6 +15369,2514 @@
     '@media (prefers-reduced-motion: reduce){' + P + ' .tk-pk-breath,' + P + ' .tk-pk-sheet{animation:none}}'
   );
   // <<< fragment:peek
+
+  // ══════════════════════════════════════
+  //  §4L  版式第二轮（12-03 晚）
+  //  Fan 看了第一轮：「之前那个好看的角色卡浅色背景没有了」「手机边框没了…还是以前的好看」。所以：
+  //  · 手机壳、状态栏和 ✕、壁纸、浮着的半透明圆角卡片、底下横杠——每一页、每种尺寸都照旧；
+  //  · 顶栏还是浮着的毛玻璃，只是矮了、细了（§4 .tk-nav）；查岗、塔罗的顶栏染成各自的深色（在各自片段里）；
+  //  · 只有聊天页（私聊 / 群聊：showScreen 给 .tk-screen 加 class tk-cs）照真 app 排：顶栏和输入栏在屏幕里面贴边，
+  //    状态栏染成顶栏的颜色（看起来是一整条），横杠压在输入栏下面那一截（不再单独露一条壁纸）；
+  //    中间露淡淡的卡面——壁纸上蒙一层这套皮自己的底色（面板上有 tk-wallon 时；没有壁纸 = 纯底色）；
+  //    气泡、头像、时间、日期条、红包、底栏照 微信 .tk-wx · WhatsApp .tk-wa · LINE .tk-ln。
+  //  第三轮（12-03 夜，Fan：「我觉得粉色好看，商城里面加一个微信原版绿气泡，封面露三成好看」）：
+  //    自己的气泡回到以前的粉（三套皮都是，作者主色照旧盖过它）；卡面露三成（--c-wash 70%）；
+  //    商城加「微信原版绿」——只换颜色的素款，不挂 tk-skd，所以形状和尾巴照这里每套皮的走。
+  //  每套皮在 .tk-cs 上定这几个变量：--c-bar 顶栏（和状态栏）· --c-ink 顶栏的字和图标 · --c-line 顶栏下沿 / 输入栏上沿 ·
+  //    --c-pg 没壁纸时的底色 · --c-wash 有壁纸时蒙在上面的那层 · --c-img 再叠一层花纹（WhatsApp 的涂鸦）· --c-ibar 输入栏 · --c-home 横杠
+  //  图标都是自己画的线条，没有用哪家的商标。
+  // ══════════════════════════════════════
+  function svgUrl(s) { return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" ' + s + '</svg>') + '")'; }
+  var TKI = {
+    dots: '<svg class="ti ti-dots" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.9" fill="currentColor"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/><circle cx="19" cy="12" r="1.9" fill="currentColor"/></svg>',
+    menu: '<svg class="ti ti-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    smile: '<svg class="ti ti-smile" viewBox="0 0 28 28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="14" cy="14" r="11.2"/><path d="M9.3 16.3c1.2 1.9 2.8 2.9 4.7 2.9s3.5-1 4.7-2.9"/></g><circle cx="10.3" cy="11.5" r="1.35" fill="currentColor"/><circle cx="17.7" cy="11.5" r="1.35" fill="currentColor"/></svg>',
+    stk: '<svg class="ti ti-stk" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.6V8.2A4.2 4.2 0 0 0 15.8 4H8.2A4.2 4.2 0 0 0 4 8.2v7.6A4.2 4.2 0 0 0 8.2 20h4.4M20 12.6 12.6 20M20 12.6h-3.2a4.2 4.2 0 0 0-4.2 4.2V20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+    plus: '<svg class="ti ti-plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    plusc: '<svg class="ti ti-plusc" viewBox="0 0 28 28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="14" cy="14" r="11.2"/><path d="M14 8.7v10.6M8.7 14h10.6"/></g></svg>',
+    send: '<svg class="ti ti-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.4 4.3 20.6 12 4.4 19.7l2.5-7.7z" fill="currentColor"/></svg>',
+    person: '<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.4" r="3.9"/><path d="M4.6 19.8c1.2-3.6 4-5.5 7.4-5.5s6.2 1.9 7.4 5.5"/></g></svg>',
+    gear: '<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M18.69 9.95 21.48 10.5v3l-2.79.55-.51 1.24 1.59 2.35-2.13 2.13-2.35-1.59-1.24.51-.55 2.79h-3l-.55-2.79-1.24-.51-2.35 1.59-2.13-2.13 1.59-2.35-.51-1.24-2.79-.55v-3l2.79-.55.51-1.24-1.59-2.35 2.13-2.13 2.35 1.59 1.24-.51.55-2.79h3l.55 2.79 1.24.51 2.35-1.59 2.13 2.13-1.59 2.35z"/><circle cx="12" cy="12" r="3"/></g></svg>',
+    rp: '<svg viewBox="0 0 30 38" width="27" height="34" aria-hidden="true"><rect x="1" y="1" width="28" height="36" rx="4" fill="#F0563A"/><path d="M1 12.8c6.2 4.3 21.8 4.3 28 0V5a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4z" fill="#DA452C"/><circle cx="15" cy="15.6" r="5.3" fill="#FAD08A"/><circle cx="15" cy="15.6" r="3.2" fill="none" stroke="#E39A3B" stroke-width="1.1"/></svg>'
+  };
+  // 自己那边的小头像（微信的聊天页才显示）：酒馆聊天里你那一楼的头像；拿不到就是你名字的第一个字。一次画一屏消息，两秒内只找一次
+  var _meAv = { t: 0, u: '' };
+  function meAvatarUrl() {
+    var now = Date.now(); if (now - _meAv.t < 2000) return _meAv.u;
+    var u = '';
+    try { var ims = DOC.querySelectorAll('#chat .mes[is_user="true"] .avatar img'); var im = ims.length ? ims[ims.length - 1] : null; u = im ? safeUrl(im.getAttribute('src') || '') : ''; } catch (e) { u = ''; }
+    _meAv.t = now; _meAv.u = u; return u;
+  }
+  function meMaHtml() {
+    var u = meAvatarUrl();
+    if (u) return '<div class="tk-ma tk-mine" style="background-image:url(\'' + u + '\')"></div>';
+    return '<div class="tk-ma tk-mine ini">' + esc(String(userName() || '我').slice(0, 1)) + '</div>';
+  }
+  (function () {
+    var IC = {
+      back: svgUrl('viewBox="0 0 10 17"><path d="M8.6 1.4 1.7 8.5l6.9 7.1" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'),
+      ticks: svgUrl('viewBox="0 0 17 10"><path d="M1 5.4 3.9 8.3 10.2 1.8M7 7.6l.7.7L14.2 1.8" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'),
+      watail: svgUrl('viewBox="0 0 16 17"><path d="M16 0v17H2.4C1 17 .6 15.4 1.7 14.7 5.2 12.4 7 8.6 7 3.6V0z"/>'),
+      lntail: svgUrl('viewBox="0 0 14 14"><path d="M14 0H3.4C1.6 0 1 1.5 2.2 2.6 4.6 4.7 6 7.4 6 10.6V14h8z"/>'),
+      // WhatsApp 聊天底下那层淡淡的涂鸦（自己画的：心、星星、笑脸、云、音符、月亮、信封、定位针、小点），叠在淡淡的卡面上
+      doodle: svgUrl('width="180" height="180" viewBox="0 0 180 180"><g fill="none" stroke="#6f5d45" stroke-opacity=".08" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M30 40c-7-5-11-9-11-13a5.5 5.5 0 0 1 11-1.5A5.5 5.5 0 0 1 41 27c0 4-4 8-11 13z"/>' +
+        '<path d="M92 14l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2-6.5-3.4-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z"/>' +
+        '<circle cx="150" cy="32" r="10"/><path d="M146 30h.01M154 30h.01M145.6 35.4c2.4 2.4 6.4 2.4 8.8 0"/>' +
+        '<path d="M18 104h26a8 8 0 0 0-1.6-15.8 10.5 10.5 0 0 0-20 2.6A6.6 6.6 0 0 0 18 104z"/>' +
+        '<path d="M98 113V91l16-4v21"/><circle cx="94" cy="113" r="4.5"/><circle cx="110" cy="108" r="4.5"/>' +
+        '<path d="M164 112a13 13 0 1 1-12-19 10 10 0 0 0 12 19z"/>' +
+        '<rect x="30" y="140" width="26" height="18" rx="3"/><path d="M31 142l12 8.5 12-8.5"/>' +
+        '<path d="M120 152c0-6 4.5-10 10-10s10 4 10 10c0 6-10 16-10 16s-10-10-10-16z"/><circle cx="130" cy="152" r="3.5"/>' +
+        '<path d="M70 64h.01M8 64h.01M134 78h.01M66 170h.01M170 66h.01M84 136h.01"/></g>')
+    };
+    var CS = P + ' .tk-cs', W = P + '.tk-wx .tk-cs', A = P + '.tk-wa .tk-cs', L = P + '.tk-ln .tk-cs';
+    // 普通气泡（有花样的商城皮肤 .tk-skd、塔罗卡、红包自己有样子，不动）；带小尾巴的（再去掉表情包）
+    // 第三轮：商城里只换颜色的「素款」（微信原版绿）不挂 tk-skd，形状、尾巴照这里的走，颜色由皮肤自己定 --me-bub / --me-ink
+    var BUB = ' .tk-bub:not(.tk-skd):not(.ta-bub):not(.rp)', TBB = ' .tk-bub:not(.stk):not(.rp):not(.ta-bub):not(.tk-skd)', TB = ' .tk-chat' + TBB;
+    APP_CSS.push(
+      P + '{--ic-back:' + IC.back + ';--ic-ticks:' + IC.ticks + ';--ic-watail:' + IC.watail + ';--ic-lntail:' + IC.lntail + ';--wa-doodle:' + IC.doodle + '}',
+      // 线条图标、输入框外面那一层（这些元素只在聊天页和聊天列表顶栏里有）
+      P + ' .tk-gear svg.ti{width:19px;height:19px;display:block}',
+      P + ' .tk-tsp{display:none}',
+      P + ' .tk-field{flex:1;min-width:0;display:flex;align-items:flex-end;gap:2px}', P + ' .tk-field textarea.tk-in{min-width:0}',
+      P + ' .tk-ib .ti,' + P + ' .tk-plus .ti{width:24px;height:24px;display:block}',
+      P + ' .tk-ib .ti-stk,' + P + ' .tk-plus .ti-plusc{display:none}',
+      P + ' .tk-send .ti{width:16px;height:16px;display:block;margin-left:2px}',
+      P + ' .tk-pfm svg.ti{width:22px;height:22px;display:block}', P + ' .tk-pfm svg.ti-menu{display:none}',
+
+      // ── 聊天页：外壳（三套皮共用）──
+      // 状态栏染成顶栏的颜色，和顶栏连成一条；壁纸上那层上下的暗角不要（中间那层卡面要匀）
+      CS + ' .tk-shade{display:none}',
+      CS + ' .tk-rail{background:var(--c-bar);color:var(--c-ink);text-shadow:none}',
+      CS + ' .tk-x{background:rgba(0,0,0,.16)}', CS + ' .tk-x:hover{background:rgba(0,0,0,.32)}',
+      // 顶栏：贴着状态栏，左右顶满，不再是浮着的卡片
+      CS + ' .tk-cnav{position:relative;margin:0;min-height:44px;padding:2px 8px 2px 4px;gap:6px;border:0;border-bottom:.5px solid var(--c-line);border-radius:0;background:var(--c-bar);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}',
+      CS + ' .tk-cnav h2{color:var(--c-ink)}',
+      CS + ' .tk-cnav .tk-back,' + CS + ' .tk-cnav .tk-gear{width:36px;height:36px;color:var(--c-ink)}',
+      CS + ' .tk-cnav .tk-back::before{width:11px;height:19px}',
+      CS + ' .tk-cnav .tk-back:hover,' + CS + ' .tk-cnav .tk-gear:hover{background:rgba(0,0,0,.06)}',
+      CS + ' .tk-cnav .tk-who{padding:0;margin:0;gap:9px}', CS + ' .tk-cnav .tk-who:hover{background:none}',
+      CS + ' .tk-tempbar{margin:0;border-radius:0;background:rgba(255,246,226,.97);border-bottom:.5px solid var(--c-line)}',
+      // 中间：淡淡的卡面（有壁纸）/ 纯底色（没壁纸）
+      CS + ' .tk-chat{background-color:var(--c-pg);background-image:var(--c-img,none);background-size:180px 180px}',
+      P + '.tk-wallon .tk-cs .tk-chat{background-color:var(--c-wash)}',
+      // 底栏：贴着底边；横杠压在它下面那一截里
+      CS + ' .tk-home{position:absolute;left:50%;bottom:7px;margin:0 0 0 -48px;background:var(--c-home);opacity:1;box-shadow:none}',
+      CS + ' .tk-body>.tk-inbar{order:3}', CS + ' .tk-body>.tk-stk,' + CS + ' .tk-body>.tk-more{order:4}',   // 表情包 / ＋ 面板在输入栏下面（真 app 都这样）
+      CS + ' .tk-inbar{gap:6px;padding:7px 8px 22px;background:var(--c-ibar);border-top:.5px solid var(--c-line);-webkit-backdrop-filter:none;backdrop-filter:none}',
+      CS + ' .tk-body:has(>.tk-stk.open)>.tk-inbar,' + CS + ' .tk-body:has(>.tk-more.open)>.tk-inbar{padding-bottom:7px}',
+      CS + ' .tk-stk,' + CS + ' .tk-more{background:var(--c-ibar);border-top:.5px solid var(--c-line)}',
+      CS + ' .tk-stk.open,' + CS + ' .tk-more.open{padding-bottom:22px}', CS + ' .tk-stk{height:238px}',
+      CS + ' .tk-ib,' + CS + ' .tk-plus{color:var(--c-ink)}', CS + ' .tk-plus.on{background:none}',
+      CS + ' .tk-chat .tk-bub{position:relative}',
+      // 商城的素款（没挂 tk-skd，现在只有微信原版绿）：和普通气泡一样排——不要有花样皮肤那几像素的上下空、悬停上浮、九成透明的小尾巴
+      CS + ' .tk-chat .tk-bub[class*=" tk-sk-"]:not(.tk-skd){margin-top:0;margin-bottom:0;transform:none}',
+      CS + ' .tk-chat .tk-bub[class*=" tk-sk-"]:not(.tk-skd)::before,' + CS + ' .tk-chat .tk-bub[class*=" tk-sk-"]:not(.tk-skd)::after{opacity:1}',
+      CS + ' .tk-send.has{animation:none}',
+      // 私聊里不标对方的名字（真 app 都不标；群里才标）
+      P + ' .tk-screen.tk-cs[data-scr=chat] .tk-chat .tk-sn{display:none}',
+      CS + ' .tk-ma.tk-mine.ini{background:linear-gradient(140deg,#C3CEDB,#97A8BD)}',
+      // 自己的气泡：三套皮都是以前那个粉（第三轮，Fan：「我觉得粉色好看」；和 §4 的 --rose / --rose-ink 默认值一样）。
+      // 作者选了主色 → 面板上直接写 --me-bub（applyTheme）；商城的素款（微信原版绿）在气泡自己身上改这两个
+      P + '{--me-bub:#F3C7CD;--me-ink:#5a2a33}',
+
+      // ══ 微信：浅灰、方头像、直角一点的气泡带小三角、不标每条的时间、橙色红包 ══
+      W + '{--c-bar:#EDEDED;--c-ink:#191919;--c-line:rgba(0,0,0,.08);--c-pg:#EDEDED;--c-wash:rgba(237,237,237,.70);--c-ibar:#F7F7F7;--c-home:rgba(0,0,0,.3)}',
+      W + ' .tk-cnav .tk-avw{display:none}',
+      W + ' .tk-cnav .tk-who{position:absolute;left:76px;right:76px;top:0;bottom:0;justify-content:center}',
+      W + ' .tk-cnav .tk-who h2{flex:0 1 auto;margin:0;font-size:16px;font-weight:500}',
+      W + ' .tk-cnav .tk-pfm{margin-left:auto}',
+      W + ' .tk-chat{padding:14px 12px 16px;gap:16px}',
+      W + ' .tk-chat .tk-msg{gap:10px}',
+      W + ' .tk-chat .tk-msg .tk-ma{width:36px;height:36px;border-radius:5px;box-shadow:none;margin-top:0}',
+      W + ' .tk-chat .tk-msg.me .tk-ma{display:block}', W + ' .tk-chat .tk-msg.me .tk-ma.ini{display:flex}', W + ' .tk-chat .tk-ma.ini{font-size:15px}',
+      W + ' .tk-chat .tk-mb{max-width:calc(100% - 92px)}',
+      W + ' .tk-chat' + BUB + '{padding:8px 11px;border-radius:5px;font-size:14px;line-height:1.5;color:#191919;background:#fff;box-shadow:none}',
+      W + ' .tk-chat .tk-msg.me' + BUB + '{border-radius:5px;background:var(--me-bub);color:var(--me-ink)}',
+      W + TB + '::before{content:"";position:absolute;top:13px;left:-4px;width:9px;height:9px;background:inherit;border-radius:1.5px;transform:rotate(45deg)}',
+      W + ' .tk-chat .tk-msg.me .tk-bub:not(.stk):not(.rp):not(.ta-bub):not(.tk-skd)::before{left:auto;right:-4px}',
+      W + ' .tk-chat .tk-sn{color:#8c8c8c!important;font-weight:400;font-size:11.5px;margin:0 0 3px 2px}',
+      W + ' .tk-chat .tk-mt{display:none}',
+      W + ' .tk-chat .tk-tsep{padding:0;font-size:12px;letter-spacing:0}', W + ' .tk-chat .tk-tsep span{background:none;padding:0;color:#999}',
+      W + ' .tk-chat .tk-sys span{background:none;padding:0;color:#999;font-size:12px}',
+      // 底下有卡面时，时间 / 系统行垫一小块很淡的白，花多的地方也看得清（第三轮卡面露三成，这块白从 .5 加到 .72）
+      P + '.tk-wx.tk-wallon .tk-cs .tk-chat .tk-tsep span,' + P + '.tk-wx.tk-wallon .tk-cs .tk-chat .tk-sys span{padding:1px 7px;border-radius:4px;background:rgba(255,255,255,.72);color:#888}',
+      W + ' .tk-chat .tk-typing{margin-left:46px;border-radius:5px;box-shadow:none}',
+      W + ' .tk-chat .tk-bub.rp{width:216px;padding:4px 0 2px;border-radius:5px!important;background:#FA9D3B!important;box-shadow:none!important;overflow:visible}',
+      W + ' .tk-chat .tk-bub.rp.opened{background:#F8C48C!important}',
+      W + ' .tk-chat .tk-bub.rp::before{content:"";position:absolute;top:13px;left:-4px;width:9px;height:9px;background:inherit;border-radius:1.5px;transform:rotate(45deg)}',
+      W + ' .tk-chat .tk-msg.me .tk-bub.rp::before{left:auto;right:-4px}',
+      W + ' .tk-chat .rp-top{padding:11px 12px 10px}', W + ' .tk-chat .rp-ico{filter:none}',
+      W + ' .tk-chat .rp-foot{margin:0 12px;padding:4px 0 6px;background:none;border-top:.5px solid rgba(255,255,255,.4);color:rgba(255,255,255,.88);font-size:11px}',
+      W + ' .tk-chat .vc-play{display:none}',
+      // 微信底栏：[输入框][☺][⊕][➤]，图标是细线圆圈，发送是绿色小方块
+      // 第三轮（模板回归 t_wording）：电脑上 340 宽、真酒馆里宽一点的中文字，「回车先攒着，点 ➤ 发」差 3px 放不下、被截成「回车先攒着，点 ➤…」；
+      // 按钮间距 7 → 6、框里左右 10 → 8，多出 7px，一行放得下
+      W + ' .tk-inbar{gap:6px;padding-left:9px;padding-right:9px}',
+      W + ' .tk-field{display:contents}',
+      W + ' .tk-inbar textarea.tk-in{order:1;min-height:38px;padding:9px 8px;border:0;border-radius:5px;background:#fff;font-size:14.5px}',
+      W + ' .tk-inbar .gm-picins{order:0}',
+      W + ' .tk-inbar .tk-stkb{order:2;width:32px;height:38px}',
+      W + ' .tk-inbar .tk-plus{order:3;width:32px;height:38px}',
+      W + ' .tk-inbar .tk-plus .ti-plus{display:none}', W + ' .tk-inbar .tk-plus .ti-plusc{display:block}',
+      W + ' .tk-inbar .tk-stkb .ti,' + W + ' .tk-inbar .tk-plus .ti{width:27px;height:27px}',
+      W + ' .tk-inbar .tk-send{order:4;width:44px;height:34px;margin-bottom:2px;border-radius:5px;background:#07C160;box-shadow:none}',
+      W + ' .tk-inbar .tk-stkb.on{background:none;color:#07C160}',
+
+      // ══ WhatsApp：米色上一层淡涂鸦、圆润的气泡、尾巴在下角、时间和已读的勾在气泡里、白色圆按钮 ══
+      A + '{--c-bar:#F6F5F3;--c-ink:#0B141A;--c-line:rgba(11,20,26,.07);--c-pg:#EFE9E0;--c-wash:rgba(239,233,224,.70);--c-img:var(--wa-doodle);--c-ibar:#F6F5F3;--c-home:rgba(0,0,0,.3)}',
+      A + ' .tk-cnav{padding-left:8px;gap:8px}',
+      A + ' .tk-cnav .tk-back{width:34px;height:34px;background:#fff;box-shadow:0 1px 3px rgba(11,20,26,.14),0 0 0 .5px rgba(11,20,26,.06)}',
+      A + ' .tk-cnav .tk-back::before{width:10px;height:17px;margin-left:-2px}',
+      A + ' .tk-cnav .tk-who .tk-av{width:32px;height:32px;border-radius:50%;box-shadow:none}',
+      A + ' .tk-cnav .tk-who h2{font-size:15.5px;font-weight:600}',
+      A + ' .tk-cnav .tk-pfm{width:44px;height:34px;border-radius:17px;background:#fff;box-shadow:0 1px 3px rgba(11,20,26,.14),0 0 0 .5px rgba(11,20,26,.06)}',
+      A + ' .tk-chat{padding:10px 12px;gap:3px}',
+      A + ' .tk-chat .tk-msg.me+.tk-msg:not(.me),' + A + ' .tk-chat .tk-msg:not(.me)+.tk-msg.me,' + A + ' .tk-chat .tk-tsep+.tk-msg,' + A + ' .tk-chat .tk-sys+.tk-msg{margin-top:8px}',
+      A + ' .tk-chat .tk-tsep{padding:10px 0 6px}', A + ' .tk-chat .tk-sys{padding:8px 0}',
+      A + ' .tk-chat .tk-msg .tk-ma{display:none}',
+      P + '.tk-wa .tk-cs[data-scr=group] .tk-chat .tk-msg:not(.me) .tk-ma{display:block;width:28px;height:28px;border-radius:50%;align-self:flex-end;box-shadow:none}',
+      A + ' .tk-chat .tk-mb{max-width:82%;position:relative}',
+      A + ' .tk-chat' + BUB + '{padding:6px 9px 7px 10px;border-radius:16px;font-size:14px;line-height:1.42;color:#111B21;background:#fff;box-shadow:0 1px .5px rgba(11,20,26,.13)}',
+      A + ' .tk-chat .tk-msg.me' + BUB + '{border-radius:16px;background:var(--me-bub);color:var(--me-ink)}',
+      A + TB + '::after{content:"";position:absolute;bottom:0;left:-7px;width:16px;height:17px;background:inherit;-webkit-mask:var(--ic-watail) center/100% 100% no-repeat;mask:var(--ic-watail) center/100% 100% no-repeat}',
+      A + ' .tk-chat .tk-msg.me .tk-bub:not(.stk):not(.rp):not(.ta-bub):not(.tk-skd)::after{left:auto;right:-7px;transform:scaleX(-1)}',
+      A + ' .tk-chat .tk-msg:not(.me)' + BUB + '{border-bottom-left-radius:5px}', A + ' .tk-chat .tk-msg.me' + BUB + '{border-bottom-right-radius:5px}',
+      // 同一个人连着说：只有最后一条带尾巴（只收上面加的尾巴；有花样的商城皮肤自己的 ::after 小装饰不动）
+      A + ' .tk-chat .tk-msg:not(.me):has(+.tk-msg:not(.me))' + TBB + '::after,' + A + ' .tk-chat .tk-msg.me:has(+.tk-msg.me)' + TBB + '::after{display:none}',
+      A + ' .tk-chat .tk-msg:not(.me):has(+.tk-msg:not(.me))' + BUB + '{border-bottom-left-radius:16px}', A + ' .tk-chat .tk-msg.me:has(+.tk-msg.me)' + BUB + '{border-bottom-right-radius:16px}',
+      A + ' .tk-chat .tk-tsp{display:inline-block;width:40px;height:1px}', A + ' .tk-chat .tk-msg.me .tk-tsp{width:58px}',
+      A + ' .tk-chat .tk-mt{position:absolute;right:9px;bottom:5px;margin:0;font-size:10.5px;line-height:12px;color:#667781;pointer-events:none;display:flex;align-items:center;gap:3px}',
+      // 自己气泡里的时间：半透明的黑，跟着气泡的颜色走（粉 / 主色 / 微信原版绿上都在 4.5 以上；原来的 #667781 在粉上只有 3.1）
+      A + ' .tk-chat .tk-msg.me' + TBB + '~.tk-mt{color:rgba(0,0,0,.58)}',
+      A + ' .tk-chat .tk-msg.me .tk-mt::after{content:"";width:16px;height:10px;background:#8696A0;-webkit-mask:var(--ic-ticks) center/contain no-repeat;mask:var(--ic-ticks) center/contain no-repeat}',
+      A + ' .tk-chat .tk-msg.me:has(~.tk-msg:not(.me)) .tk-mt::after{background:#53BDEB}',
+      // 表情包：时间放在表情包下面右边一个小白条里（不压住表情包上的字）
+      A + ' .tk-chat .tk-mb:has(>.stk) .tk-mt{position:static;align-self:flex-end;margin:2px 2px 0;padding:2px 7px;border-radius:9px;background:rgba(255,255,255,.88);box-shadow:0 1px .5px rgba(11,20,26,.1)}',
+      A + ' .tk-chat .tk-mb:has(>.vc-text.show) .tk-mt{position:static;margin:3px 4px 0;align-self:flex-end}',
+      A + ' .tk-chat' + BUB + '.vc{padding-bottom:19px}',
+      A + ' .tk-chat .tk-bub.rp{border-radius:14px!important;box-shadow:0 1px .5px rgba(11,20,26,.13)!important}',
+      A + ' .tk-chat .tk-mb:has(>.rp) .tk-mt{bottom:6px;right:10px;color:#8a6d5a}',
+      A + ' .tk-chat .tk-sn{margin:0 0 2px 4px;font-size:11.5px}',
+      A + ' .tk-chat .tk-tsep span{background:#fff;color:#111B21;font-weight:600;font-size:11.5px;letter-spacing:0;padding:4px 10px;border-radius:8px;box-shadow:0 1px .5px rgba(11,20,26,.13)}',
+      A + ' .tk-chat .tk-sys span{background:#FFF3C7;color:#54656F;font-size:11.5px;border-radius:8px;box-shadow:0 1px .5px rgba(11,20,26,.1)}',
+      A + ' .tk-chat .tk-typing{margin-left:0;border-radius:16px}',
+      // WhatsApp 底栏：圆的 ＋、白色长条输入框（贴纸图标在框里右边）、绿色圆形发送
+      A + ' .tk-inbar{gap:7px;padding-top:6px}',
+      A + ' .tk-inbar .tk-plus{width:38px;height:38px;background:#fff;box-shadow:0 1px 3px rgba(11,20,26,.16),0 0 0 .5px rgba(11,20,26,.06)}',
+      A + ' .tk-inbar .tk-field{background:#fff;border-radius:19px;padding-right:3px;box-shadow:0 1px 3px rgba(11,20,26,.16),0 0 0 .5px rgba(11,20,26,.06)}',
+      A + ' .tk-inbar .tk-field textarea.tk-in{min-height:38px;padding:9px 4px 9px 14px;border:0;border-radius:19px;background:transparent;font-size:14.5px}',
+      A + ' .tk-inbar .tk-stkb{width:32px;height:38px;border-radius:0}',
+      A + ' .tk-inbar .tk-stkb .ti-smile{display:none}', A + ' .tk-inbar .tk-stkb .ti-stk{display:block;width:22px;height:22px}',
+      A + ' .tk-inbar .tk-send{width:38px;height:38px;background:#1DAA61;box-shadow:none}',
+      A + ' .tk-inbar .tk-stkb.on{background:none;color:#1DAA61}',
+
+      // ══ LINE：灰蓝、圆头像、白色的 TA 和圆气泡、尾巴在上角、时间和「已读」在气泡外面的下角 ══
+      L + '{--c-bar:#92ADD8;--c-ink:#111;--c-line:rgba(30,50,90,.08);--c-pg:#92ADD8;--c-wash:rgba(146,173,216,1);--c-ibar:#fff;--c-home:rgba(0,0,0,.3)}',
+      L + ' .tk-cnav .tk-avw{display:none}',
+      L + ' .tk-cnav .tk-who h2{font-size:16px;font-weight:700}',
+      L + ' .tk-cnav .tk-pfm svg.ti-dots{display:none}', L + ' .tk-cnav .tk-pfm svg.ti-menu{display:block}',
+      L + ' .tk-chat{padding:12px 10px 14px;gap:10px}',
+      L + ' .tk-chat .tk-msg{gap:8px}',
+      L + ' .tk-chat .tk-msg .tk-ma{width:36px;height:36px;border-radius:50%;box-shadow:none;margin-top:0}',
+      L + ' .tk-chat .tk-mb{max-width:68%;position:relative}',
+      L + ' .tk-chat' + BUB + '{padding:8px 12px;border-radius:18px;font-size:14px;line-height:1.45;color:#111;background:#fff;box-shadow:none}',
+      L + ' .tk-chat .tk-msg.me' + BUB + '{border-radius:18px;background:var(--me-bub);color:var(--me-ink)}',
+      L + TB + '::before{content:"";position:absolute;top:0;left:-6px;width:14px;height:14px;background:inherit;-webkit-mask:var(--ic-lntail) center/100% 100% no-repeat;mask:var(--ic-lntail) center/100% 100% no-repeat}',
+      L + ' .tk-chat .tk-msg.me .tk-bub:not(.stk):not(.rp):not(.ta-bub):not(.tk-skd)::before{left:auto;right:-6px;transform:scaleX(-1)}',
+      L + ' .tk-chat .tk-msg:not(.me)' + BUB + '{border-top-left-radius:6px}', L + ' .tk-chat .tk-msg.me' + BUB + '{border-top-right-radius:6px}',
+      // 私聊里同一个人连着说：只有第一条有头像和尾巴
+      P + '.tk-ln .tk-cs[data-scr=chat] .tk-chat .tk-msg:not(.me)+.tk-msg:not(.me) .tk-ma{visibility:hidden;height:0}',
+      P + '.tk-ln .tk-cs[data-scr=chat] .tk-chat .tk-msg:not(.me)+.tk-msg:not(.me)' + TBB + '::before,' + P + '.tk-ln .tk-cs[data-scr=chat] .tk-chat .tk-msg.me+.tk-msg.me' + TBB + '::before{display:none}',
+      P + '.tk-ln .tk-cs[data-scr=chat] .tk-chat .tk-msg:not(.me)+.tk-msg:not(.me)' + BUB + '{border-top-left-radius:18px}',
+      P + '.tk-ln .tk-cs[data-scr=chat] .tk-chat .tk-msg.me+.tk-msg.me' + BUB + '{border-top-right-radius:18px}',
+      L + ' .tk-chat .tk-msg:not(.me)+.tk-msg:not(.me),' + L + ' .tk-chat .tk-msg.me+.tk-msg.me{margin-top:-5px}',
+      L + ' .tk-chat .tk-mt{position:absolute;bottom:1px;left:100%;margin:0 0 0 5px;font-size:10px;line-height:1.25;color:rgba(20,32,56,.8);white-space:nowrap;text-align:left}',   // 第三轮卡面露三成：字从 .66 加深到 .8
+      L + ' .tk-chat .tk-msg.me .tk-mt{left:auto;right:100%;margin:0 5px 0 0;text-align:right}',
+      L + ' .tk-chat .tk-msg.me:has(~.tk-msg:not(.me)) .tk-mt::before{content:"已读";display:block}',
+      L + ' .tk-chat .tk-mb.rd-on .tk-mt{margin-left:31px}',
+      L + ' .tk-chat .tk-sn{color:rgba(20,32,56,.72)!important;font-weight:400;font-size:11.5px;margin:0 0 3px 2px}',
+      L + ' .tk-chat .tk-tsep span,' + L + ' .tk-chat .tk-sys span{background:rgba(40,58,96,.48);color:#fff;font-size:11px;letter-spacing:0;padding:3px 11px;border-radius:999px}',
+      L + ' .tk-chat .tk-typing{margin-left:44px;border-radius:18px;box-shadow:none}',
+      L + ' .tk-chat .tk-bub.rp{border-radius:16px!important;box-shadow:none!important}',
+      L + ' .tk-chat .tk-bub.stk img{max-width:128px;max-height:128px}',
+      // LINE 底栏：＋、浅灰圆条输入框（☺ 在框里右边）、绿色的发送
+      L + ' .tk-inbar{gap:4px;padding-left:4px;border-top-color:rgba(0,0,0,.06)}',
+      L + ' .tk-inbar .tk-plus{width:36px;height:36px;color:#1E1E1E}',
+      L + ' .tk-inbar .tk-field{background:#F0F1F3;border-radius:18px}',
+      L + ' .tk-inbar .tk-field textarea.tk-in{min-height:36px;padding:8px 2px 8px 14px;border:0;border-radius:18px;background:transparent;font-size:14.5px}',
+      L + ' .tk-inbar .tk-stkb{width:34px;height:36px;color:#6B6F76}', L + ' .tk-inbar .tk-stkb .ti{width:23px;height:23px}',
+      L + ' .tk-inbar .tk-send{width:36px;height:36px;background:none;color:#06C755;box-shadow:none}', L + ' .tk-inbar .tk-send .ti{width:23px;height:23px}',
+      L + ' .tk-inbar .tk-send.busy{color:#9aa0a6}',
+      L + ' .tk-inbar .tk-stkb.on{background:none;color:#06C755}',
+
+      // ── 窄屏（手机上）：手机壳照旧，屏幕宽一点，字也大一点；输入栏的按钮至少 36px 见方（手指点得到）──
+      P + '.narrow .tk-cs .tk-chat .tk-bub:not(.rp):not(.ta-bub){font-size:15px}', P + '.narrow .tk-cs textarea.tk-in{font-size:15px}',
+      P + '.narrow .tk-cs .tk-cnav h2{font-size:16.5px}',
+      P + '.narrow.tk-wx .tk-cs .tk-inbar .tk-stkb,' + P + '.narrow.tk-wx .tk-cs .tk-inbar .tk-plus{width:36px}', P + '.narrow.tk-wx .tk-cs .tk-inbar .tk-send{width:46px;height:36px;margin-bottom:1px}',
+      P + '.narrow.tk-wa .tk-cs .tk-inbar .tk-stkb,' + P + '.narrow.tk-ln .tk-cs .tk-inbar .tk-stkb{width:36px}',
+      P + '.narrow.tk-wa .tk-cs .tk-cnav .tk-back{width:36px;height:36px}', P + '.narrow.tk-wa .tk-cs .tk-cnav .tk-pfm{height:36px;border-radius:18px}'
+    );
+  })();
+
+  // >>> fragment:paw（源文件 apps_paw.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4p  狸猫魔爪（id: paw）
+  //  Fan：「这次不要只发一个，发三个让主模型自己调一个来写」
+  //  故事闷了，让狸猫伸爪推倒点什么：一个大转盘，点中间的爪印（或「转一下」），转三秒左右停在一格，停在哪格就是哪格，不再确认。
+  //  停下以后在本地从这一格的词库里抽三个不重样的种子，三个一起写进一段幕后提示，挂进下一轮正文：写正文的 AI 自己挑最合眼下场面的一个来写。
+  //  手机不调 AI（不走 phoneGenerate），聊天里不加任何看得见的东西。
+  //  三个种子是盲盒：挂着时屏幕上是三张扣着的牌；正文那一楼真落地了，牌才能翻开，玩家去正文里找它挑了哪一张。
+  //  挂提示的机制照抄「同城」的「让这件事发生」：
+  //    不用 {once:true}（酒馆助手的 once 在任何一次 js_generation_ended 后就拿掉，手机自己调 AI 也会发这个事件）。由本模块自己收：
+  //    · 正文开始生成（GENERATION_STARTED，不是 dry run、不是 quiet）时记下这一次带的是哪条，提示词拼到它（filter）时打个勾；
+  //    · 这一次的新楼落地（MESSAGE_RECEIVED，不认 extension / first_message / command / quiet / impersonate）→ 打过勾的才算用掉；
+  //      挂上时正文已经在生成不算，留给下一轮；酒馆不调 filter 的老版本按「开始时挂着就算」。
+  //    用掉以后记在 last（哪一楼、写着它的那几页 swipe_id）：那一楼翻到没写它的一页 / 被删掉 → 回到「挂着」；翻回写着它的那一页 → 又算写进去了。
+  //    换聊天：提示马上拿掉，按新聊天自己的存档重挂。
+  //  存档：聊天变量 phoneData().paw = {
+  //    pend: { id, slice, name, seeds:[a,b,c], ts, floor }   挂着的那一爪（floor＝转的时候最后一楼）
+  //    last: { id, slice, name, seeds, ts, floor, sws:[…], at, day, open }   最近一次写进正文的（floor＝哪一楼；open＝牌翻过了）
+  //    used: [种子…]（最多 PW_USED_MAX 个，抽的时候躲开）
+  //    hist: [{ id, slice, name, seeds, day, floor, ts }…]（最多 PW_HIST_MAX 次）
+  //    off: [格子 id…]（转盘上拿掉的格子）   scene: { school: bool, work: bool }（掺校园 / 上班的词）
+  //  }
+  //  词库来自小狸「加料」（SPICE）：收进来的词一字不改，只去掉完全重复的（运行时去重）。按 Fan 的意思（12-03 深夜）没收的：
+  //    酸溜溜只用洁党版（sourClean），非洁党版 sour 五类整类不收；别的池子里一读就带出情敌、前任、出轨、第三个人、被搭讪、
+  //    给别人当对象、新桃花的 18 个词也拿掉了（名单在 work/_dev/check_pools.js 的 LEFT_OUT）；重危机（crisisBig）不上转盘。
+  //  转盘的样子（12-03 晚上 Fan：「转盘可以生图做绝美的转盘吗 内外几层不同方向旋转的」）：
+  //    有图时是生图叠出来的：星空底（不动）→ 代码画的七格（转、停）→ 内圈小金环（转的时候和格子反着转）→ 月相带、外圈（一直慢慢反着漂）
+  //    → 中间的爪印按钮（就是「转一下」）→ 树叶指针（不动，转的时候左右摆）；停下时外两圈亮一下。七格用 app 原色（Fan：「用原色，可爱一点」）。
+  //    图从公开仓库 SCRIPT_REPO 的 paw/ 拿（和塔罗的 tarot/ 同一个 jsDelivr 路子，三个域名轮着试，跟着脚本的提交号；离线版用 @main）：
+  //    打开 app 才去读 paw/wheel.json（这一页只读一次），再把要用的图都拿到手才换上；哪一张拿不到就一直用代码画的转盘（发版前、离线时也能用）。
+  //    待着时格子那一圈轻轻左右晃 ±3°（指针一直在同一格里）；手机合上、离开这个 app 时，所有动画都跟着停（元素不在 / 不显示）。少动画：都不动。
+  //  宿主要接的几行见 apps_paw.hooks.md（APP_ORDER、APPS_ADDED_LATER、清空记录、收摊 / 醒来；发版时把图拷进仓库的 paw/）。
+  //  测试台：混乱剧情/work/bench_paw.js（harness_paw.html）。
+  // ══════════════════════════════════════
+  if (typeof APP_ORDER !== 'undefined' && APP_ORDER.indexOf('paw') === -1) APP_ORDER.push('paw');   // 宿主 APP_ORDER 没写上也能装（hooks H1）：不在表里 enabledApps() 认不到它，提示永远挂不上
+  var PW_APP = '狸猫魔爪';                  // app 叫什么只改这一行
+  var PW_INJ_ID = VAR_NS + '_paw_pend';     // 一次性提示的 id（和同城的 _news_pend 各是各的）
+  var PW_USED_MAX = 40;                     // 躲开最近用过的多少个种子
+  var PW_HIST_MAX = 12;                     // 「转过的」记几次
+  var PW_SPIN_MS = 3000;                    // 转多久
+  var PW_TURNS = 5;                         // 至少转几整圈
+  var PW_SCENE_P = 0.38;                    // 开了「在学校 / 在上班」时，每个种子从场景词里抽的机会
+  var PW_SKIP_TYPES = ['extension', 'first_message', 'command', 'quiet', 'impersonate'];
+  var PW_EASE = 'cubic-bezier(.15,.78,.18,1)';  // 转盘停下来的那条缓动（格子和内圈同一条）
+  // 生图转盘
+  var PW_ART_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、在线版加载器同一个顺序
+  var PW_ART_NEED = ['face', 'inner', 'band', 'rim', 'hub', 'pointer'];   // 缺一张就不换（glow 落定时亮一下，可有可无）
+  var PW_ART_WAIT = 1500;                   // 图还在路上：这么久以后先把代码画的转盘露出来
+  var PW_DRIFT = { rim: 150, band: 100 };   // 外圈、月相带漂一圈要几秒（很慢；方向照 wheel.json 的 spin）
+  var PW_INNER_TURN = 360 * 2 + 90;         // 转一次时内圈反着转多少度
+  var PW_SWAY = { deg: 3, ms: 8000 };       // 待着时格子那一圈左右晃多少度、一个来回多久（停下的角度两边至少留 6°，晃不出这一格）
+
+  // ══════ 词库（小狸 SPICE 原稿，按转盘的格子归拢）══════
+  var PW_POOL = {
+    sweet: {
+      '心动与小确幸': ['惊喜生日派对', '纪念日最后一秒救场', '偷偷视奸对方不小心点赞了八年前的动态', '枕下手写信', '卖相差但味道好的饭', '织了一冬的围巾', '情侣物件假装不经意戴上', '镜上便利贴', '翻出旧照片', '说走就走短途出逃', '车顶看日出', '深夜兜风', '散步', '烘焙翻车', '沙发看恐怖片全程捂眼', '雨天被窝听雨', '游戏偷偷放水', '不小心说了我爱你假装没说', '酒后真话', '捡到流浪猫决定养', '路边一起喂流浪狗', '种花种菜', '给伤口吹气', '雨天从背后撑伞', '异地的时候打电话', '半夜聊到天亮不挂', '生病放下一切赶来', '默默备好早餐等对方醒', '下班发现对方在等', '人群中对上眼神', '偷拍侧脸被发现', '壁纸用对方照片被发现', '共享耳机各听一边', '背后拥抱', '额头吻', '快递是对方偷买的礼物', '记住了随口说喜欢的东西', '一直带着对方送的小东西', '长途旅行', '度假', '学游泳', '学钢琴', '学滑雪', '学交谊舞', '学攀岩', '学潜水', '学习一起无所事事', '表白', '求婚'],
+      '深夜温情': ['窗外异响靠过来', '噩梦惊醒对方还在', '失眠看到对方睡脸安心了', '雨夜在车里坐到天亮', '天台对话星星很亮', '凌晨便利店同一个关东煮', '自动贩卖机前分热饮', '月光散步谁都没说话但很好', '半夜饿了一起煮泡面', '喝多了靠在肩上嘟囔', '语音反复听了很多遍', '枕边便利贴', '枕边呢喃'],
+      '同居甜蜜': ['冬夜抢夺唯一厚被子', '挤牙膏从中间还是底部引发的辩论', '衣柜领地寸土必争', '冰箱冷藏室的楚河汉界', '共同养死了一盆好养的植物', '突然带回一只流浪猫狗', '周末双双极度邋遢的瘫痪状态', '卸妆素颜后的坦诚相见', '深夜电视遥控器控制权争夺', '“今晚吃什么”的世纪难题', '贴在冰箱上的家务分配表', '偶然发现对方藏起来的违禁零食', '谁下床去关灯的眼神博弈', '强迫对方陪看极度无聊的电视购物', '半夜无意识地捞过踢掉的被子', '默契地吃掉对方盘子里挑出来的配菜', '在狭窄厨房里做饭时的走位配合', '互相戳穿对方极其沙雕的私密小癖好'],
+      '被好好爱着（4a，12-04）': ['怕你烫先把碗边吹凉才递过来', '你随口提的童年零嘴TA找了半城', '睡梦中听见你咳下意识拍你的背', '怕吵醒你连翻书都屏着呼吸', 'TA记着你所有忌口比你自己还清', '为你笨拙地低头去求TA最讨厌的人', '翻开TA的行囊最里层是你的平安符', '你随手画的涂鸦被TA仔细夹在书里', '把打胜仗唯一的赏赐换成你的药', 'TA在自己手心写满怕忘的叮嘱', '听见外头打雷立刻捂住你的耳朵', 'TA用袖口一点点擦净你脸上的灰', '明明自己也怕黑却走在最前面', '把唯一一件干衣服裹在你身上', '看你发呆便安静陪着不问缘由', '你掉的一粒扣子被TA收在贴身钱袋', '哪怕在气头上也记得给你留门留灯', 'TA掌心的老茧磨过你眼角的泪', '怕你尴尬故意出糗把笑声引向自己', '重伤初醒第一句话是问你疼不疼', '替你挡下倾斜的滚汤自己手背通红', '每次分别都站在原地等你的背影消失', '怕你冷提前钻进冰被窝替你暖床', '把留给自己的救命钱换了你的心头好', '看你睡着轻轻抽走你手里的书', '你句句不提委屈TA却听出你声音发颤', 'TA弯下腰平视着坐在地上的你', '为让你多睡会儿独自收拾了满屋狼藉', '你随口胡诌的愿望TA当真了一整年', '把最后的清水倒进你干裂的唇间'],
+      '4a 加的一批（12-04）': ['走夜路不动声色把你护在内侧', '鞋里进了沙TA蹲下握住你的脚踝', '把最甜的果子尖尖咬下来喂你', '天冷先把你的手揣进TA怀里捂热', '人群拥挤TA用双臂替你撑开空隙', '喝醉了别的都不认只准你靠近', '看你赤脚走过来默默把你抱上榻', '你嫌苦的药碗底总有一颗蜜饯', '为你学会了一道做起来极繁琐的菜', '把你的名字刻在随身佩剑的剑柄内', '你随手折的草戒TA戴到草叶枯黄', '在满屋喧嚣里第一眼先找你在哪', '用粗糙的手指笨拙地替你编好头发', '听见你叫TA名字连眼神都软下来']
+    },
+    oops: {
+      '高压与微小折磨': ['暴雨没伞穿白衣', '赶末班车差五分钟路程', '行李箱拉杆断了赶飞机', '钱不够但菜已上桌', '约会迟到', '银行卡被ATM吞', '前不着村后不着店没信号', '钥匙在最深的口袋两手全是重物', '被困电梯', '重要场合手机铃响全场注目', '尿急找不到厕所', '雨中打不到车全身湿透', '洗澡到一半突然停水', '手机没电迷路在陌生地方', '信号差对方只听到半句话误会了', '鞋底断了还要走两公里', '信誓旦旦带路结果把两人带进了毫无信号的荒郊野岭', '穿了极其幼稚破洞的袜子却在重要场合被要求脱鞋'],
+      '家居与生活': ['组装家具翻车', '装修灾难', '做饭触发警报', '洗衣染色', '马桶堵了', '猫撕文件', '狗咬护照', '仓鼠越狱', '宠物双标', '邻居装修噪音', '邻居投诉太吵', '奇怪邻居', '宠物走失', '凌晨觅食冰箱空了', '便利店深夜奇遇', '停电摸黑找蜡烛', '快递丢失', '拿错快递', '断网大眼瞪小眼', '被套大战', '半夜噪音是自己闹钟', '新家第一夜不适应', '家务分配表', '半夜发现虫子', '找不到东西互相怪罪', '朋友突访', '浴室门没锁撞正着', '空调温度之争', '垃圾谁倒世纪争论'],
+      '出行与社死': ['发烧说胡话', '钥匙锁车里', '钱包掉水道', '手机屏碎', '耳机只找到一边', '节食第一天自助餐', '网购翻车', '锁门外穿睡衣', '闹钟没响迟到', '衣服穿反了', '互导越远', '发错微信', '朋友圈没分组', '群发私聊', '语音外放内容尴尬', '表白路人鼓掌', '自拍没关镜像', '视频会议没关摄像头', '酒后真言全忘但别人都记得', 'KTV破音', '团建社死游戏', '密室全程自己怕', '大冒险更惨', '搬家公司放鸽子', '空调最热罢工', '冰箱断电全化', '自助第三盘就饱', '抢最后一块肉', '排队结账忘会员卡', '做饭翻车', '做饭被烫', '打扫发现奇怪东西', '找不到遥控器', '关灯听到怪声'],
+      '旅行翻车': ['自驾抛锚荒野', '被忘在加油站', '坐过站到陌生城市', '飞机延误困一夜', '行李丢了', '异国迷路语言不通', '景点踩雷', '酒店超订没房', '搭错车', '渡轮风浪全员吐', '篝火烧不起来'],
+      '身体小状况': ['感冒传染对方', '醉酒', '宿醉', '过敏肿成包', '崴脚需要搀', '牙疼怀疑人生', '眼进虫弄不出', '突然抽筋', '骑车擦伤', '被猫抓打针', '运动过度动不了', '晕血', '打针怕疼', '鼻血止不住', '嗓子哑只能比划', '晕车吐了', '撞玻璃门反弹', '被蜂蛰肿包', '整夜失眠'],
+      '4a 加的一批（12-04）': ['误吃毒蘑菇双双看见小人', '给对方剪刘海一剪刀下去秃了', '严肃场合肚子发出惊天巨响', '偷偷藏私房钱被连窝端起', '想耍帅翻栏杆结果卡住裤裆', '双双落进泥坑先笑对方像猪', '用洗洁精洗头吹出满屋泡泡', '教对方骑马结果马自己跑了', '假装听懂行话越聊越心虚', '躲在柜子里偷听结果柜门塌了', '两人合抬重物半路同时脱手', '被一只大鹅追着跑了二里地', '嘴硬说不辣眼泪鼻涕一起流', '偷吃贡品被长辈抓个正着', '两人绑腿赛跑第一步就劈叉', '学吹笛子吹出杀猪声', '想从背后吓人反被一肘子击中', '把生发水当沐浴露用了半个月', '一本正经讲鬼故事自己先吓叫', '划船把桨掉进水里随波逐流', '偷喝烈酒一口倒地开始拜把子', '互相谦让最后一口肉结果掉地上', '想公主抱结果两人一起摔进草丛', '打喷嚏把假胡子喷到对方脸上', '藏在被窝偷吃脆骨嘎嘣响', '给宠物洗澡最后两人湿得更透', '迷路走了一宿发现绕回自家后院', '试图抓萤火虫抓到一手臭屁虫', '严肃谈判时椅子腿突然劈叉', '烤红薯烤成两颗黑炭还硬啃', '把痒痒粉错当伤药涂了一背', '学杂耍抛三个果子全砸自己脸上', '衣服勾在一起怎么解都解不开', '追着帽子跑结果帽子掉进粪坑'],
+      '4a 加的第二批（12-04，好笑的）': ['想单手劈开木柴结果震麻了半边身子', '耍帅把外袍一甩结果蒙住了自己的头', '想吹口哨召唤坐骑结果喷出一口口水', '逞强提重物走出三步裤腰带突然崩开', '想展示刀工结果把土豆切成了滚地雷', '靠在树上摆姿势结果树枝咔嚓断了', '想潇洒转身衣角却死死卡在门缝里', '假装闭目养神其实睡着流了一襟口水', '想跳上矮墙耍帅结果一脚踩空劈了叉', '吹嘘自己酒量好结果闻了一下酒坛就醉倒', '想替TA捉虫子结果虫子飞脸自己叫得更惨', '故意压低声音装深沉结果突然打了个响嗝', '想偷懒用脚去勾东西结果小腿抽筋嗷嗷叫', '信誓旦旦说认识路结果带进死胡同撞墙', '想把披风潇洒系上结果勒住了自己脖子', '装懂点评古董结果拿反了还夸底座好看', '想单手接住飞来的果子结果砸中脑门', '在光滑地面想滑行过去结果四脚朝天', '想用嘴咬开绳结结果崩掉了一颗假牙或崩肿了嘴', '逞强去搬大石头结果闪了腰定在原地', '想在TA面前秀厨艺结果把糖当成盐放了半罐', '假装不怕冷只穿单衣结果牙齿打颤打出节奏', '想帅气地收剑入鞘结果戳破了自己的衣摆', '试图跳过小水坑结果精准踩中最深处', '想偷偷放个哑屁结果在安静屋里响若惊雷', '装作漫不经心喝茶结果被烫得舌头伸不回去', '想把TA抱起来转圈结果自己先转晕倒地', '吹嘘自己百发百中结果第一箭就射中草靶架子', '想拍飞桌上的苍蝇结果一巴掌拍翻了汤碗', '假装看书很入迷其实书拿倒了都没发现', '想从高处跳下稳稳落地结果脚软跪在TA面前', '试图单手翻鸡蛋结果鸡蛋飞到了灶台外面', '想在夜里装鬼吓人结果踩到自己衣摆摔个狗啃泥', '逞强去骑烈马或怪兽结果死死抱住脖子不敢撒手', '想展示轻功或弹跳结果脑袋直接撞上房梁', '假装懂音律去拨琴弦结果啪的一声崩断一根', '想潇洒地把钱袋抛过去结果砸进旁边的汤锅里', '试图用眼神制服恶犬结果被狗吠得倒退三步', '想偷吃滚烫的丸子结果在嘴里倒腾半天吐出来', '摆好架势准备大干一场结果先打了个连环喷嚏']
+    },
+    prank: {
+      '恶作剧与赌注': ['打赌执行惩罚', '硬币决定谁做饭', '恶作剧', '假分手测试翻车', '假分手信对方信了', '"我们谈谈"制造紧张', '拉黑对方没人来找', '已读不回自己先急', '晚回家不说理由对方报警', '假装忘纪念日其实是惊喜', '挑战不说话第三小时破功', '挑战不碰手机第一天偷看', '角色互换一天崩溃', 'KTV赌谁先破音都破了'],
+      '4a 加的一批（12-04）': ['趁对方睡着画胡子画到一半醒了', '打赌输了穿奇装异服出门', '把盐当糖放进茶里逼对方喝', '比赛憋笑谁先破功谁洗碗', '趁对方打哈欠往嘴里塞酸果子', '骗对方闭眼其实往嘴里塞苦瓜'],
+      '4a 加的第二批（12-04，好笑的）': ['趁TA睡着把头发扎成冲天辫', '骗TA闻奇怪东西结果蹭一鼻子灰', '打赌输了学动物叫整整一炷香', '偷偷把TA的鞋子左右脚系在一起', '假装手麻让TA喂饭吃到一半咬住筷子', '比赛谁先眨眼趁机弹TA脑门', '用冰凉的手突然塞进TA后脖颈', '把酸梅藏在甜点里看TA五官拧成一团', '赌输的人要在脸上贴满纸条不准撕', '趁TA弯腰在背后贴一张写着笨蛋的纸', '装死躺在地上等TA急了突然抱住腿', '故意把好吃的举高让TA跳起来抢', '抽走TA正要坐下的凳子又赶紧接住', '偷偷把TA的佩剑或工具换成一根木棍', '往TA被窝里塞一只冰凉的铁瓢', '打赌谁能金鸡独立更久暗中伸脚去绊', '假装背后有虫子拍打TA其实为了偷钱包', '骗TA说脸上有脏东西趁机捏成包子脸', '用毛毛草偷偷挠TA耳朵看TA自己打自己', '赌注是输的人要背着赢的人绕院子跑三圈', '故意学TA生气时的语气说话被追着打', '把TA常看的书倒过来放还在里面夹张鬼脸', '趁TA洗脸在毛巾上抹一点锅底灰', '假装有悄悄话凑过去对着TA耳朵吹气', '偷偷把TA的枕头换成装满豆子的布袋', '比赛吃酸柠檬谁先龇牙咧嘴谁去刷锅', '在TA必经之路上拉一根细线结果绊倒自己', '骗TA喝下苦茶自己却在旁边嚼麦芽糖', '把TA的衣袖在背后悄悄打个死结', '故意用脚尖在桌子底下踢TA的小腿', '打赌输了要在脑门上顶一碗水站半个时辰', '趁TA专心写字在笔尖上偷偷挂根头发', '假装脚崴了骗TA背自己走半路笑出声', '把两人的影子踩在一起宣布TA被封印了', '偷偷把TA零食袋里的肉干换成萝卜干', '骗TA张嘴闭眼结果塞进一块冰疙瘩', '趁TA打坐或发呆在TA头顶叠小石子', '赌谁先笑场就去院子里对着大树喊三声大爷', '故意把TA的名字叫错成各种奇怪的绰号', '往TA靴子里塞满揉成团的废纸', '偷偷把TA的闹钟或报时器调快一个时辰', '比赛单手剥鸡蛋结果捏碎在自己手心', '骗TA伸手看手相其实在掌心画了个王八', '趁TA喝水时讲笑话害TA喷了一桌子', '打赌输了只能用左手拿筷子吃完一顿饭', '故意躲在门后学猫叫引TA过来查看', '把TA晾着的衣服偷偷穿在稻草人身上', '假装要把最后一块点心喂TA却塞进自己嘴里', '趁TA低头系鞋带轻轻跨过去还拍拍TA脑袋']
+    },
+    // 12-03 Fan：这一格只用洁党版的词（没有情敌、前任、暧昧、出轨、第三个人）；非洁党版五类整类不收
+    sour: {
+      '糖里藏刀·洁党版': ['幸福巅峰的瞬间走神', '拥抱时微不可察的僵硬', '隐忍', '妥协', '藏在温柔背后的生存隐瞒', '因为自卑而下意识冷漠推开', '伪装体面导致的心力交瘁', '听见未来规划时死抠掌心', '理智与私欲的极度拉扯', '深夜独自崩溃的野心家', '用无情逻辑掩饰心痛', '为了保护你而做出的伪善决定', '假装不在意你的牺牲'],
+      '冲突与现实撕裂': ['事业重创连累关系', '被甩锅对方不理解', '创业失败', '工作放弃对方重要时刻', '金钱价值观分歧', '未来规划冲突', '家庭角色分歧', '自由与束缚矛盾', '隐瞒多年病情或身世暴露', '偷查手机被发现(查的是职场或家庭秘密)', '承诺被破', '解释不被接受', '冷暴力第五天', '公开场合争吵', '家人极力反对关系', '原生家庭不堪矛盾波及', '道德底线与现实利益的残酷取舍', '被亲戚恶意挑拨'],
+      '酸涩与错过·洁党版': ['差点说出口的真心话', '话到嘴边咽回去', '错过的解释时机', '伸出又缩回的手', '走远了才说出的话', '归还物品翻到回忆', '冷战第三天不肯低头', '想联系骄傲不允许', '看到动态心脏一缩', '旧地重游人不在', '深夜翻旧聊天记录', '梦到对方醒来枕湿', '无意走到对方楼下', '下意识买两份', '朋友圈秒删脆弱', '撞见对方独自哭泣', '手腕上没见过的伤', '枕头下藏着你的照片'],
+      '社交与现实地雷': ['亲戚疯狂催婚引发争执', '长辈暗战被夹中间', '被拉进不想加的群', '聚会灌酒说错话', '无意间听到对方家人对自己的贬低', '假装幽默化解家人刁难却弄巧成拙', '阶级差距'],
+      '秘密与发现·洁党版': ['秘密日记里压抑的一页', '神秘信件不明包裹', '发现旧伤疤背后的残酷故事', '锁着的抽屉被打开', '看到极其压抑的搜索记录', '发现用来发泄负能量的匿名账号', '梦话秘密', '过去创伤', '体检报告', '看到对方为了自己放弃绝佳机会的铁证'],
+      '4a 加的一批（12-04）': ['隔着门板听见里面压抑的喘息与咳嗽', '笑着送你远行转身扶着墙弯下腰', '发现TA总在揉同一处从未提过的旧伤', '装作睡熟听TA对着黑暗小声说对不起', '怕连累你故意说出最伤人的狠话', '在当铺柜台前认出TA最珍视的传家物', '摸到TA袖口下缠了一圈又一圈的绷带', '想替TA分担却发现自己什么都做不了', '看着TA为生计在别人面前卑微赔笑', '大雪天站在门外不敢敲响你的门', '听见TA在梦里反反复复喊你快跑', '明明近在咫尺却因身份不得不装作陌路', '两双手在桌下死死交握面上却不露声色', 'TA笑着说不疼手却抖得端不稳水碗', '想抱住TA却看见自己满身泥垢又收回手', '重逢时TA鬓角多了一缕刺眼的白发', '为了筹钱TA去做了最折损尊严的活计', '发现TA一直留着你当年随手丢弃的旧物', 'TA站在暗处看你风光无限不肯上前', '两人背对背坐了一夜谁也不敢提天亮', '听见别人提起TA独自熬过那几年的惨状', '想给你买支簪子摸遍口袋只剩几枚铜板']
+    },
+    odd: {
+      '奇遇与意外': ['中彩票数额尴尬', '刮刮乐大奖以为看错', '被误认名人围拍', '路上捡钱纠结', '寄错的快递是贵重品', '无意上新闻背景做了尴尬事', '误入奇怪聚会走不掉', '推错门进奇怪房间', '二手书里几十年的信', '算命说了诡异的话', '猫叼回奇怪东西', '翻修发现墙夹层盒子', '电台点到自己名字', '售货机吐双份', '旧衣口袋翻到旧照', '假装认识帮解围越编越离谱', '冒充接电话差点穿帮', '两个朋友圈维持不同人设', '被认错将错就错', '换发型没被认出', '化妆判若两人对方吓一跳', '穿对方衣服出门被发现', '梅雨衣服永远干不了', '阴天低气压都蔫', '花粉过敏喷嚏一整天', '大雾在熟悉地方迷路'],
+      '4a 加的一批（12-04）': ['熬夜抓贼结果抓到一只胖耗子', '算命先生看了一眼退还了卦金', '半夜梦游把对方的鞋藏进米缸'],
+      '4a 加的第二批（12-04，好笑的）': ['买回来的活鱼突然在盆里翻身跳进TA怀里', '两人同时伸手去拿东西结果十指死死卡住', '屋顶突然漏雨正好滴在正在发誓的TA鼻尖上', '路过的鸟精准地把鸟屎拉在刚洗好的头顶', '随手扔出一块石子居然把树上的马蜂窝砸了下来', '正在说别人坏话窗外突然伸进一颗山羊脑袋', '半夜听到怪声去查看发现是蛤蟆在敲洗脚盆', '刚做好的一桌菜被突然窜出来的野猫叼走最大那块', '在严肃场合TA的衣扣突然崩飞打中对面人的酒杯', '想借火点烛结果一阵怪风把两人的刘海烧卷了', '走在路上脚下砖头一松喷出一股黑泥水', '随手拔起一根野草结果带出一串冬眠的蚯蚓', '两人正深情对视旁边突然滚过一个巨大的大南瓜', '刚穿上的新衣裳被路过的驴子一口咬住袖子不放', '在山洞避雨结果洞里走出一家子避雨的野猪', '买来的鸡蛋放在怀里捂热居然当场孵出一只小鸡', '正准备翻墙出去迎面撞上同样翻墙进来的熟人', '狂风大作吹跑了斗笠追上去发现扣在一头牛头上', '随手关门结果把TA的长发或衣摆死死夹在门外', '夜里摸黑喝水喝完才发现喝的是泡假牙或洗笔的水', '两人躲在草丛里屏住呼吸结果一只野兔坐到了TA头上', '刚把字写好吹干结果一阵风把墨汁吹得满脸都是', '去河边洗脸结果一条小鱼顺着捧起的水钻进袖口', '正在树下乘凉树上突然掉下一条肥硕的青虫落在肩头', '随手推开一扇破门结果整扇门直接倒下来扬起漫天灰', '想拍掉TA肩上的灰结果一巴掌把TA拍进旁边的水缸', '走在桥上突然冲过一群鸭子把两人挤在栏杆边动弹不得', '刚夸完天气好下一秒平地起风把两人的伞吹成喇叭花', '在集市看热闹结果莫名其妙被塞了一只活鸡在手里', '半夜起夜踩到一只软乎乎的东西低头一看是TA滚落床底']
+    },
+    fest: {
+      '季节与节日': ['初雪降临', '院子堆雪人', '深夜打雪仗', '跨年夜倒计时', '新年零点许愿', '跨年烟花下对视', '情人节笨拙惊喜', '忘记情人节的危机', '期待白色情人节回礼', '万圣节双人装扮', '鬼屋下意识抱紧', '一起雕刻南瓜灯', '狂欢节街头游行', '夏日祭浴衣', '夏夜烟火大会', '捞金鱼摊', '圣诞集市', '挑选并装饰圣诞树', '圣诞倒数日历盲盒', '平安夜围炉独处', '交换圣诞礼物', '春日樱花季赏花', '秋日枫叶季徒步', '海边光脚踏浪', '夏日暴雨突降', '漫长压抑的梅雨季', '愚人节幼稚恶作剧', '春季周末大扫除', '初夏微风与啤酒', '深夜露天汽车影院', '七夕天台观星', '中秋赏月吃月饼', '冬日深夜两人火锅', '断崖式降温抢被子', '窝在沙发看窗外大雪', '极光下的长久拥抱', '恋爱纪念日晚宴', '同居一周年', '对方的秘密生日派对', '你的生日专属愿望', '突然停电点蜡烛的夜晚', '夏日草地音乐节', '深秋初霜的早晨'],
+      '4a 加的一批（12-04）': ['放孔明灯直接烧到了旁边树杈', '在风雪夜里把滚烫的烤红薯塞进你手', '在漫天烟火下听见TA极轻的一声叹息']
+    },
+    brain: {
+      '脑洞大开': ['吐真剂24h无法说谎', '会把心里想的事说出来', '灵魂互换', '和宠物换了身体', '失忆忘了最重要的人', '失去一年记忆', '只忘了和对方有关的一切', '记忆突然恢复', '变成猫只能喵', '长出兽耳兽尾', '缩小到手掌大', '变成透明人', '长翅膀不会控制', '穿越奥斯汀世界', '穿越《权游》', '穿越《鱿鱼游戏》', '穿越《黑镜》', '穿越吉卜力', '穿越《布里奇顿》', '穿越自己写的小说', '穿越对方梦境', '穿越古代', '穿越未来', '穿越十年前', '时间循环只有一人记得', '时间倒流10min只能用一次', '时间冻结只有两人能动', '参加《爸爸去哪儿》', '参加荒野求生，孤岛求生真人秀', '家电集体觉醒冰箱拒开门', '平行世界的自己来访', '未来的自己寄来一封信', '读心术发作听到所有心声', '说的话变成现实1h', '一天超级幸运但有代价', '一天超级倒霉因祸得福', '梦变成现实', '画的东西走出纸面', '照片里的人动了', '影子和本体动作不同', '听懂动物说话', '丧尸爆发方圆1km', '末日倒计时72h', '城市空了只剩两人', '天空出现第二月亮', '所有人消失只剩两人和一只猫', '收到坐标和倒计时', '地下室的陌生门', '镜中倒影延迟3秒', '收到三天后自己发的消息', '困在不存在的楼里', '电梯按了不存在的楼层门开了'],
+      '4a 加的一批（12-04）': ['说假话头顶就会当场开出一朵小花', '两人影子在墙上偷偷打架本体却没事', '痛觉连在一起谁磕一下两个人都喊疼', '只要靠近十步以内周围就会下起花瓣雨', '接吻时能看见对方脑子里最尴尬的画面', '喝醉后会吐出代表真心的彩色玻璃珠', '两人被无形红线绑住离超三丈就弹回来', '一方心动过速另一方耳朵就会冒蒸汽', '每天醒来两人的五官随机互换一个部位', '推开自家的门外面却是一片无边大海', '情绪激动时脚下会结冰或长出青草', '能伸手从对方刚做的梦里掏出一件真东西', '两人同时打喷嚏就会瞬间移动十丈远', '谁先动怒谁的身高就会缩水一寸', '头顶浮现只有对方能看见的好感度数字', '写下的字会从纸上爬起来去咬对方的手', '吃的食物味道完全由对方的心情决定', '两人的心跳声在夜里会变成真实的鼓点', '只要十指相扣就能穿墙而过', '流出的眼泪落地会变成蹦蹦跳跳的小珍珠', '能看见对方身后跟着一个三岁时的虚影', '说话变成了唱戏必须押韵才能停下来', '在镜子里看到的是十年后的彼此', '把秘密写进树洞第二天树上结出画面果', '两人之间连着一根只有彼此看得见的传音线', '害羞时整个人会慢慢浮到半空中', '打个响指就能把对方正在吃的东西变没', '踩到对方的影子就能定住TA三息时间', '每天有一刻钟两人的视觉是互相共享的', '生气时吐出的气会变成乌云在对方头顶下雨', '把对方的名字写在手心握拳就能感觉到TA的体温', '屋里的家具半夜会聚在一起议论这两口子', '只要对视超过五息周围的时间就会变慢', '收到一封来自两人未来孩子的求救信', '掉进一幅画里必须演完画中故事才能出来', '能听见对方身上的佩剑或随身物在吐槽主人', '一旦撒谎嘴巴就会被凭空出现的糖块堵住', '两人走过的脚印会发光并留存一整夜', '吃下同心果后连打嗝放屁都完全同步', '能把今天的一个小时存进罐子里留到以后用', '对方想你的时候你的左耳就会挂上一朵小云', '在一个只有你们两人的集市里用回忆当钱花', '每次拥抱都能看到彼此生命里最亮的一个瞬间', '被困在一座只有真心话才能当钥匙开门的迷宫', '天上掉下一颗蛋孵出来的东西长得像你们俩']
+    }
+  };
+  // 校园 / 上班两个场景池：原稿的词（上面说的拿掉的除外）按气质分进合适的格子（节日、脑洞两格不掺）
+  var PW_SCENE = {
+    school: {
+      sweet: ['考试旁边是暗恋对象无法集中', '图书馆通宵备考', '走廊牵手有脚步声松开', '后台化妆间对话', '排练到深夜只剩两人', '修学旅行抢着挨着坐', '修学旅行', '校广播放歌全校知道给谁', '迎新晚会惊艳亮相'],
+      oops: ['期末崩盘不敢看成绩', '挂科被叫家长', '突击小测没准备', '秘密恋情差点被教导主任发现', '传纸条被没收当众念', '室友带人回来被迫戴耳机', '宿舍停水停电', '上铺床板不祥声响', '室友打呼全宿舍失眠', '被迫上台忘词', '舞台事故全场看着', '答辩前PPT没保存', '导师临阵改题', '组会被点名最难问题', '民宿分房尴尬', '论文deadline剩8h', '代码bug找了一天', '截止前5min系统崩', '体育课出糗', '实验课炸了', '食堂餐盘滑倒'],
+      prank: ['夜游被老师抓', '选课大战'],
+      sour: ['图书馆占座差点打起来', '创作分歧差点掀桌', '竞赛搭档摩擦', '作弊风波被冤枉'],
+      odd: ['图书馆角落撞见熟人', '决赛对手是认识的人', '走廊撞到对方']
+    },
+    work: {
+      sweet: ['加班深夜只剩两人', '出差酒店孤独夜', '出差同住一间房', '工位挨着暗恋对象'],
+      oops: ['茶水间八卦被当事人听到', '灾难级团建', '团建喝多说真话', '甲方要"五彩斑斓的黑"', '客户深夜连环call', '100条修改意见', '周末被at全员表情管理', '会上被迫当众表态', '办公室恋情被传', 'PPT当场崩溃', '汇报放错文件', '邮件发错人撤不回', '迟到编蹩脚理由', '"精通"被现场验证', '工作群发了私聊', '年会抽到尴尬奖', '被实习生叫叔叔阿姨', '开会迟到推门全场注目'],
+      prank: ['破冰游戏真心话大冒险'],
+      sour: ['被投诉不是你的错', '老板画饼画了三年', '老板抢功', '升职管理老同事尴尬', '同期一升一没升', '996错过重要约会', '对方三个电话没接到', '调职', '长期出差', '裁员N+1谈判'],
+      odd: ['储藏室', '打印机前撞到', '职场反转下属变上司', '甲方变同事', '公司突然解散', '面试官是认识的人']
+    }
+  };
+  // 转盘的格子：w＝宽窄（权重），c / t＝底色 / 字色（12-03 Fan 看过生图转盘后定：用这七个原色，「可爱一点」，不压暗、不降饱和），law＝提示里「这一件的味道」那一句（照小狸各类法则压短）
+  var PW_SLICES = [
+    { id: 'sweet', name: '甜一口', emoji: '🍬', w: 1.6, c: '#E98AA6', t: '#fff', law: '甜得像过日子，互怼里有默契，嘴硬心软，连对方的邋遢也照单全收' },
+    { id: 'oops', name: '出洋相', emoji: '🙈', w: 1.6, c: '#EBA53B', t: '#4A2810', law: '好笑、有点狼狈、很真实；小事可以越滚越大，弄坏的就一直坏着，直到有人收拾' },
+    { id: 'prank', name: '使个坏', emoji: '🎲', w: 0.9, c: '#2E9C94', t: '#fff', law: '是闹着玩：较劲、打赌、使坏都带着笑，玩脱了也得自己兜着' },
+    { id: 'sour', name: '酸溜溜', emoji: '🍋', w: 1.1, c: '#F2DC8C', t: '#5A3A14', law: '甜里扎一根小刺：说不出口的在乎、隐忍、现实里的难处冒了头，疼一下，落点是两个人更靠近' },
+    { id: 'odd', name: '冷不丁', emoji: '👀', w: 1.2, c: '#8A4A80', t: '#fff', law: '来得突然又落在日常里：凑巧、误会、将错就错，越解释越乱' },
+    { id: 'fest', name: '过个节', emoji: '🏮', w: 0.9, c: '#DC603C', t: '#fff', law: '跟着正文眼下的季节和钟点，时节对不上就换成同一时节里最接近的事，时间不往前跳' },
+    { id: 'brain', name: '变戏法', emoji: '🍃', w: 0.7, c: '#1F6E78', t: '#fff', law: '设定可以离谱，人照旧是那个人；怪事持续多久、怎么收场，交给剧情慢慢来' }
+  ];
+  var PW_LEAD = '让狸猫伸爪推倒点什么，下一轮正文里就会冒出一件小事。不消耗回复；推倒了什么，等正文写出下一条才知道。';
+
+  // 界面状态（只在内存里）：
+  // armed / armedItem＝现在挂着的那一爪（内存里的才算数）；gen＝正文这一次生成；everStart / loose / drop / armTimer 同「同城」；
+  // spinning＝转盘在转；spinTok＝这一次转的编号（换聊天作废）；rot＝转盘现在的角度（null＝还没转过：第一次画时让指针对着第一格正中，不压在两格的缝上）；
+  // hit＝刚停下的那一格；fade＝少动画时淡入；bump＝指针点一下头（fade / bump 只给停下后的那一次重画用）；
+  // flip＝last 那三张牌哪几张翻过了；auto＝刚打开 app，自动翻牌；note＝页面上方的提示；dirty＝转着的时候攒下的重画
+  // art＝生图转盘：null 还没去拿 / 'load' 在拿 / false 拿不到（这一页一直用代码画的）/ {n, r0, r1, L:{face:{f,r0,r1,spin,u}…}} 拿到了；artP＝那一趟；artIn＝刚换上图（淡入一次）
+  // t0＝外两圈漂动从哪一刻算起（重画以后接着漂，不跳回去）；swT0＝格子那一圈晃动从哪一刻算起（停下那一刻重新从 0° 起晃）；irot＝内圈的角度
+  var _pw = { epoch: 0, armed: '', armedItem: null, gen: null, everStart: false, loose: false, armTimer: 0, drop: {},
+    spinning: false, spinTok: 0, rot: null, hit: '', fade: false, bump: false, flip: { id: '', f: [0, 0, 0] }, auto: false, note: null, dirty: false,
+    art: null, artP: null, artIn: false, t0: 0, swT0: 0, irot: 0 };
+
+  // ─── 存档 ───
+  function pwState() { var s = phoneData().paw; return (s && typeof s === 'object') ? s : {}; }
+  function pwWrite(fn) { return updatePhone(function (p) { var s = (p.paw && typeof p.paw === 'object') ? p.paw : {}; fn(s); p.paw = s; }); }
+  function pwPend() { var p = pwState().pend; return (p && p.id && Array.isArray(p.seeds) && p.seeds.length) ? p : null; }
+  function pwLast() {
+    var l = pwState().last; if (!l || !l.id || !Array.isArray(l.seeds) || !l.seeds.length) return null;
+    if (!Array.isArray(l.sws)) l.sws = [];
+    return l;
+  }
+  function pwOff() { var o = pwState().off; return Array.isArray(o) ? o : []; }
+  function pwSceneOn() { var s = pwState().scene; return { school: !!(s && s.school), work: !!(s && s.work) }; }
+  function pwHist() { var h = pwState().hist; return Array.isArray(h) ? h : []; }
+  function pwToday() { try { return storyDayKey() || ''; } catch (e) { return ''; } }
+  function pwUniq(x, i, a) { return a.indexOf(x) === i; }
+  function pwUid() { return 'pw' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function pwSliceById(id) { for (var i = 0; i < PW_SLICES.length; i++) if (PW_SLICES[i].id === id) return PW_SLICES[i]; return null; }
+  // 把这一爪写进「转过的」（同一爪再写进正文一次就更新那一条）
+  function pwHistPut(s, L) {
+    var h = Array.isArray(s.hist) ? s.hist.slice() : [];
+    var e = { id: L.id, slice: L.slice, name: L.name, seeds: L.seeds.slice(), day: L.day || '', floor: L.floor, ts: L.ts || Date.now() };
+    var i = -1; h.forEach(function (x, k) { if (x && x.id === L.id) i = k; });
+    if (i !== -1) h[i] = e; else h.push(e);
+    s.hist = h.slice(-PW_HIST_MAX);
+  }
+  function pwHistDrop(s, id) { if (Array.isArray(s.hist)) s.hist = s.hist.filter(function (x) { return x && x.id !== id; }); }
+
+  // ══════ 抽：先按宽窄挑格子，再从这一格里抽三个 ══════
+  var _pwFlat = {};
+  function pwFlat(id) {
+    if (_pwFlat[id]) return _pwFlat[id].slice();
+    var g = PW_POOL[id] || {}, out = [];
+    Object.keys(g).forEach(function (k) { out = out.concat(g[k]); });
+    _pwFlat[id] = out.filter(pwUniq);
+    return _pwFlat[id].slice();
+  }
+  function pwSceneWords(id, sc) {
+    var out = [];
+    if (sc && sc.school && PW_SCENE.school[id]) out = out.concat(PW_SCENE.school[id]);
+    if (sc && sc.work && PW_SCENE.work[id]) out = out.concat(PW_SCENE.work[id]);
+    return out.filter(pwUniq);
+  }
+  // 转盘上现在有哪几格（至少两格；存档里关多了就全放回来）
+  function pwSlicesOn() {
+    var off = pwOff(), a = PW_SLICES.filter(function (s) { return off.indexOf(s.id) === -1; });
+    return a.length >= 2 ? a : PW_SLICES.slice();
+  }
+  function pwGeom(sl) {
+    var tot = 0, a = 0; sl.forEach(function (s) { tot += s.w; });
+    return sl.map(function (s) { var w = s.w / tot * 360, g = { s: s, a0: a, a1: a + w }; a += w; return g; });
+  }
+  function pwPickSlice(sl) {
+    sl = sl || pwSlicesOn();
+    var tot = 0; sl.forEach(function (s) { tot += s.w; });
+    var r = Math.random() * tot;
+    for (var i = 0; i < sl.length; i++) { r -= sl[i].w; if (r < 0) return sl[i]; }
+    return sl[sl.length - 1];
+  }
+  // 三个不重样的种子：躲开最近用过的、躲开现在挂着的那三个；不够就放宽
+  function pwDrawSeeds(id, ex) {
+    var st = pwState(), sc = pwSceneOn();
+    var used = (Array.isArray(st.used) ? st.used : []).slice(-PW_USED_MAX);
+    var cur = pwPend(), hold = (ex || []).concat(cur ? cur.seeds : []);
+    var base = pwFlat(id), extra = pwSceneWords(id, sc);
+    function free(arr, skip) { return arr.filter(function (w) { return skip.indexOf(w) === -1; }); }
+    var b = free(base, used.concat(hold)), x = free(extra, used.concat(hold));
+    if (b.length + x.length < 3) { b = free(base, hold); x = free(extra, hold); }
+    if (b.length + x.length < 3) { b = base.slice(); x = extra.slice(); }
+    var out = [];
+    while (out.length < 3 && (b.length || x.length)) {
+      var fromX = x.length && (!b.length || Math.random() < PW_SCENE_P);
+      var arr = fromX ? x : b, w = arr.splice(Math.floor(Math.random() * arr.length), 1)[0];
+      if (out.indexOf(w) === -1) out.push(w);
+      var j = b.indexOf(w); if (j !== -1) b.splice(j, 1);
+      j = x.indexOf(w); if (j !== -1) x.splice(j, 1);
+    }
+    return out;
+  }
+
+  // ══════ 挂进下一轮正文的那段幕后提示（这个 app 唯一的一段提示）══════
+  // 一段话 + 三行候选。三个候选只在这里出现：界面上挂着时是三张扣着的牌，这段提示不进页面
+  function pawNote(p) {
+    var sl = pwSliceById(p.slice), law = (sl && sl.law) || '顺着眼下的气氛来';
+    var seeds = (p.seeds || []).map(function (s) { return '· ' + s; }).join('\n');
+    return '[幕后提示（来自玩家）：这一轮故事里冒出一件小事。下面列了三个候选，挑最能从眼下场面里自然长出来的一个，只写它，另外两个不用。' +
+      '借场景里现成的东西让它发生：这个地方、手边的东西、人物刚才在做的事、前文埋下的细节，每个人照自己的性子反应。' +
+      '候选里有这个世界没有的东西（比如古代或奇幻世界里的现代物件），换成这个世界里对应的东西，事情本身照旧。' +
+      '味道：' + law + '。' +
+      '{{user}}以外的人物自己接住它、自己动起来，至少一个后果落到{{user}}身上；{{user}}的话、动作和心思留给玩家。感情上两个人只有彼此，这件小事里出场的都是故事里已经有的人。' +
+      '这一轮停在事情还在发展的时候，给{{user}}留出接话的地方。这段提示本身不用提。\n' + seeds + '\n]';
+  }
+  function pwLive() { try { return typeof _live === 'undefined' || !!_live; } catch (e) { return true; } }
+  function pwAppOn() { try { return enabledApps().indexOf('paw') !== -1 && !phoneOff(); } catch (e) { return true; } }
+  // 挂上 / 重挂：it 不给就按这个聊天的存档挂。内存里的 armed 才算数
+  function pwArm(it) {
+    try { uninjectPrompts([PW_INJ_ID]); } catch (e) {}
+    _pw.armed = ''; _pw.armedItem = null;
+    if (!pwLive()) return;
+    if (it === undefined) { it = pwPend(); if (it && _pw.drop[it.id]) it = null; }
+    else if (it && it.id) delete _pw.drop[it.id];
+    if (!it || !it.id || !pwAppOn()) return;
+    var id = it.id;
+    try {
+      injectPrompts([{ id: PW_INJ_ID, position: 'in_chat', depth: 0, role: 'system', content: pawNote(it), should_scan: false, filter: function () { return pwFilter(id); } }]);
+      _pw.armed = id; _pw.armedItem = it;
+    } catch (e) { console.log('[狸猫机·' + PW_APP + '] 挂不进下一轮', e); }
+  }
+  function pwDisarm() { try { uninjectPrompts([PW_INJ_ID]); } catch (e) {} _pw.armed = ''; _pw.armedItem = null; }
+  // 酒馆拼提示词时问一句「这一段要不要带」：正文这一轮在生成 → 带（打个勾）；手机自己在调 AI → 不带
+  function pwFilter(id) {
+    try {
+      if (_pw.armed !== id || !pwLive() || !pwAppOn()) return false;
+      var g = _pw.gen;
+      if (g && !g.ended) { g.calls++; if (!g.id) g.id = id; if (g.id === id) g.seen = true; return true; }
+      if (generating) return false;
+      _pw.loose = true;
+      return true;
+    } catch (e) { return false; }
+  }
+  function pawArm() { pwArm(); }          // 宿主 phWake 用（hook）
+  function pawDisarm() { pwDisarm(); }    // 宿主 teardown / 清空记录用（hook）
+
+  // ─── 正文这一轮：开始 / 落地 / 翻页 / 删楼 ───
+  function pwFloor(mid) { try { return typeof floorId === 'function' ? floorId(mid) : Number(mid); } catch (e) { return Number(mid); } }
+  function pwSwipeOf(fl) { try { var m = getChatMessages(String(fl)); return m && m[0] && m[0].swipe_id != null ? Number(m[0].swipe_id) : 0; } catch (e) { return 0; } }
+  function pwLastId() { try { var n = getLastMessageId(); return n == null ? -1 : n; } catch (e) { return -1; } }
+  function pwOnStart(type, opt, dry) {
+    if (!pwLive() || dry === true) return;
+    if (type === 'quiet') return;
+    _pw.everStart = true;
+    _pw.gen = { id: _pw.armed, seen: false, calls: 0, type: String(type || ''), ended: false };
+  }
+  function pwOnEnd() { if (_pw.gen) _pw.gen.ended = true; }
+  function pwOnReceived(mid, type) {
+    if (!pwLive()) return;
+    if (type && PW_SKIP_TYPES.indexOf(String(type)) !== -1) return;
+    var g = _pw.gen; _pw.gen = null;
+    var it = _pw.armedItem; if (!it || _pw.armed !== it.id) return;
+    var ok = g ? (g.id === it.id && (g.seen || g.calls === 0)) : (!_pw.everStart && _pw.loose);
+    _pw.loose = false;
+    if (ok) return pwConsume(it, mid);
+  }
+  function pwConsume(it, mid) {
+    var fl = pwFloor(mid), sw = pwSwipeOf(fl), day = pwToday();
+    pwDisarm(); _pw.drop[it.id] = 1;
+    return pwWrite(function (s) {
+      if (s.pend && s.pend.id === it.id) delete s.pend;
+      var same = s.last && s.last.id === it.id;
+      var L = same && s.last.floor === fl && Array.isArray(s.last.sws) ? s.last.sws : [];
+      s.last = { id: it.id, slice: it.slice, name: it.name, seeds: it.seeds.slice(), ts: it.ts || Date.now(), floor: fl,
+        sws: L.concat([sw]).filter(pwUniq), at: Date.now(), day: day, open: !!(same && s.last.open) };
+      var used = (Array.isArray(s.used) ? s.used : []).filter(function (w) { return it.seeds.indexOf(w) === -1; });
+      s.used = used.concat(it.seeds).slice(-PW_USED_MAX);
+      pwHistPut(s, s.last);
+    }).then(function () { pwRerender(); });
+  }
+  // 带着它的那一楼翻到了没写它的一页 / 被删掉：回到「挂着」（另一爪挂着时不动它）
+  function pwRepend(L) {
+    if (_pw.armed && _pw.armed !== L.id) return;
+    var it = { id: L.id, slice: L.slice, name: L.name, seeds: L.seeds.slice(), ts: L.ts || Date.now(), floor: pwLastId() };
+    pwArm(it);
+    if (_pw.armed !== it.id) return;
+    pwWrite(function (s) { s.pend = it; pwHistDrop(s, it.id); }).then(function () { pwRerender(); });
+  }
+  function pwOnSwiped(mid) {
+    if (!pwLive()) return;
+    var L = pwLast(); if (!L) return;
+    var fl = pwFloor(mid); if (fl !== L.floor) return;
+    var inIt = L.sws.indexOf(pwSwipeOf(fl)) !== -1;
+    if (!inIt) pwRepend(L);
+    else if (_pw.armed === L.id) {
+      pwDisarm(); _pw.drop[L.id] = 1;
+      pwWrite(function (s) { if (s.pend && s.pend.id === L.id) delete s.pend; if (s.last && s.last.id === L.id) pwHistPut(s, s.last); }).then(function () { pwRerender(); });
+    }
+  }
+  function pwOnDeleted() {
+    if (!pwLive()) return;
+    var L = pwLast(); if (!L || L.floor == null) return;
+    var last = null; try { last = getLastMessageId(); } catch (e) {}
+    if (last == null || last >= L.floor) return;
+    if (_pw.armed && _pw.armed !== L.id) return;                 // 之后又转过一次、挂着的是新的：不碰
+    // 12-04 Fan：「删掉不要挂，重roll挂」。删掉写着它的那一楼＝这件事不要了：撤掉提示，不再挂回去；「转过的」里那一条留着
+    if (_pw.armed === L.id) pwDisarm();
+    _pw.drop[L.id] = 1;
+    pwWrite(function (st) { if (st.pend && st.pend.id === L.id) delete st.pend; if (st.last && st.last.id === L.id) { pwHistPut(st, st.last); st.last.floor = null; } }).then(function () { pwRerender(); });
+  }
+
+  // ══════ 玩家动作 ══════
+  // 停在这一格：抽三个、挂上、存下
+  function pwLand(slice) {
+    var seeds = pwDrawSeeds(slice.id);
+    var it = { id: pwUid(), slice: slice.id, name: slice.name, seeds: seeds, ts: Date.now(), floor: pwLastId() };
+    var was = _pw.armedItem;
+    pwArm(it);
+    if (_pw.armed !== it.id) {
+      pwNoteSet('爪子没伸出去（这张卡关掉了手机，或者没装「' + PW_APP + '」）', 'bad');
+      return Promise.resolve(null);
+    }
+    phoneToast('success', (was ? '换了一爪，' : '') + '落在「' + slice.name + '」。回去发下一句话吧', PW_APP);
+    return pwWrite(function (s) { s.pend = it; }).then(function () { pwRerender(); return it; });
+  }
+  function pwSetPend(it) {
+    if (!it) { pwDisarm(); return pwWrite(function (s) { delete s.pend; }); }
+    pwArm(it);
+    if (_pw.armed !== it.id) return Promise.resolve(null);
+    return pwWrite(function (s) { s.pend = it; }).then(function () { return it; });
+  }
+  // 「少动画」偏好：按手机所在的那一页（VIEW）读，和样式表里的 @media 是同一页；读不到再看脚本自己这一页
+  function pwReduce() {
+    try { var w = VIEW && VIEW.matchMedia ? VIEW : window; return !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  function pwRot() { return _pw.rot == null ? pwRestRot(pwGeom(pwSlicesOn())) : _pw.rot; }
+  // 还没转过：指针对着第一格正中
+  function pwRestRot(geo) { return geo.length ? -((geo[0].a0 + geo[0].a1) / 2) : 0; }
+  function pwTargetRot(theta) {
+    var now = pwRot(), cur = ((now % 360) + 360) % 360, want = ((360 - theta) % 360 + 360) % 360, d = (want - cur + 360) % 360;
+    return now + 360 * PW_TURNS + d;
+  }
+  // 瞄准：先按宽窄挑一格（id 给了就是那一格），再在这一格里随便挑个角度（两边留点边，不压线），算出转盘要转到哪儿。
+  // 转盘真转、少动画、测试台的「直接停」都走这里，所以画面停在哪一格，结果就是哪一格
+  function pwAim(slices, id) {
+    var geo = pwGeom(slices), pick = id ? null : pwPickSlice(slices), g = null;
+    geo.forEach(function (x) { if (x.s.id === (id || pick.id)) g = x; });
+    if (!g) return null;
+    // 两边留的边：至少一成五的宽，也至少比待着时晃的角度多 3°（停下以后晃不到缝上，看着也不像压在缝上）
+    var span = g.a1 - g.a0, m = Math.min(span * 0.3, Math.max(PW_SWAY.deg + 3, span * 0.15));
+    var theta = g.a0 + m + Math.random() * (span - 2 * m);
+    return { pick: g.s, theta: theta, R: pwTargetRot(theta) };
+  }
+  // 待着时格子那一圈正晃到几度（从页面上读；不在晃 → 0）
+  function pwSwayNow() {
+    var w = $('pw-sway'); if (!w || !w.isConnected) return 0;
+    try {
+      var cs = (w.ownerDocument.defaultView || VIEW).getComputedStyle(w).transform, m = cs && cs.match(/matrix\(([^)]+)\)/);
+      if (!m) return 0;
+      var v = m[1].split(',').map(Number);
+      return Math.atan2(v[1], v[0]) * 180 / Math.PI;
+    } catch (e) { return 0; }
+  }
+  // 转之前：把眼下晃到的角度并进盘面的角度里（从看到的样子开始转，瞄准照样算得准）
+  function pwFoldSway() { _pw.rot = pwRot() + pwSwayNow(); }
+  function pwSpin() {
+    if (_pw.spinning) return;
+    pwFoldSway();
+    var aim = pwAim(pwSlicesOn()); if (!aim) return;
+    var pick = aim.pick, R = aim.R, tok = ++_pw.spinTok, ep = _pw.epoch;
+    _pw.note = null; _pw.hit = '';
+    if (pwReduce()) {                                                      // 少动画：不转，直接淡到结果
+      _pw.rot = R % 360; _pw.fade = true; _pw.hit = pick.id; _pw.bump = true; _pw.swT0 = Date.now();
+      pwLand(pick);                                                        // 它写完存档会重画一次；不再多画一次（多画会把淡入 / 点头那一下冲掉）
+      return;
+    }
+    var from = pwRot();
+    _pw.spinning = true; _pw.dirty = false; _pw.rot = from;
+    pwRenderNow();                                                         // 这一下画出来的格子不晃（.spin），角度是刚才看到的那个
+    var disc = $('pw-disc'), inner = $('pw-inner');
+    if (disc) {
+      void disc.offsetWidth;
+      disc.style.transition = 'transform ' + PW_SPIN_MS + 'ms ' + PW_EASE;
+      disc.style.transform = 'rotate(' + R + 'deg)';
+    }
+    _pw.irot -= PW_INNER_TURN;                                             // 内圈和格子反着转
+    if (inner) {
+      void inner.offsetWidth;
+      inner.style.transition = 'transform ' + PW_SPIN_MS + 'ms ' + PW_EASE;
+      inner.style.transform = 'rotate(' + _pw.irot + 'deg)';
+    }
+    _pw.rot = R;
+    setTimeout(function () {
+      if (tok !== _pw.spinTok) return;                                     // 换过聊天：这一转作废
+      _pw.spinning = false;
+      _pw.rot = R % 360; _pw.irot = _pw.irot % 360; _pw.swT0 = Date.now(); // 停下那一刻起，格子那一圈从 0° 重新晃
+      if (ep !== _pw.epoch) { pwRerender(); return; }
+      _pw.hit = pick.id; _pw.bump = true;
+      pwLand(pick);
+    }, PW_SPIN_MS + 120);
+  }
+  // 不转、直接停（测试台用）：转盘角度照样摆到停下的地方，和真转停下的样子一样
+  function pwSpinNow(id) {
+    if (_pw.spinning) return Promise.resolve(null);
+    pwFoldSway();
+    var aim = pwAim(pwSlicesOn(), id); if (!aim) return Promise.resolve(null);
+    _pw.spinTok++; _pw.note = null;
+    _pw.rot = aim.R % 360; _pw.hit = aim.pick.id; _pw.swT0 = Date.now();
+    return pwLand(aim.pick);
+  }
+  // 盘面上指针眼下对着的地方离两块的缝太近（关掉 / 放回格子、换了聊天，格子重新分了角度）：挪到那一块的正中，晃的时候不会晃到隔壁去。
+  // 只在同一块里挪，指针下面是哪一块不变；停下的角度本来就离缝 5.6° 以上，不会被挪
+  function pwSettle(geo) {
+    if (_pw.rot == null || _pw.spinning || !geo.length) return;
+    var th = ((-_pw.rot % 360) + 360) % 360, g = null;
+    geo.forEach(function (x) { if (th >= x.a0 && th < x.a1) g = x; });
+    if (g && (th - g.a0 < PW_SWAY.deg + 0.5 || g.a1 - th < PW_SWAY.deg + 0.5)) _pw.rot = -((g.a0 + g.a1) / 2);
+  }
+  function pwUndo() {
+    var p = _pw.armedItem || pwPend();
+    pwDisarm(); if (p) _pw.drop[p.id] = 1;
+    pwWrite(function (s) { delete s.pend; }).then(function () { pwRerender(); });
+    if (p) phoneToast('info', '爪子收回来了，下一轮什么都不会发生', PW_APP);
+  }
+  // 拿掉 / 放回一块：在写存档的那一刻按存档里最新的算（连点两下不会把上一下盖掉，也不会少到一块）
+  function pwToggle(id) {
+    if (_pw.spinning || !pwSliceById(id)) return Promise.resolve(false);
+    var few = false;
+    return pwWrite(function (s) {
+      var off = (Array.isArray(s.off) ? s.off : []).filter(function (x) { return !!pwSliceById(x); }), i = off.indexOf(id);
+      if (i !== -1) off.splice(i, 1);
+      else if (PW_SLICES.length - off.length <= 2) few = true;
+      else off.push(id);
+      s.off = off.filter(pwUniq);
+    }).then(function () {
+      if (few) { pwNoteSet('转盘上至少留两块', ''); return false; }
+      _pw.hit = ''; pwRerender(); return true;
+    });
+  }
+  function pwSceneToggle(k) {
+    if (_pw.spinning) return;
+    pwWrite(function (s) { var sc = (s.scene && typeof s.scene === 'object') ? s.scene : {}; sc[k] = !sc[k]; s.scene = sc; }).then(function () { pwRerender(); });
+  }
+  function pwFlip(i, el) {
+    var L = pwLast(); if (!L) return;
+    if (_pw.flip.id !== L.id) _pw.flip = { id: L.id, f: [0, 0, 0] };
+    _pw.flip.f[i] = 1;
+    if (el) el.classList.add('up');
+    var n = Math.min(3, L.seeds.length), all = true;
+    for (var k = 0; k < n; k++) if (!_pw.flip.f[k]) all = false;
+    if (!all) return;
+    var tip = $('pw-rtip'); if (tip) tip.textContent = PW_SAY_OPEN;        // 三张都翻了：上面那句话跟着换（不整页重画，免得把翻牌的动画切断）
+    if (!L.open) pwWrite(function (s) { if (s.last && s.last.id === L.id) s.last.open = true; });
+  }
+  function pwAutoFlip(L, root) {
+    var cards = root ? root.querySelectorAll('.tk-pw-card[data-pw="flip"]') : [];
+    _pw.flip = { id: L.id, f: [1, 1, 1] };
+    Array.prototype.forEach.call(cards, function (c, i) { setTimeout(function () { c.classList.add('up'); }, 420 + i * 260); });
+    pwWrite(function (s) { if (s.last && s.last.id === L.id) s.last.open = true; });
+  }
+
+  // ══════ 画面 ══════
+  var PW_PAW = '<svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><g fill="currentColor">' +
+    '<path d="M20 19.5c4.6 0 9.2 5.4 9.2 9.6 0 3-2.4 4.4-5 4.4-1.7 0-2.7-.9-4.2-.9s-2.5.9-4.2.9c-2.6 0-5-1.4-5-4.4 0-4.2 4.6-9.6 9.2-9.6z"/>' +
+    '<ellipse cx="9.6" cy="17" rx="3.3" ry="4.3" transform="rotate(-22 9.6 17)"/><ellipse cx="15.6" cy="10.6" rx="3.4" ry="4.6" transform="rotate(-6 15.6 10.6)"/>' +
+    '<ellipse cx="24.4" cy="10.6" rx="3.4" ry="4.6" transform="rotate(6 24.4 10.6)"/><ellipse cx="30.4" cy="17" rx="3.3" ry="4.3" transform="rotate(22 30.4 17)"/></g></svg>';
+  var PW_PAW_SM = PW_PAW.replace('width="38" height="38"', 'width="26" height="26"');
+  var PW_PAW_XS = PW_PAW.replace('width="38" height="38"', 'width="15" height="15"');
+  var PW_CLOCK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+  var PW_PTR = '<svg viewBox="0 0 30 40" width="30" height="40" aria-hidden="true"><path d="M15 38L4.2 15.5A12 12 0 1 1 25.8 15.5z" fill="#6E2F5E" stroke="#FBF1DE" stroke-width="2" stroke-linejoin="round"/><circle cx="15" cy="13" r="4.2" fill="#F2B25C"/><circle cx="13.6" cy="11.6" r="1.3" fill="#fff" opacity=".7"/></svg>';
+  // 转盘外圈的小灯：18 盏，单双数交替闪
+  var PW_LIGHTS = (function () {
+    var s = '<svg class="tk-pw-lights" viewBox="0 0 260 260" width="260" height="260" aria-hidden="true">';
+    for (var i = 0; i < 18; i++) {
+      var a = i * 20 * Math.PI / 180;
+      s += '<circle class="' + (i % 2 ? 'b' : 'a') + '" cx="' + (130 + 122 * Math.sin(a)).toFixed(2) + '" cy="' + (130 - 122 * Math.cos(a)).toFixed(2) + '" r="3.3"/>';
+    }
+    return s + '</svg>';
+  })();
+  function pwPt(a, r) { var t = a * Math.PI / 180; return (r * Math.sin(t)).toFixed(2) + ' ' + (-r * Math.cos(t)).toFixed(2); }
+  function pwArc(a0, a1, r) { return 'M0 0L' + pwPt(a0, r) + 'A' + r + ' ' + r + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + pwPt(a1, r) + 'Z'; }
+  // 一块扇环（r0～r1；角度从正上方顺时针量）
+  function pwRing(a0, a1, r0, r1) {
+    var L = a1 - a0 > 180 ? 1 : 0;
+    return 'M' + pwPt(a0, r1) + 'A' + r1 + ' ' + r1 + ' 0 ' + L + ' 1 ' + pwPt(a1, r1) + 'L' + pwPt(a1, r0) + 'A' + r0 + ' ' + r0 + ' 0 ' + L + ' 0 ' + pwPt(a0, r0) + 'Z';
+  }
+  // 格子那一圈的「晃」：待着时轻轻左右晃（转的时候、少动画时不晃）。外面这一层晃，里面的 pw-disc 管转和停
+  function pwSwayOpen() {
+    var on = !_pw.spinning && !pwReduce();
+    if (on && !_pw.swT0) _pw.swT0 = Date.now();
+    return '<div class="tk-pw-sway' + (on ? ' sw' : '') + '" id="' + NS + '-pw-sway"' + (on ? ' style="animation-delay:-' + ((Date.now() - _pw.swT0) % PW_SWAY.ms) + 'ms"' : '') + '>';
+  }
+  function pwDiscRot(geo) { return _pw.rot == null ? pwRestRot(geo) : _pw.rot; }
+  function pwWheelHtml(geo) {
+    if (_pw.art && typeof _pw.art === 'object') return pwArtWheelHtml(geo, _pw.art);
+    // 代码画的转盘（没有图、图还没到、图拿不到时都是它）
+    var paths = '', labels = '', hit = '';
+    geo.forEach(function (g) {
+      paths += '<path class="tk-pw-sl" data-s="' + g.s.id + '" d="' + pwArc(g.a0, g.a1, 112) + '" fill="' + g.s.c + '" stroke="rgba(255,248,236,.6)" stroke-width="1.2"/>';
+      var mid = (g.a0 + g.a1) / 2, chars = g.s.name.split('');
+      // 名字竖着排、从外往里读；最后一个字离中间的爪印按钮留出一点空（按钮半径 37）
+      labels += '<g transform="rotate(' + mid.toFixed(2) + ')" fill="' + g.s.t + '"><text class="e" x="0" y="-94" text-anchor="middle" dominant-baseline="central">' + g.s.emoji + '</text>' +
+        chars.map(function (ch, i) { return '<text x="0" y="' + (-75 + i * 13) + '" text-anchor="middle" dominant-baseline="central">' + esc(ch) + '</text>'; }).join('') + '</g>';
+      if (_pw.hit && _pw.hit === g.s.id && !_pw.spinning) hit = '<path class="tk-pw-hitp" d="' + pwArc(g.a0, g.a1, 112) + '"/>';
+    });
+    return '<div class="tk-pw-stage' + (_pw.spinning ? ' spin' : '') + (_pw.art === 'load' && !pwReduce() ? ' wait' : '') + '" id="' + NS + '-pw-stage">' +
+      '<div class="tk-pw-rim"></div>' + PW_LIGHTS + pwSwayOpen() +
+      '<div class="tk-pw-disc' + (_pw.fade ? ' tk-pw-fade' : '') + '" id="' + NS + '-pw-disc" style="transform:rotate(' + pwDiscRot(geo) + 'deg)">' +
+        '<svg viewBox="-114 -114 228 228" width="228" height="228" aria-hidden="true"><circle r="114" fill="#FBF1DE"/>' + paths + hit + labels +
+        '<circle r="112" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/></svg></div></div>' +
+      '<div class="tk-pw-ptr' + (_pw.bump ? ' hit' : '') + '" data-tip="0.95">' + PW_PTR + '</div>' +
+      '<button class="tk-pw-hub" data-pw="spin"' + (_pw.spinning ? ' disabled' : '') + ' aria-label="转一下" title="转一下">' + PW_PAW + '</button></div>';
+  }
+
+  // ══════ 生图转盘：图从公开仓库的 paw/ 拿（和塔罗的 tarot/ 同一个路子）══════
+  function pwArtUrl(h, f) { return 'https://' + PW_ART_HOSTS[h] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/paw/' + f; }
+  // wheel.json 认得的样子才用：{ size, layers:[{f, r0, r1, spin}…], slices:{r0, r1} }（600 画布上的半径）；不对就当没有图
+  function pwArtSpec(j) {
+    if (!j || typeof j !== 'object' || !Array.isArray(j.layers) || !j.slices) return null;
+    var n = Number(j.size), r0 = Number(j.slices.r0), r1 = Number(j.slices.r1), L = {};
+    if (!(n > 0) || !(r0 > 0 && r1 > r0 + 20 && r1 <= n / 2)) return null;
+    j.layers.forEach(function (l) {
+      var f = l && typeof l.f === 'string' ? l.f : '', k = f.replace(/\.webp$/, '');
+      if (/^(face|inner|band|rim|hub|pointer|glow)$/.test(k) && /^[a-z]+\.webp$/.test(f)) L[k] = { f: f, r0: Number(l.r0) || 0, r1: Number(l.r1) || 0, spin: Number(l.spin) || 0 };
+    });
+    for (var i = 0; i < PW_ART_NEED.length; i++) if (!L[PW_ART_NEED[i]]) return null;
+    if (!(L.pointer.r0 > r0 && L.pointer.r0 < r1 && L.pointer.r1 > L.pointer.r0 && L.hub.r1 > 0 && L.hub.r1 < r0)) return null;   // 指针尖落在格子那一圈里；按钮在格子里面
+    return { n: n, r0: r0, r1: r1, L: L };
+  }
+  // 拿一张图：先试读到 wheel.json 的那个域名，拿不到换下一个；都拿不到 → null。拿到的先解码好，换上去时不闪
+  function pwArtImg(h, f) {
+    return new Promise(function (done) {
+      var im = new Image(), k = h;
+      im.decoding = 'async';
+      im.onload = function () { var u = im.src; (im.decode ? im.decode() : Promise.resolve()).catch(function () {}).then(function () { done(u); }); };
+      im.onerror = function () { if (++k < PW_ART_HOSTS.length) im.src = pwArtUrl(k, f); else done(null); };
+      im.src = pwArtUrl(h, f);
+    });
+  }
+  // 打开 app 时才拿（pwRender 里调；这一页只拿一次）：先读 paw/wheel.json，再把要用的图都拿到手，才换成生图转盘
+  function pwArtLoad() {
+    if (_pw.artP) return _pw.artP;
+    var F = (typeof fetch === 'function') ? fetch : (VIEW && VIEW.fetch ? VIEW.fetch.bind(VIEW) : null);
+    if (!F || typeof SCRIPT_REPO === 'undefined' || !SCRIPT_REPO) { _pw.art = false; _pw.artP = Promise.resolve(false); return _pw.artP; }
+    _pw.art = 'load';
+    _pw.artP = (async function () {
+      var spec = null, h = 0;
+      for (; h < PW_ART_HOSTS.length; h++) {
+        try {
+          var ctl = typeof AbortController === 'function' ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 6000) : 0;
+          var r = await F(pwArtUrl(h, 'wheel.json'), ctl ? { signal: ctl.signal } : undefined); if (tm) clearTimeout(tm);
+          if (!r || !r.ok) { if (r && r.status === 404) break; continue; }   // 404：这一版还没有图，别的域名也一样
+          spec = pwArtSpec(await r.json()); break;
+        } catch (e) {}
+      }
+      if (spec) {
+        var keys = Object.keys(spec.L), urls = await Promise.all(keys.map(function (k) { return pwArtImg(h, spec.L[k].f); }));
+        keys.forEach(function (k, i) { spec.L[k].u = urls[i]; });
+        if (PW_ART_NEED.some(function (k) { return !spec.L[k].u; })) spec = null;   // 缺一张就整个不换，不出缺一块的转盘
+        else if (spec.L.glow && !spec.L.glow.u) delete spec.L.glow;
+      }
+      _pw.art = spec || false;
+      if (spec) _pw.artIn = true;
+      pwRerender();
+      return _pw.art;
+    })();
+    return _pw.artP;
+  }
+  // 生图转盘：从下往上 底座 → 星空底（不动）→ 格子那一圈（晃 / 转 / 停）→ 一层很淡的光泽（不动）→ 内圈小金环（转的时候反着转）
+  //   → 月相带、外圈（一直慢慢反着漂；停下时各自亮一下）→ 中间的爪印按钮 → 树叶指针（不动，转的时候摆）
+  // 每一层都是整张画布、叠在同一个圆心上；尺寸都用百分比，转盘多大都对得上
+  function pwArtWheelHtml(geo, A) {
+    var n = A.n, h = n / 2, r0 = A.r0, r1 = A.r1, D = r1 - r0, L = A.L, red = pwReduce(), now = Date.now();
+    var fs = (D * 0.2).toFixed(1), fe = (D * 0.19).toFixed(1), tsh = NS + '-pw-tsh', gl = NS + '-pw-gl';
+    var paths = '', seps = '', labels = '', hit = '';
+    geo.forEach(function (g) {
+      paths += '<path class="tk-pw-sl" data-s="' + g.s.id + '" d="' + pwRing(g.a0, g.a1, r0, r1) + '" fill="' + g.s.c + '"/>';
+      seps += 'M' + pwPt(g.a0, r0) + 'L' + pwPt(g.a0, r1);
+      var mid = (g.a0 + g.a1) / 2, light = String(g.s.t).toLowerCase() === '#fff';
+      // 名字竖着排、从外往里读，最外面是 emoji（和代码画的一样）；白字压一点点影子，浅色的粉、橙上也看得清
+      labels += '<g transform="rotate(' + mid.toFixed(2) + ')" fill="' + g.s.t + '"' + (light ? ' filter="url(#' + tsh + ')"' : '') + '>' +
+        '<text class="e" x="0" y="' + (-(r1 - D * 0.2)).toFixed(1) + '" font-size="' + fe + '" text-anchor="middle" dominant-baseline="central">' + g.s.emoji + '</text>' +
+        g.s.name.split('').map(function (ch, i) { return '<text x="0" y="' + (-(r1 - D * (0.42 + 0.205 * i))).toFixed(1) + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="central">' + esc(ch) + '</text>'; }).join('') + '</g>';
+      if (_pw.hit && _pw.hit === g.s.id && !_pw.spinning) hit = '<path class="tk-pw-hitp" d="' + pwRing(g.a0, g.a1, r0 + 3, r1 - 3) + '"/>';
+    });
+    var vb = '-' + h + ' -' + h + ' ' + n + ' ' + n;
+    function img(k) { return '<img alt="" draggable="false" src="' + esc(L[k].u) + '">'; }
+    // 外两圈：一直慢慢漂（方向照 wheel.json）；从 t0 接着算，重画不跳
+    function drift(k) {
+      var sp = L[k].spin, T = PW_DRIFT[k] * 1000;
+      if (red || !sp) return '';
+      if (!_pw.t0) _pw.t0 = now;
+      return ' style="animation:' + NS + (sp > 0 ? '-pwcw ' : '-pwccw ') + T + 'ms linear -' + ((now - _pw.t0) % T) + 'ms infinite"';
+    }
+    // 停下时亮一下：glow 那张按这一圈的半径挖出来，跟着这一圈一起漂，亮的地方正好对得上
+    function glow(k) {
+      if (!L.glow) return '';
+      var a = L[k].r0 / h * 100, b = Math.min(100, L[k].r1 / h * 100);
+      var m = 'radial-gradient(circle closest-side,transparent ' + (a - 0.6).toFixed(2) + '%,#000 ' + a.toFixed(2) + '%,#000 ' + b.toFixed(2) + '%,transparent ' + Math.min(100, b + 0.6).toFixed(2) + '%)';
+      return '<img class="tk-pw-glow" alt="" draggable="false" src="' + esc(L.glow.u) + '" style="-webkit-mask-image:' + m + ';mask-image:' + m + '">';
+    }
+    // 按钮：整张 hub 图叠在圆心，按钮本身只有爪印那一块大（hub.r1）
+    var hd = L.hub.r1 * 2 / n * 100, hk = n / (L.hub.r1 * 2) * 100, ho = -(h - L.hub.r1) / (L.hub.r1 * 2) * 100;
+    // 指针：一个只框住树叶的小框（框的下沿就是叶尖），整张 pointer 图在框里摆回原位；摆动绕着框的上沿（蝴蝶结）
+    var pw = 14, pt = Math.max(0, h - L.pointer.r1 - 2), pb = h - L.pointer.r0 + 4, ph = pb - pt;
+    var ptr = '<div class="tk-pw-ptr art' + (_pw.bump ? ' hit' : '') + '" data-tip="' + ((h - L.pointer.r0 - pt) / ph).toFixed(4) + '" style="top:' + (pt / n * 100).toFixed(3) + '%;height:' + (ph / n * 100).toFixed(3) + '%">' +
+      '<img alt="" draggable="false" src="' + esc(L.pointer.u) + '" style="width:' + (100 / pw * 100).toFixed(3) + '%;height:' + (n / ph * 100).toFixed(3) + '%;left:' + (-(50 - pw / 2) / pw * 100).toFixed(3) + '%;top:' + (-pt / ph * 100).toFixed(3) + '%"></div>';
+    var cls = 'tk-pw-stage art' + (_pw.spinning ? ' spin' : '') + (_pw.bump ? ' land' : '') + (_pw.artIn && !red ? ' in' : '');
+    return '<div class="' + cls + '" id="' + NS + '-pw-stage">' +
+      '<div class="tk-pw-base"></div><div class="tk-pw-clip">' +                    // 圆形裁一下：转着的方形图层斜过来时不撑出页面
+      '<div class="tk-pw-L" data-k="face">' + img('face') + '</div>' +
+      pwSwayOpen() +
+        '<div class="tk-pw-disc art' + (_pw.fade ? ' tk-pw-fade' : '') + '" id="' + NS + '-pw-disc" style="transform:rotate(' + pwDiscRot(geo) + 'deg)">' +
+          '<svg viewBox="' + vb + '" aria-hidden="true"><defs><filter id="' + tsh + '" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="1.2" stdDeviation="1.4" flood-color="#3A1236" flood-opacity=".55"/></filter></defs>' +
+          paths + '<path d="' + seps + '" fill="none" stroke="#EDCB86" stroke-width="2.6" stroke-linecap="round"/>' +
+          '<circle r="' + (r1 - 1.2) + '" fill="none" stroke="#EDCB86" stroke-width="2.4"/><circle r="' + (r0 + 1) + '" fill="none" stroke="#EDCB86" stroke-width="2"/>' +
+          hit + labels + '</svg></div></div>' +
+      '<svg class="tk-pw-gloss" viewBox="' + vb + '" aria-hidden="true"><defs><linearGradient id="' + gl + '" x1="0" y1="0" x2=".3" y2="1">' +
+        '<stop offset="0" stop-color="#fff" stop-opacity=".24"/><stop offset=".38" stop-color="#fff" stop-opacity=".07"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>' +
+        '<path fill-rule="evenodd" fill="url(#' + gl + ')" d="M0 -' + r1 + 'A' + r1 + ' ' + r1 + ' 0 1 1 0 ' + r1 + 'A' + r1 + ' ' + r1 + ' 0 1 1 0 -' + r1 + 'ZM0 -' + r0 + 'A' + r0 + ' ' + r0 + ' 0 1 0 0 ' + r0 + 'A' + r0 + ' ' + r0 + ' 0 1 0 0 -' + r0 + 'Z"/></svg>' +
+      '<div class="tk-pw-L" data-k="inner" id="' + NS + '-pw-inner" style="transform:rotate(' + _pw.irot + 'deg)">' + img('inner') + '</div>' +
+      '<div class="tk-pw-L" data-k="band"' + drift('band') + '>' + img('band') + glow('band') + '</div>' +
+      '<div class="tk-pw-L" data-k="rim"' + drift('rim') + '>' + img('rim') + glow('rim') + '</div>' +
+      '<button class="tk-pw-hub art" data-pw="spin"' + (_pw.spinning ? ' disabled' : '') + ' aria-label="转一下" title="转一下" style="width:' + hd.toFixed(3) + '%;height:' + hd.toFixed(3) + '%;margin:-' + (hd / 2).toFixed(3) + '% 0 0 -' + (hd / 2).toFixed(3) + '%">' +
+        '<img alt="" draggable="false" src="' + esc(L.hub.u) + '" style="width:' + hk.toFixed(3) + '%;height:' + hk.toFixed(3) + '%;left:' + ho.toFixed(3) + '%;top:' + ho.toFixed(3) + '%"></button>' +
+      ptr + '</div></div>';
+  }
+  function pwPill(id, name) {
+    var s = pwSliceById(id) || { c: '#EBA53B', t: '#4A2810', emoji: '🐾' };
+    return '<span class="tk-pw-pill" style="--c:' + s.c + ';--t:' + s.t + '">' + s.emoji + ' ' + esc(name || s.name || '') + '</span>';
+  }
+  // 三张牌：lock＝还挂着，牌面不放进页面（盲盒）
+  function pwCardsHtml(seeds, up, lock, sid) {
+    var s = pwSliceById(sid) || { c: '#EBA53B' };
+    return '<div class="tk-pw-cards">' + [0, 1, 2].map(function (i) {
+      if (seeds[i] == null) return '';
+      return '<button class="tk-pw-card' + (up[i] ? ' up' : '') + (lock ? ' lock' : '') + '"' +
+        (lock ? ' tabindex="-1" aria-label="还盖着"' : ' data-pw="flip" data-i="' + i + '" aria-label="翻开"') + ' style="--c:' + s.c + '">' +
+        '<span class="tk-pw-cin"><span class="tk-pw-back">' + PW_PAW_SM + '<small>' + (lock ? '盖着' : '翻开') + '</small></span>' +
+        '<span class="tk-pw-face">' + (lock ? '' : esc(seeds[i])) + '</span></span></button>';
+    }).join('') + '</div>';
+  }
+  var PW_SAY_OPEN = '正文从这三张里挑了一张来写，去正文里找找是哪张。';
+  var PW_SAY_SHUT = '正文写好了，它从这三张里挑了一张。点牌翻开看看。';
+  function pwPendHtml(p) {
+    return '<div class="tk-pw-res pend' + (_pw.fade ? ' tk-pw-fade' : '') + '"><div class="tk-pw-rh">' + pwPill(p.slice, p.name) + '<small>三张牌盖着</small></div>' +
+      '<p>爪子伸出去了。回去发下一句话，就知道它推倒了什么。</p>' + pwCardsHtml(p.seeds, [0, 0, 0], true, p.slice) +
+      '<div class="tk-pw-acts"><button class="tk-pw-btn alt" data-pw="undo">收回爪子</button><button class="tk-pw-btn" data-pw="spin">再转一次</button></div></div>';
+  }
+  function pwLastHtml(L) {
+    var up = L.open ? [1, 1, 1] : (_pw.flip.id === L.id ? _pw.flip.f : [0, 0, 0]);
+    var all = true; for (var k = 0; k < Math.min(3, L.seeds.length); k++) if (!up[k]) all = false;
+    return '<div class="tk-pw-res"><div class="tk-pw-rh">' + pwPill(L.slice, L.name) + '<small>' + (L.day ? esc(L.day) + ' · ' : '') + '推倒了</small></div>' +
+      '<p id="' + NS + '-pw-rtip">' + (all ? PW_SAY_OPEN : PW_SAY_SHUT) + '</p>' +
+      pwCardsHtml(L.seeds, up, false, L.slice) +
+      '<div class="tk-pw-acts"><button class="tk-pw-btn" data-pw="spin">' + PW_PAW_XS + '转一下</button></div></div>';
+  }
+  function pwChipsHtml() {
+    var off = pwOff(), sc = pwSceneOn(), dis = _pw.spinning ? ' disabled' : '';
+    return '<div class="tk-pw-sec"><span>转盘上放哪几块</span></div><div class="tk-pw-chips">' +
+      PW_SLICES.map(function (s) {
+        return '<button class="tk-pw-chip' + (off.indexOf(s.id) === -1 ? ' on' : '') + '" data-pw="chip" data-id="' + s.id + '" style="--c:' + s.c + ';--t:' + s.t + '"' + dis + '>' + s.emoji + ' ' + esc(s.name) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="tk-pw-chips sc">' +
+      [['school', '在学校', '🎒'], ['work', '在上班', '💼']].map(function (x) {
+        return '<button class="tk-pw-chip alt' + (sc[x[0]] ? ' on' : '') + '" data-pw="scene" data-id="' + x[0] + '"' + dis + '>' + x[2] + ' ' + x[1] + '</button>';
+      }).join('') + '</div><p class="tk-pw-tip">「在学校」「在上班」：往合适的格子里掺些校园 / 上班的事。</p>';
+  }
+  function pwNoteSet(t, cls) { _pw.note = { t: t, cls: cls || '' }; pwRerender(); }
+  function pwNoteHtml() {
+    var n = _pw.note; if (!n) return '';
+    return '<div class="tk-pw-note ' + esc(n.cls) + '"><span>' + esc(n.t) + '</span><b data-pw="x" title="收起">✕</b></div>';
+  }
+  function pwRerender() {
+    if (_pw.spinning) { _pw.dirty = true; return; }
+    if (!isOpen()) return;
+    if (currentScreen === 'paw') pwRender();
+    else if (currentScreen === 'pawlog') pwLogRender();
+  }
+  function pwRenderNow() { if (isOpen() && currentScreen === 'paw') pwRender(); }
+  function pwRender() {
+    var sp = pwPend();
+    if (sp && _pw.drop[sp.id]) sp = null;                                 // 刚用掉 / 刚收回，存档还没写完
+    var pend = _pw.armedItem || sp;
+    if (pend && !_pw.armedItem && pwLive()) pwArm(pend);                  // 存档里挂着、内存里没有：补挂
+    var last = pwLast(), showLast = (last && !(pend && pend.id === last.id)) ? last : null;
+    var geo = pwGeom(pwSlicesOn()), n = pwHist().length;
+    if (_pw.art === null) pwArtLoad();                                     // 第一次打开 app：这时才去拿转盘的图（拿到了自己重画一次）
+    pwSettle(geo);
+    var h = '<p class="tk-pw-lead">' + esc(PW_LEAD) + '</p>' + pwNoteHtml() + pwWheelHtml(geo);
+    if (_pw.spinning) h += '<div class="tk-pw-acts"><button class="tk-pw-btn big" disabled>转呀转…</button></div>';
+    else if (pend) h += pwPendHtml(pend);
+    else if (showLast) h += pwLastHtml(showLast);
+    else h += '<div class="tk-pw-acts"><button class="tk-pw-btn big" data-pw="spin">' + PW_PAW_XS + '转一下</button></div>';
+    h += pwChipsHtml();
+    h += '<div class="tk-pw-foot"><button class="tk-pw-link" data-pw="log">转过的' + (n ? ' · ' + n + ' 次' : '') + ' ›</button></div>';
+    var old = $('pw-root'), keep = old ? old.scrollTop : 0;
+    body().innerHTML = '<div class="tk-nav"><div class="tk-back" id="' + NS + '-pw-back">‹</div><h2>' + esc(PW_APP) + '</h2>' +
+      '<div class="tk-gear tk-pw-lg" id="' + NS + '-pw-lg" title="转过的" role="button" aria-label="转过的">' + PW_CLOCK + '</div></div>' +
+      '<div class="tk-pw-page"><div class="tk-pw-root" id="' + NS + '-pw-root">' + h + '</div></div>';
+    var root = $('pw-root');
+    if (root) { root.scrollTop = keep; root.addEventListener('click', pwClick); }
+    $('pw-back').addEventListener('click', function () { showScreen(homeScreen()); });
+    $('pw-lg').addEventListener('click', function () { if (!_pw.spinning) showScreen('pawlog'); });
+    if (_pw.auto && showLast && !showLast.open && !_pw.spinning) pwAutoFlip(showLast, root);
+    _pw.auto = false; _pw.fade = false; _pw.bump = false; _pw.dirty = false;
+    if (_pw.art && typeof _pw.art === 'object') _pw.artIn = false;
+  }
+  function pwClick(e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-pw]') : null; if (!b || b.disabled) return;
+    var act = b.getAttribute('data-pw'), id = b.getAttribute('data-id') || '';
+    if (act === 'spin') pwSpin();
+    else if (act === 'undo') pwUndo();
+    else if (act === 'flip') pwFlip(Number(b.getAttribute('data-i')) || 0, b);
+    else if (act === 'chip') pwToggle(id);
+    else if (act === 'scene') pwSceneToggle(id);
+    else if (act === 'log') { if (!_pw.spinning) showScreen('pawlog'); }
+    else if (act === 'x') { _pw.note = null; pwRerender(); }
+  }
+  // 「转过的」：最近 12 次写进正文的
+  function pwLogRender() {
+    var h = pwHist().slice().reverse(), list = '', L = pwLast();
+    // 最近这一爪的牌还没在转盘那页翻开：这里也先盖着，不替她揭晓
+    var shut = L && !L.open && !(_pw.flip.id === L.id && _pw.flip.f[0] && _pw.flip.f[1] && _pw.flip.f[2]) ? L.id : '';
+    if (!h.length) list = '<div class="tk-pw-empty">' + PW_PAW_SM + '<b>还没转过</b><p>转一下，等正文写出来，这里会记下爪子推倒过的三张牌。</p></div>';
+    else list = h.map(function (x) {
+      return '<div class="tk-pw-li"><div class="tk-pw-rh">' + pwPill(x.slice, x.name) + '<small>' + esc(x.day || '') + '</small></div>' +
+        (x.id === shut ? '<p class="tk-pw-shut">三张牌还盖着，回转盘那页翻开看看</p>'
+          : '<ol>' + (x.seeds || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>') + '</div>';
+    }).join('') + '<p class="tk-pw-tip">每一次正文都从三张里挑了一张来写。最多记 ' + PW_HIST_MAX + ' 次。</p>';
+    body().innerHTML = '<div class="tk-nav"><div class="tk-back" id="' + NS + '-pw-lback">‹</div><h2>转过的</h2></div>' +
+      '<div class="tk-pw-page"><div class="tk-pw-root" id="' + NS + '-pw-lroot">' + list + '</div></div>';
+    $('pw-lback').addEventListener('click', function () { showScreen('paw'); });
+  }
+
+  // 桌面图标（珍珠果冻感那一套，@ 是 id 占位，宿主 iconHtml 换成唯一前缀）：
+  // 琥珀到梅子色的底，一只棕色狸猫爪从左上角伸进来，深色肉垫，正要把一只小杯子推倒；溅起的咖啡点、爪背的毛纹、动作线在小号里藏掉（class="d"）
+  var PW_BASE_D = 'M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z';
+  // 爪子的轮廓：圆圆的掌 + 前沿四个趾头鼓包（朝右下、对着杯子）。先用奶油色放大一圈当描边，再盖一层棕色
+  var PW_ICON_PAW = '<ellipse cx="25.6" cy="29.2" rx="7.8" ry="7.6" transform="rotate(38 25.6 29.2)"/>' +
+    '<circle cx="33.15" cy="27.99" r="2.9"/><circle cx="32.66" cy="32.18" r="2.9"/><circle cx="30.2" cy="35.34" r="2.9"/><circle cx="26.25" cy="36.81" r="2.9"/>';
+  var PAW_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFC56E"/><stop offset=".55" stop-color="#D9774A"/><stop offset="1" stop-color="#7E3463"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="@a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5A3520"/><stop offset="1" stop-color="#3A2214"/></linearGradient>' +
+    '<radialGradient id="@h" gradientUnits="userSpaceOnUse" cx="23.5" cy="25.5" r="13"><stop offset="0" stop-color="#DDB083"/><stop offset="1" stop-color="#9A6842"/></radialGradient>' +
+    '<linearGradient id="@k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFDF7"/><stop offset="1" stop-color="#F3DDBE"/></linearGradient>' +
+    '<clipPath id="@c"><path d="' + PW_BASE_D + '"/></clipPath></defs>' +
+    '<path d="' + PW_BASE_D + '" fill="url(#@b)"/>' +
+    '<path d="' + PW_BASE_D + '" fill="url(#@g)"/>' +
+    '<ellipse cx="40" cy="50.6" rx="13" ry="2.2" fill="#4A1838" opacity=".25"/>' +
+    '<ellipse cx="40.5" cy="47.6" rx="10.5" ry="2.3" fill="#FFF6EA"/><ellipse class="d" cx="40.5" cy="47.2" rx="6" ry="1" fill="#E8CFAE"/>' +
+    '<g transform="rotate(16 41 41)"><path d="M33.5 34.5h15l-1.6 10.2a3 3 0 0 1-3 2.5h-5.8a3 3 0 0 1-3-2.5z" fill="url(#@k)"/>' +
+      '<path d="M48.2 36.6c3.6-.4 4.6 4.4.9 5.6" fill="none" stroke="#F3DDBE" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<ellipse cx="41" cy="34.6" rx="7.5" ry="1.7" fill="#7A4A2E"/><path class="d" d="M35.6 39.5h10.8" stroke="#E7A66A" stroke-width="1" opacity=".8"/></g>' +
+    '<g class="d" fill="#6E3F24"><circle cx="50.6" cy="32" r="1.2"/><circle cx="53" cy="35.2" r=".8"/><circle cx="51.6" cy="29.3" r=".6"/></g>' +
+    // 爪子：深色的小臂（狸猫的腿是深色的）从左上角伸进来，前头一只浅棕的肉爪——掌垫一块、趾垫四颗，趾头鼓包刚碰到杯沿
+    '<g clip-path="url(#@c)"><path d="M-5 5L20 24.5" stroke="url(#@a)" stroke-width="13" stroke-linecap="round"/>' +
+      '<path class="d" d="M5 10.6l6 4.6M9 7.6l5.2 4" stroke="#7A4E32" stroke-width="1.5" stroke-linecap="round" opacity=".6"/>' +
+      '<g fill="#FFE7C8" stroke="#FFE7C8" stroke-width="1.8" opacity=".85">' + PW_ICON_PAW + '</g>' +
+      '<g fill="url(#@h)">' + PW_ICON_PAW + '</g>' +
+      '<ellipse cx="25.13" cy="28.83" rx="3" ry="3.9" fill="#3A2317" transform="rotate(38 25.13 28.83)"/>' +
+      '<g fill="#3A2317"><circle cx="33.15" cy="27.99" r="1.5"/><circle cx="32.66" cy="32.18" r="1.55"/><circle cx="30.2" cy="35.34" r="1.55"/><circle cx="26.25" cy="36.81" r="1.5"/></g></g>' +
+    '<g class="d" fill="none" stroke="#FFF4E0" stroke-width="1" stroke-linecap="round" opacity=".75"><path d="M35.6 23.2l2.6-1.6"/><path d="M37.6 26.2l2.8-.8"/></g>' +
+    '<ellipse cx="45.5" cy="8.6" rx="4" ry="1.3" fill="#fff" opacity=".5"/>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+
+  // ─── 注册 ───
+  registerApp({
+    id: 'paw', name: PW_APP, color: 'linear-gradient(135deg,#F2B25C,#8A3E6B)', icon: PAW_ICON,
+    open: function () { _pw.note = null; _pw.auto = true; if (!_pw.armed && pwLive()) pwArm(); showScreen('paw'); }
+  });
+  registerScreen('paw', pwRender);
+  registerScreen('pawlog', pwLogRender);
+  try {
+    // 换聊天：界面状态清掉、转到一半的作废；挂着的提示马上拿掉，等新聊天的存档读得到了再按它重挂
+    eventOn(tavern_events.CHAT_CHANGED, function () {
+      _pw.epoch++; _pw.spinTok++; _pw.spinning = false; _pw.hit = ''; _pw.note = null; _pw.dirty = false; _pw.fade = false; _pw.bump = false;
+      _pw.flip = { id: '', f: [0, 0, 0] };
+      pwDisarm(); _pw.gen = null; _pw.loose = false; _pw.drop = {};
+      clearTimeout(_pw.armTimer);
+      _pw.armTimer = setTimeout(function () { _pw.armTimer = 0; if (pwLive()) pwArm(); }, 600);
+    });
+    if (tavern_events.GENERATION_STARTED) eventOn(tavern_events.GENERATION_STARTED, pwOnStart);
+    if (tavern_events.GENERATION_ENDED) eventOn(tavern_events.GENERATION_ENDED, pwOnEnd);
+    if (tavern_events.GENERATION_STOPPED) eventOn(tavern_events.GENERATION_STOPPED, pwOnEnd);
+    if (tavern_events.MESSAGE_RECEIVED) eventOn(tavern_events.MESSAGE_RECEIVED, pwOnReceived);
+    if (tavern_events.MESSAGE_SWIPED) eventOn(tavern_events.MESSAGE_SWIPED, pwOnSwiped);
+    if (tavern_events.MESSAGE_DELETED) eventOn(tavern_events.MESSAGE_DELETED, pwOnDeleted);
+  } catch (e) {}
+  // 脚本刚载入 / 页面刷新过：存档里挂着的那一爪按这个聊天重挂（宿主 phWake 的 hook 也会挂；这里是保底）
+  setTimeout(function () { if (pwLive() && !_pw.armed) pwArm(); }, 1500);
+
+  APP_CSS.push(
+    P + ' .tk-pw-page{flex:1;min-height:0;display:flex;flex-direction:column;--pw-plum:#6E2F5E;--pw-amber:#F2B25C;--pw-teal:#2E9C95;--pw-cream:#FBF1DE}',
+    P + ' .tk-pw-root{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:8px 10px 8px;padding:8px 0 16px;border-radius:16px;color:var(--pw-cream);' +
+      'background:radial-gradient(120% 60% at 50% 0%,#5E2C58 0%,#3A1E3C 50%,#231529 100%);box-shadow:0 8px 22px rgba(40,15,35,.28);scrollbar-width:thin}',
+    P + ' .tk-nav .tk-pw-lg{color:#8A3E6B}', P + ' .tk-nav .tk-pw-lg svg{display:block}',
+    P + ' .tk-pw-lead{margin:0 16px 4px;font-size:11.5px;line-height:1.65;color:rgba(251,241,222,.78);text-align:center}',
+    P + ' .tk-pw-tip{margin:4px 18px 0;font-size:10.5px;line-height:1.6;color:rgba(251,241,222,.55);text-align:center}',
+    P + ' .tk-pw-note{margin:6px 12px 0;padding:8px 10px;border-radius:10px;font-size:11.5px;line-height:1.5;display:flex;align-items:center;gap:8px;background:rgba(251,241,222,.1);color:var(--pw-cream)}',
+    P + ' .tk-pw-note.bad{background:rgba(229,104,104,.2);color:#FFD9D2}',
+    P + ' .tk-pw-note span{flex:1;min-width:0;overflow-wrap:anywhere}', P + ' .tk-pw-note b{flex:none;cursor:pointer;opacity:.6;font-weight:400;padding:0 2px}',
+    // 转盘
+    P + ' .tk-pw-stage{position:relative;width:260px;height:260px;margin:18px auto 8px;flex:none}',
+    P + ' .tk-pw-rim{position:absolute;inset:0;border-radius:50%;background:linear-gradient(145deg,#FFD58A,#C9803A 55%,#8A4A2A);' +
+      'box-shadow:0 12px 28px rgba(0,0,0,.38),inset 0 2px 0 rgba(255,255,255,.55),inset 0 -4px 8px rgba(0,0,0,.25)}',
+    P + ' .tk-pw-lights{position:absolute;left:0;top:0;width:260px;height:260px;pointer-events:none}',
+    P + ' .tk-pw-lights circle{fill:#FFF6D8;filter:drop-shadow(0 0 3px rgba(255,220,140,.9))}',
+    P + ' .tk-pw-lights .a{animation:' + NS + '-pwblink 1.6s ease-in-out infinite}', P + ' .tk-pw-lights .b{animation:' + NS + '-pwblink 1.6s ease-in-out .8s infinite}',
+    P + ' .tk-pw-stage.spin .tk-pw-lights .a{animation-duration:.36s}', P + ' .tk-pw-stage.spin .tk-pw-lights .b{animation-duration:.36s;animation-delay:.18s}',
+    '@keyframes ' + NS + '-pwblink{0%,100%{opacity:1}50%{opacity:.3}}',
+    P + ' .tk-pw-disc{position:absolute;left:16px;top:16px;width:228px;height:228px;border-radius:50%;overflow:hidden;will-change:transform;box-shadow:0 0 0 2px rgba(110,47,94,.55),inset 0 0 12px rgba(0,0,0,.25)}',
+    P + ' .tk-pw-disc svg{display:block}',
+    P + ' .tk-pw-disc:not(.art) text{font-size:12px;font-weight:700;font-family:inherit;letter-spacing:0}', P + ' .tk-pw-disc:not(.art) text.e{font-size:15px;font-weight:400}',
+    P + ' .tk-pw-hitp{fill:rgba(255,255,255,.22);stroke:#FFF6D8;stroke-width:2.5;stroke-linejoin:round}',
+    P + ' .tk-pw-ptr{position:absolute;left:50%;top:-10px;width:30px;height:40px;margin-left:-15px;z-index:3;filter:drop-shadow(0 3px 3px rgba(0,0,0,.35));transform-origin:50% 30%;pointer-events:none}',
+    P + ' .tk-pw-ptr svg{display:block}', P + ' .tk-pw-ptr.hit{animation:' + NS + '-pwbob .5s ease-out 1}',
+    '@keyframes ' + NS + '-pwbob{0%{transform:rotate(0)}30%{transform:rotate(-14deg)}65%{transform:rotate(8deg)}100%{transform:rotate(0)}}',
+    // 转的时候指针像碰着一根根钉子那样左右摆，越摆越小（和转盘同样长）
+    P + ' .tk-pw-stage.spin .tk-pw-ptr{animation:' + NS + '-pwtick ' + PW_SPIN_MS + 'ms linear 1}',
+    '@keyframes ' + NS + '-pwtick{0%{transform:rotate(0)}3%{transform:rotate(-9deg)}7%{transform:rotate(6deg)}11%{transform:rotate(-8deg)}15%{transform:rotate(5deg)}20%{transform:rotate(-7deg)}' +
+      '25%{transform:rotate(4deg)}31%{transform:rotate(-6deg)}38%{transform:rotate(3deg)}46%{transform:rotate(-5deg)}55%{transform:rotate(2deg)}65%{transform:rotate(-3.5deg)}77%{transform:rotate(1deg)}88%{transform:rotate(-1.5deg)}100%{transform:rotate(0)}}',
+    // 待着时格子那一圈轻轻晃（正弦样的来回：0 → +3° → 0 → −3° → 0）；外面这一层晃，里面的 pw-disc 管转
+    P + ' .tk-pw-sway{position:absolute;left:0;top:0;width:100%;height:100%}',
+    P + ' .tk-pw-sway.sw{animation:' + NS + '-pwsway ' + PW_SWAY.ms + 'ms linear infinite}',
+    '@keyframes ' + NS + '-pwsway{0%{transform:rotate(0);animation-timing-function:cubic-bezier(.61,1,.88,1)}25%{transform:rotate(' + PW_SWAY.deg + 'deg);animation-timing-function:cubic-bezier(.12,0,.39,0)}' +
+      '50%{transform:rotate(0);animation-timing-function:cubic-bezier(.61,1,.88,1)}75%{transform:rotate(-' + PW_SWAY.deg + 'deg);animation-timing-function:cubic-bezier(.12,0,.39,0)}100%{transform:rotate(0)}}',
+    // 图还在路上：先什么都不露，PW_ART_WAIT 以后还没到就把代码画的转盘淡出来
+    P + ' .tk-pw-stage.wait{opacity:0;animation:' + NS + '-pwshow .4s ease ' + PW_ART_WAIT + 'ms forwards}',
+    '@keyframes ' + NS + '-pwshow{from{opacity:0}to{opacity:1}}',
+    // 生图转盘（每一层都是整张画布、叠在同一个圆心，尺寸都是百分比）
+    P + ' .tk-pw-stage.art{width:min(300px,calc(100% - 22px));height:auto;aspect-ratio:1/1;margin:12px auto 4px}',
+    '@supports not (aspect-ratio:1/1){' + P + ' .tk-pw-stage.art{height:0;padding-bottom:min(300px,calc(100% - 22px))}}',   // 老浏览器没有 aspect-ratio：用 padding 撑成正方形
+    P + ' .tk-pw-stage.art.in{animation:' + NS + '-pwshow .45s ease both}',
+    // 底座：盘子下面的影子 + 一圈暖光（像夜市的灯）；用 box-shadow 画，不撑宽页面
+    P + ' .tk-pw-base{position:absolute;left:.5%;top:.5%;width:99%;height:99%;border-radius:50%;background:#1C1022;' +
+      'box-shadow:0 12px 26px rgba(10,2,12,.5),0 0 30px 8px rgba(242,178,92,.17)}',
+    P + ' .tk-pw-clip{position:absolute;left:0;top:0;width:100%;height:100%;border-radius:50%;overflow:hidden}',
+    P + ' .tk-pw-L,' + P + ' .tk-pw-gloss{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}',
+    P + ' .tk-pw-L img{display:block;width:100%;height:100%;user-select:none;-webkit-user-drag:none}',
+    P + ' .tk-pw-L[data-k=band],' + P + ' .tk-pw-L[data-k=rim]{will-change:transform}',
+    P + ' .tk-pw-glow{position:absolute;left:0;top:0;opacity:0;mix-blend-mode:screen}',
+    P + ' .tk-pw-stage.land .tk-pw-glow{animation:' + NS + '-pwglow 1.7s ease-out 1}',
+    '@keyframes ' + NS + '-pwglow{0%{opacity:0}16%{opacity:.95}100%{opacity:0}}',
+    '@keyframes ' + NS + '-pwcw{from{transform:rotate(0)}to{transform:rotate(360deg)}}', '@keyframes ' + NS + '-pwccw{from{transform:rotate(0)}to{transform:rotate(-360deg)}}',
+    P + ' .tk-pw-disc.art{left:0;top:0;width:100%;height:100%;border-radius:0;overflow:visible;box-shadow:none}',
+    P + ' .tk-pw-disc.art svg{width:100%;height:100%;overflow:visible}',
+    P + ' .tk-pw-disc.art text{font-family:inherit;font-weight:700;letter-spacing:0}', P + ' .tk-pw-disc.art text.e{font-weight:400}',
+    P + ' .tk-pw-disc.art .tk-pw-hitp{fill:rgba(255,255,255,.13);stroke:#FFF3D0;stroke-width:5}',
+    P + ' .tk-pw-ptr.art{width:14%;margin-left:-7%;overflow:hidden;transform-origin:50% 0;filter:drop-shadow(0 3px 3px rgba(20,4,18,.45))}',
+    P + ' .tk-pw-ptr.art img{position:absolute;max-width:none;display:block}',
+    P + ' .tk-pw-hub.art{border:0;background:none;box-shadow:none;overflow:visible;z-index:2}',
+    P + ' .tk-pw-hub.art img{position:absolute;max-width:none;display:block;pointer-events:none;transition:transform .2s}',
+    P + ' .tk-pw-hub.art:hover img{transform:scale(1.04)}', P + ' .tk-pw-hub.art:focus-visible{outline:2px solid #FFE2A0;outline-offset:2px}',
+    P + ' .tk-pw-hub{position:absolute;left:50%;top:50%;box-sizing:border-box;width:74px;height:74px;margin:-37px 0 0 -37px;z-index:2;border-radius:50%;padding:0;cursor:pointer;' +
+      'display:flex;align-items:center;justify-content:center;color:#6E2F5E;border:3px solid #FFD58A;font-family:inherit;' +
+      'background:radial-gradient(circle at 38% 32%,#FFFDF6,#F4DEB8 70%,#E3BE86);box-shadow:0 5px 12px rgba(40,10,30,.4),inset 0 -3px 5px rgba(150,90,40,.25)}',
+    P + ' .tk-pw-hub:active{transform:scale(.94)}', P + ' .tk-pw-hub:disabled{cursor:default}',
+    P + ' .tk-pw-hub svg{display:block;transition:transform .2s}', P + ' .tk-pw-hub:hover svg{transform:rotate(-10deg) scale(1.05)}',
+    P + ' .tk-pw-stage.spin .tk-pw-hub svg{animation:' + NS + '-pwwig .5s ease-in-out infinite}',
+    '@keyframes ' + NS + '-pwwig{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}',
+    P + ' .tk-pw-fade{animation:' + NS + '-pwfade .5s ease both}',
+    '@keyframes ' + NS + '-pwfade{from{opacity:.15}to{opacity:1}}',
+    // 按钮
+    P + ' .tk-pw-acts{display:flex;gap:10px;justify-content:center;align-items:center;margin:10px 12px 0}',
+    P + ' .tk-pw-btn{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:9px 18px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1.2;' +
+      'color:#3B1E10;background:linear-gradient(135deg,#FFDB94,#EBA43E);box-shadow:0 3px 10px rgba(235,164,62,.35)}',
+    P + ' .tk-pw-btn.big{padding:11px 26px;font-size:14px}', P + ' .tk-pw-btn svg{flex:none}',
+    P + ' .tk-pw-btn.alt{background:transparent;color:var(--pw-cream);border:1.5px solid rgba(251,241,222,.42);box-shadow:none}',
+    P + ' .tk-pw-btn:active{transform:scale(.97)}', P + ' .tk-pw-btn:disabled{opacity:.6;cursor:default}',
+    // 结果
+    P + ' .tk-pw-res{margin:8px 10px 0;padding:10px 8px 10px;border-radius:14px;background:rgba(251,241,222,.07);border:1px solid rgba(251,241,222,.14)}',
+    P + ' .tk-pw-res.pend{background:linear-gradient(160deg,rgba(242,178,92,.16),rgba(251,241,222,.05))}',
+    P + ' .tk-pw-res>p{margin:6px 0 0;font-size:12px;line-height:1.65;color:var(--pw-cream);text-align:center}',
+    P + ' .tk-pw-rh{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}',
+    P + ' .tk-pw-rh small{font-size:10.5px;color:rgba(251,241,222,.6)}',
+    P + ' .tk-pw-pill{display:inline-flex;align-items:center;gap:3px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;line-height:20px;background:var(--c);color:var(--t)}',
+    // 牌
+    P + ' .tk-pw-cards{display:flex;gap:8px;margin:10px 0 0}',
+    P + ' .tk-pw-card{flex:1;min-width:0;height:124px;perspective:600px;border:0;padding:0;background:none;cursor:pointer;font-family:inherit;color:inherit}',
+    P + ' .tk-pw-card.lock{cursor:default}', P + ' .tk-pw-card.lock:active .tk-pw-cin{transform:rotate(-3deg)}',
+    P + ' .tk-pw-cin{position:relative;display:block;width:100%;height:100%;transform-style:preserve-3d;transition:transform .6s cubic-bezier(.3,.7,.3,1)}',
+    P + ' .tk-pw-card.up .tk-pw-cin{transform:rotateY(180deg)}',
+    P + ' .tk-pw-back,' + P + ' .tk-pw-face{position:absolute;inset:0;border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}',
+    P + ' .tk-pw-back{color:#FBF1DE;border:2px solid #F2B25C;box-shadow:0 4px 10px rgba(0,0,0,.25);' +
+      'background:repeating-linear-gradient(45deg,rgba(255,255,255,.06) 0 6px,transparent 6px 12px),linear-gradient(160deg,#8A3E6B,#4E2148)}',
+    P + ' .tk-pw-back svg{opacity:.9}', P + ' .tk-pw-back small{font-size:10px;letter-spacing:.1em;opacity:.75}',
+    P + ' .tk-pw-face{transform:rotateY(180deg);background:#FBF1DE;color:#3B2230;font-size:12.5px;font-weight:600;line-height:1.5;padding:10px 8px;text-align:center;overflow-wrap:anywhere;border-top:5px solid var(--c);box-shadow:0 4px 10px rgba(0,0,0,.25)}',
+    // 小格子开关
+    P + ' .tk-pw-sec{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:rgba(251,241,222,.6);margin:16px 16px 8px}',
+    P + ' .tk-pw-sec::after{content:"";flex:1;height:1px;background:rgba(251,241,222,.14)}',
+    P + ' .tk-pw-chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 12px}', P + ' .tk-pw-chips.sc{margin-top:8px}',
+    P + ' .tk-pw-chip{border:1px solid rgba(251,241,222,.26);background:rgba(251,241,222,.06);color:rgba(251,241,222,.6);border-radius:999px;padding:4px 11px;font-size:12px;line-height:1.4;cursor:pointer;font-family:inherit;text-decoration:line-through;text-decoration-color:rgba(251,241,222,.35)}',
+    P + ' .tk-pw-chip.on{background:var(--c);border-color:transparent;color:var(--t);text-decoration:none;font-weight:600}',
+    P + ' .tk-pw-chip.alt{text-decoration:none}', P + ' .tk-pw-chip.alt.on{background:var(--pw-teal);color:#fff}',
+    P + ' .tk-pw-chip:disabled{opacity:.5;cursor:default}',
+    P + ' .tk-pw-foot{display:flex;justify-content:center;margin:14px 0 0}',
+    P + ' .tk-pw-link{border:0;background:none;color:var(--pw-amber);font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;padding:4px 8px}',
+    // 转过的
+    P + ' .tk-pw-li{margin:0 12px 10px;padding:10px 12px;border-radius:12px;background:rgba(251,241,222,.07);border:1px solid rgba(251,241,222,.12)}',
+    P + ' .tk-pw-li .tk-pw-rh{justify-content:space-between}',
+    P + ' .tk-pw-shut{margin:8px 0 0;font-size:12px;line-height:1.6;color:rgba(251,241,222,.6)}',
+    P + ' .tk-pw-li ol{margin:8px 0 0;padding-left:20px;font-size:12.5px;line-height:1.7;color:var(--pw-cream)}', P + ' .tk-pw-li li{overflow-wrap:anywhere}',
+    P + ' .tk-pw-empty{text-align:center;padding:40px 22px 20px;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--pw-amber)}',
+    P + ' .tk-pw-empty b{font-size:14px;color:var(--pw-cream)}', P + ' .tk-pw-empty p{margin:0;font-size:12px;line-height:1.7;color:rgba(251,241,222,.65)}',
+    // 少动画：灯不闪、指针不摆、外两圈不漂、格子不晃、不转、停下不亮
+    '@media (prefers-reduced-motion: reduce){' + P + ' .tk-pw-lights circle,' + P + ' .tk-pw-ptr,' + P + ' .tk-pw-ptr.hit,' + P + ' .tk-pw-stage.spin .tk-pw-hub svg,' +
+      P + ' .tk-pw-L,' + P + ' .tk-pw-sway,' + P + ' .tk-pw-glow,' + P + ' .tk-pw-stage.in{animation:none!important}' +
+      P + ' .tk-pw-stage.wait{animation:none!important;opacity:1!important}' +
+      P + ' .tk-pw-cin{transition:none!important}' + P + ' .tk-pw-disc,' + P + ' .tk-pw-L{transition:none!important}}'
+  );
+  // 测试台用：页面上事先放了 __pawTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
+  try {
+    if (typeof VIEW.__pawTestHook === 'function') VIEW.__pawTestHook({ st: _pw, PW_POOL: PW_POOL, PW_SCENE: PW_SCENE, PW_SLICES: PW_SLICES, pwFlat: pwFlat, pwSceneWords: pwSceneWords,
+      pwSlicesOn: pwSlicesOn, pwGeom: pwGeom, pwPickSlice: pwPickSlice, pwDrawSeeds: pwDrawSeeds, pawNote: pawNote, pwPend: pwPend, pwSetPend: pwSetPend, pwLast: pwLast,
+      pwState: pwState, pwArm: pwArm, pwDisarm: pwDisarm, pwFilter: pwFilter, pwOnStart: pwOnStart, pwOnEnd: pwOnEnd, pwOnReceived: pwOnReceived,
+      pwOnSwiped: pwOnSwiped, pwOnDeleted: pwOnDeleted, pwConsume: pwConsume, pwRepend: pwRepend, pwSpinNow: pwSpinNow, pwSpin: pwSpin, pwUndo: pwUndo,
+      pwToggle: pwToggle, pwSceneToggle: pwSceneToggle, pwTargetRot: pwTargetRot, pwAim: pwAim, pwRot: pwRot, pwRestRot: pwRestRot, pwReduce: pwReduce, pwHist: pwHist,
+      PW_USED_MAX: PW_USED_MAX, PW_HIST_MAX: PW_HIST_MAX, PW_SPIN_MS: PW_SPIN_MS, PAW_ICON: PAW_ICON, PW_INJ_ID: PW_INJ_ID, pawArm: pawArm, pawDisarm: pawDisarm,
+      pwArtLoad: pwArtLoad, pwArtUrl: pwArtUrl, pwSwayNow: pwSwayNow, PW_SWAY: PW_SWAY, PW_DRIFT: PW_DRIFT, PW_ART_HOSTS: PW_ART_HOSTS });
+  } catch (e) {}
+  // <<< fragment:paw
+
+  // >>> fragment:boudoir（源文件 apps_boudoir.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4d  情趣衣橱（id: boudoir）
+  //  Fan：「搞一个情趣衣橱，把我们衣橱里面的情趣内衣和猫儿尾巴之类的搞出来，但是注意这个是简易版本 所以没有脸和发型
+  //        就是脸和发型都是正常的但是淡色，情趣内衣也只有套装不能上身下身换，然后穿上以后会插入正文」
+  //  第二轮（12-03）Fan：「发型改成长直发，东亚女性向用户最能代入的发型，玩具单独拿出来，让用户自己决定拿什么玩具，
+  //        和镜前私语同时装不用考虑这个问题」
+  //  是「👗 镜前私语 · 换装衣橱」（写卡/角色卡/衣橱新版（暂名）/）的简易版，只放情趣内衣：
+  //    · 娃娃：一张固定的脸 + 一个固定的发型（及胸长直发），都画淡（往浅色里混几成），不能换；肤色是「白皙」那一档
+  //    · 情趣内衣只成套地穿，没有上身下身分开换：
+  //        成套＝镜前私语自己的套装里情趣内衣那几套（连鞋、手里拿的、头纱这些一起）；
+  //        内衣 / 连体·睡裙＝镜前私语的一件情趣内衣、连体内衣或睡裙（镜前私语画的时候就是上下一整件，本来就分不开）
+  //    · 套装上面再加小东西：耳朵·角、尾巴、项圈、丝袜、腿环、手套、面具、腰链，每一排只戴一件；
+  //      戴上的东西把套装里抢同一个位置的那件换下来（镜前私语的规矩：同一个位置只有一件）
+  //    · 玩具单独一块：镜前私语清单里所有玩具类的东西（鞭、拍、羽毛、蜡烛、按摩棒、手铐脚铐、绳、牵引、口塞口球、蒙眼…），
+  //      想带几样带几样，点一下拿、再点一下放回去，一样都不预先选。
+  //      都有娃娃身上的图层：拿了就画在娃娃身上，画在镜前私语画它的地方（叠层照抄）；
+  //      同一处只放得下一样（镜前私语的规矩），后拿的那样上身，先拿的、和它抢同一处的放到娃娃旁边的「手边」一栏；
+  //      玩具和挑的那一套（套装或那一件）里的东西抢同一处：套装不拆，玩具放「手边」（12-04 合进模板时定的默认；玩具和玩具抢照上一句）
+  //    · 「穿上」＝记进这个聊天，之后正文每一轮都知道她此刻穿着什么、带着什么（走宿主 refreshInjection 那一条注入，见 boudoirInjectionText）；
+  //      「脱下」＝从这个聊天里拿掉（衣服和玩具一起），正文不再提
+  //    · 和镜前私语同时装、两边都穿上：两边各进各的，这里不管（Fan 定的）
+  //  素材：镜前私语已经发布在 Supabase 公开桶 mirror-wardrobe 里的那一份（BD_ASSET_VER 目录；同一个目录里的东西发布以后不再变），
+  //    手机自己一张图都不带：
+  //      index.json            画布、肤色、页签（注入里用的槽位叫法 p）、套装、打码区、配饰部位、默认长相
+  //      items/<槽位>.json      每一页的单品：名字 n、剧情细节 d、NSFW 标记 x、叠层 z、占的位置 s、图层 L（画布坐标 x/y/w/h）、小图 t…
+  //      L/<名>.webp 全尺寸图层、T/<名>.webp 单品的小图（只有这件东西，没有娃娃）
+  //  什么时候拿：打开 app 才拿清单（拿到就留在内存里，这一页不再拿）；格子里只有小图，全尺寸图层到画娃娃时才下。
+  //  拿不到：一句大白话 +「再试一次」。
+  //  叠层、真空打码、注入写法都照抄镜前私语（src/core.js 的 layers / censorRegions / buildPrompt，src/ui.js 的 composeLook / mosaic），
+  //  只改了三处：脸和发型那几层画淡；注入里不写发型（娃娃的头发是摆样子的，不是她的头发）；抬头写这个 app 的名字。
+  //  玩具在注入里另起几行、排在衣服后面，写法照镜前私语那一类的叫法（手里拿着 / 脸饰 / 配饰·部位）；放在手边的写「放在手边」。
+  //  存档：聊天变量 phoneData().boudoir = {
+  //    on:  { set: 套装或单件的 id | ''（只戴了小东西 / 只带了玩具）, acc: { 排的 id: 单品 id }, toys: [玩具 id…（拿的先后）],
+  //           ts, day: 剧情日, txt: 穿上那一刻写好的注入文字 }   穿着的（脱下就没有这一项）
+  //    fav: [套装或单件的 id…]   收藏
+  //  }   txt 要存下来：载入 / 换聊天时宿主就要拼注入，那时候还没打开 app，清单一个请求都不发。
+  //  「清空本聊天的手机记录」连 boudoir 一起清（宿主 hook）。不调 AI、不碰钱包、不碰手机聊天记录和通讯录、不写小黑板。
+  // ══════════════════════════════════════
+  var BD_APP = '情趣衣橱';                 // app 叫什么只改这一行（名字是暂定的）
+  var BD_ASSET_VER = 'v7';                 // 镜前私语的素材目录（v7 = 镜前私语 0.6.1）；镜前私语出了新目录，改这一行
+  var BD_BASE = 'https://hieylivlsdmyznviumht.supabase.co/storage/v1/object/public/mirror-wardrobe/' + BD_ASSET_VER + '/';
+  // 要哪几页清单：套装、小东西、玩具用到的槽位 + 脸、发型
+  var BD_PAGES = ['uw', 'dress', 'socks', 'ears', 'tail', 'acc', 'faceacc', 'head', 'coat', 'shoes', 'hand', 'wings', 'bottom', 'face', 'hair'];
+  // 娃娃的长相（不能换）：
+  var BD_SKIN = 'fair';                    // 肤色：白皙
+  var BD_FACE = '';                        // 脸：'' = 镜前私语的默认脸（index.defaults，现在是 1 号）；想用没五官的那张写 'face_blank_v4c_c8'
+  // 发型：hair00「及胸长直发，齐刘海」（Fan 第二轮：「发型改成长直发，东亚女性向用户最能代入的发型」）。
+  //   镜前私语里长直发就这几款：hair00 黑长直齐刘海、hair03 公主切、hair32 细编发（带精灵耳）、hair39 层次碎发；后三款都有造型，hair00 最素。
+  //   发尾垂在肩膀两侧，不挡胸口的衣服。'' = 跟镜前私语的默认（低双马尾）
+  //   头发淡三成五（第一轮是五成，看着像银灰；12-04 调深一点，读得出是淡了的黑发），脸照第一轮四成
+  var BD_HAIR = 'hair00';
+  var BD_HC = 0;                           // 发色：这个发型的第几个颜色（固定序号 i；hair00 的 0 是「午夜星蓝黑」，画出来是及胸的那一版，另外两个发色是及肩的）
+  // 画多淡：hair / face＝往浅色里混几成（0 = 原样，1 = 一片浅色）；头发混很浅的暖白（tint），脸混这一档的肤色（五官变浅，脸和脖子颜色对得上）；
+  // gray＝头发混之前先褪掉几成颜色，mul＝褪完再压一层暖色（这一款黑发带蓝光，直接混浅会发蓝发银；褪色 + 暖一点，淡下来像淡了的黑发，不像银发）
+  var BD_PALE = { hair: 0.35, face: 0.4, gray: 1, tint: [246, 238, 232], mul: [255, 226, 205] };
+  var BD_CROP = { x: 40, y: 0, w: 688, h: 1664 };   // 娃娃画布（768×1664）里拿出来给人看的那一块：左右各让 40，翅膀也放得下
+  var BD_DOLL_W = 0.63;                    // 娃娃那一块占页面宽度的几成（旁边窄的一栏写名字、穿了哪几件）；390×844 上娃娃正好整个放得下，再宽就高过一屏了
+  var BD_TIMEOUT = 20000;                  // 等服务器最多多久（毫秒）
+  var BD_RAW_MAX = 800000;                 // 一页清单最多多少字（再多就当坏了）
+  var BD_FAV_MAX = 200;
+  var BD_TOY_MAX = 60;                     // 一身最多带几样玩具（清单里一共五十来样）
+  var BD_TXT_MAX = 6000;                   // 存下的注入文字最多多少字
+  var BD_ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
+  var BD_FILE_RE = /^[LT]\/[A-Za-z0-9_@.-]{1,90}\.webp$/;
+
+  // ─── 挑哪些（都按镜前私语的 id；清单里找不到的自己跳过）───
+  // 成套：镜前私语自己的套装里情趣内衣那几套，顺序照它的套装页。没放：s39 比基尼假日（泳衣）、s79 微醺清晨（日常的纯欲穿搭）、s17 血月堕天（哥特长裙）
+  var BD_SETS = ['s80', 's54', 's14', 's15', 's16', 's18', 's19', 's20', 's21', 's22', 's23', 's24', 's25', 's26', 's27', 's28', 's29', 's32', 's33'];
+  // 内衣：内衣页里带 NSFW 标记的每一件（都是上下画在一起的一整套），去掉泳衣（g521 比基尼、g522 连体泳衣）和「真空」（没有内衣，不是一套）
+  var BD_UW_SKIP = ['g521', 'g522'];
+  // 连体·睡裙：连衣裙页里「高定内衣1 / 高定内衣2 / 情趣内衣A / 情趣内衣B」这几个系列的（连体内衣、睡裙、睡袍、全身网衣），再加三件睡裙
+  var BD_DRESS_TH = ['高定内衣1', '高定内衣2', '情趣内衣A', '情趣内衣B'];
+  var BD_DRESS_ADD = ['g045', 'g551', 'g749'];   // 祖母绿缎面蕾丝睡裙礼服、柔雾粉吊带睡裙、月光白微透吊带长裙
+  var BD_CATS = [{ id: 'set', n: '成套' }, { id: 'uw', n: '内衣' }, { id: 'dress', n: '连体·睡裙' }, { id: 'fav', n: '收藏' }];
+  // 套装卡片上的小图：不用镜前私语那张整身小图（那是默认长相：双马尾、原色头发，和这里的淡色长直发娃娃对不上），
+  // 用套装里单品自己的小图拼：主件（内衣 / 连体）大图，下面一排最多三件小的，按这个先后挑
+  var BD_MINI_ORDER = ['wings', 'ears', 'tail', 'head', 'coat', 'socks', 'acc', 'faceacc', 'hand', 'shoes', 'bottom', 'top', 'dress', 'uw'];
+  // 小东西：一排一种，每排只戴一件（排的先后 = 屏幕上从上到下）。都是镜前私语清单里现成的；玩具类的（铐、绑、牵引、蒙眼…）挪到下面「玩具」那块
+  var BD_ROWS = [
+    { id: 'ears', n: '耳朵·角', ids: 'g280 g281 g282 g286 g288 g632 g436 g446 g030 g284 g283 g287 g289' },
+    { id: 'tail', n: '尾巴', ids: 'g291 g299 g290 g293 g294 g297 g292 g296 g298' },
+    { id: 'neck', n: '项圈', ids: 'g234 g336 g454 g450 g150 g600 g576 g584' },
+    { id: 'socks', n: '丝袜', ids: 'g027 g224 g263 g068 g184 g265 g029 g266 g379 g403 g405 g375 g377 g623 g401 g144 g264 g374 g400 g028 g225 g376 g406 g407 g226 g111 g109 g378 g404 g402 g069' },
+    { id: 'leg', n: '腿环·脚链', ids: 'g191 g236 g276 g277 g333 g338 g578 g581 g673' },
+    { id: 'arm', n: '手套·手腕', ids: 'g274 g413 g414 g419 g429 g457 g235 g151 g335 g074 g193 g658' },
+    { id: 'eyes', n: '面具·面纱', ids: 'g310 g318 g439 g489' },
+    { id: 'waist', n: '腰链', ids: 'g075 g190 g233 g275 g575 g598 g483 g152' }
+  ];
+  // 玩具：镜前私语清单里所有玩具类的东西。「玩具」那个系列（v0.2 画的 38 件）里拿来玩的、绑的、塞的、蒙的都在这里，
+  // 再加别的系列里同一类的（补槽位的皮鞭、马鞭、红烛、鹅毛棒、皮拍、手铐、丝绳、束腕带、牵引项圈，高定内衣的皮拍和羽毛逗棒，
+  // 街头辣妹的牵引皮鞭和铆钉束缚带，古风新娘的几条蒙眼带）。
+  // 「玩具」系列里只是戴着好看的留在上面几排（猫耳发箍、兔耳冠、两副乳胶手套、狐狸面具、两只硬项圈）；
+  // 套装自带的角色扮演道具（教鞭夹子、礼盒蒙眼丝带、羽毛掸子…）跟着套装走，不单拿
+  var BD_TOYS = [
+    { id: 'hand', n: '拿在手里', ids: 'g420 g421 g324 g325 g195 g422 g438 g448 g451 g238 g279 g328 g423 g278 g327 g453 g442 g432 g455 g326 g433 g430 g431 g444 g441' },
+    { id: 'bind', n: '铐和绑', ids: 'g331 g440 g434 g337 g424 g447 g428 g332 g443 g189 g425 g330 g435 g445' },
+    { id: 'face', n: '蒙眼·口塞', ids: 'g427 g449 g311 g316 g319 g486 g495 g496 g498 g426 g437 g456' }
+  ];
+  var BD_TOY_IDS = BD_TOYS.map(function (g) { return g.ids; }).join(' ').split(/\s+/);
+  // 拿了、但身上同一处已经有一样了（比如两条鞭子，手里只拿得下一条）：娃娃旁边一栏叫「手边」，注入里写「放在手边：…」
+  // （和镜前私语手持那一类「手里拿着：…」对着：手里的是拿着，多的是放在手边，都不说「穿着」）
+  var BD_TRAY_WORD = '手边';
+  var BD_TRAY_P = '放在手边';
+
+  // ─── 照抄镜前私语 core.js 的几样（叠层的固定几层、打码门槛、注入里槽位的先后、配饰部位）───
+  var BD_Z = { HAIR_BACK: 10, BODY: 20, PATCH: 20.1, FACE: 20.2, UW: 20.3, CENSOR: 89, HAIR_FRONT: 90 };
+  var BD_COVER_MIN = 0.95;
+  var BD_PROMPT_ORDER = ['coat', 'dress', 'top', 'bottom', 'uw', 'socks', 'shoes', 'acc', 'head', 'faceacc', 'hand', 'ears', 'tail', 'wings'];
+  var BD_ACC_REGIONS = [{ id: 'neck', n: '颈', p: '颈间' }, { id: 'ear', n: '耳', p: '耳朵' }, { id: 'arm', n: '手腕手臂', p: '手腕手臂' },
+                        { id: 'waist', n: '腰身', p: '腰身' }, { id: 'leg', n: '腿脚', p: '腿脚' }, { id: 'other', n: '其他', p: '' }];
+  // 注入的规矩照抄镜前私语 v0.6（Fan：「不能写她刚换了这身…你就写 User 此刻穿的衣服，要是后续剧情有变化，注意按照剧情」）：
+  // 每轮都是同一段，不提「换了 / 换过衣服」；剧情里脱下、弄湿、弄乱、换掉的，以剧情为准
+  var BD_FOLLOW = '之后剧情里衣服要是有了变化——脱下、弄湿、弄乱或者换掉——以剧情为准。';
+  var BD_GUIDE = '（给作者的悄悄话：破折号后面是每件衣服的小细节，是你心里知道的背景。' +
+    '等它被人注意到、{{user}}的动作牵动了它、或者它被解开脱下的时候，挑一处自然地写出来；' +
+    '平常一两笔带过就好，不必每轮把整套复述一遍。' + BD_FOLLOW + '）';
+  var BD_GUIDE_SHORT = '（' + BD_FOLLOW + '）';
+
+  // 界面状态（只在内存里）：
+  // idx / pages＝拿到的清单（清洗过）；db＝拼好的（单品表、套装、各排、玩具）；busy / err / p＝在拿 / 没拿到 / 正在拿的那一次
+  // pv＝正在试的 { set, acc:{排:id}, toys:[id…] }（null = 下次打开从穿着的那身开始）；cat＝套装那一条看的是哪一类
+  // img＝图 { 路径: {im, st:'loading'|'ok'|'error'} }；cv / tmp / small＝离屏画布；sig / frame＝画好的是哪一身
+  // pending＝还有图没到；uwBroken＝守门的那层没拿到（内衣那层 / 打码遮罩），整身不画；ops＝上一次画的叠层（测试用）
+  // zoom＝放大看开着；saving＝在存；ro＝看页面 / 娃娃大小变化的；lay＝排版排队中；fetch＝测试台塞进来的假 fetch
+  var _bd = { idx: null, pages: {}, db: null, busy: false, err: '', p: null,
+    pv: null, cat: 'set', img: {}, cv: null, tmp: null, small: null, sig: '', frame: false, pending: false, uwBroken: false, ops: null,
+    zoom: false, saving: false, ro: null, lay: 0, redraw: 0, fetch: null };
+
+  // ─── 清洗：服务器来的一律当生人（我们自己的桶也一样）───
+  function bdTxt(v, max) {
+    if (typeof v === 'number' && isFinite(v)) v = String(v);
+    if (typeof v !== 'string') return '';
+    var s = v.length > max * 2 + 100 ? v.slice(0, max * 2 + 100) : v;
+    s = s.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (s.length > max) s = s.slice(0, max);
+    return s;
+  }
+  function bdId(v) { return (typeof v === 'string' && BD_ID_RE.test(v)) ? v : ''; }
+  function bdNum(v, lo, hi) { var n = Number(v); return (typeof v === 'number' || typeof v === 'string') && isFinite(n) && n >= lo && n <= hi ? n : NaN; }
+  function bdFile(v) { return (typeof v === 'string' && BD_FILE_RE.test(v) && v.indexOf('..') === -1) ? v : ''; }
+  function bdRect(r) {
+    if (!r || typeof r !== 'object') return null;
+    var f = bdFile(r.f); if (!f) return null;
+    var o = { f: f, x: bdNum(r.x, -2000, 4000), y: bdNum(r.y, -2000, 4000), w: bdNum(r.w, 1, 4000), h: bdNum(r.h, 1, 4000) };
+    return (isNaN(o.x) || isNaN(o.y) || isNaN(o.w) || isNaN(o.h)) ? null : o;
+  }
+  function bdSpots(a) {
+    if (!Array.isArray(a)) return [];
+    return a.filter(function (s) { return typeof s === 'string' && /^[A-Za-z_]{1,24}$/.test(s); }).slice(0, 12);
+  }
+  // 一件单品：只留画图和出词要用的字段
+  function bdItemOk(raw, sid) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = bdId(raw.id); if (!id) return null;
+    var it = { id: id, slot: sid, n: bdTxt(raw.n, 60) || id, d: bdTxt(raw.d, 300), th: bdTxt(raw.th, 20), x: raw.x ? 1 : 0,
+      z: bdNum(raw.z, -100, 200), s: bdSpots(raw.s), L: bdRect(raw.L), t: bdFile(raw.t) };
+    if (isNaN(it.z)) it.z = 30;
+    if (raw.nb) it.nb = 1;
+    if (!it.L && !it.nb) return null;
+    if (!it.s.length) it.s = sid === 'acc' ? ['a_other'] : [sid];
+    var zs = bdNum(raw.zs, -100, 200); if (!isNaN(zs)) it.zs = zs;
+    if (raw.sk) it.sk = 1;
+    if (raw.hm) it.hm = 1;
+    var hd = bdRect(raw.hide); if (hd) it.hide = hd;
+    if (raw.tone && typeof raw.tone === 'object') {
+      var tn = {}, any = false;
+      ['fair', 'tan'].forEach(function (k) { var r = bdRect(raw.tone[k]); if (r) { tn[k] = r; any = true; } });
+      if (any) it.tone = tn;
+    }
+    var l2 = bdRect(raw.L2), z2 = bdNum(raw.z2, -100, 200);
+    if (l2 && !isNaN(z2)) { it.L2 = l2; it.z2 = z2; }
+    if (Array.isArray(raw.cov)) it.cov = raw.cov.slice(0, 4).map(function (c) { var n = Number(c); return isFinite(n) ? n : 0; });
+    if (sid === 'acc' && Array.isArray(raw.rg)) it.rg = raw.rg.filter(function (r) { return typeof r === 'string' && /^[a-z]{1,12}$/.test(r); }).slice(0, 6);
+    return it;
+  }
+  function bdFaceOk(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = bdId(raw.id); if (!id || !raw.L || typeof raw.L !== 'object') return null;
+    var L = {}, any = false;
+    ['fair', 'natural', 'tan'].forEach(function (k) { var r = bdRect(raw.L[k]); if (r) { L[k] = r; any = true; } });
+    return any ? { id: id, L: L } : null;
+  }
+  function bdHairOk(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = bdId(raw.id); if (!id || !Array.isArray(raw.c)) return null;
+    var cs = [];
+    raw.c.slice(0, 12).forEach(function (c, j) {
+      if (!c || typeof c !== 'object') return;
+      var o = { i: (typeof c.i === 'number' && isFinite(c.i)) ? c.i : j, front: bdRect(c.front), back: bdRect(c.back), patch: bdRect(c.patch), hide: bdRect(c.hide) };
+      if (o.front || o.back) cs.push(o);
+    });
+    return cs.length ? { id: id, c: cs } : null;
+  }
+  function bdPageOk(j, sid) {
+    if (!j || typeof j !== 'object' || !Array.isArray(j.items)) return null;
+    var out = [], seen = {};
+    j.items.slice(0, 3000).forEach(function (raw) {
+      var it = sid === 'face' ? bdFaceOk(raw) : sid === 'hair' ? bdHairOk(raw) : bdItemOk(raw, sid);
+      if (it && !seen[it.id]) { seen[it.id] = 1; out.push(it); }
+    });
+    return out;
+  }
+  function bdIndexOk(j) {
+    if (!j || typeof j !== 'object') return null;
+    var c = j.canvas || {}, cw = bdNum(c.w, 16, 4000), ch = bdNum(c.h, 16, 6000);
+    if (isNaN(cw) || isNaN(ch) || !Array.isArray(j.skins) || !Array.isArray(j.sets)) return null;
+    var skins = [];
+    j.skins.slice(0, 8).forEach(function (s) {
+      if (!s || typeof s !== 'object') return;
+      var id = bdId(s.id), body = bdRect(s.body); if (!id || !body) return;
+      skins.push({ id: id, body: body, uw: bdRect(s.uw), sw: (typeof s.sw === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.sw)) ? s.sw : '#f1dad3' });
+    });
+    if (!skins.length) return null;
+    var tabs = [];
+    (Array.isArray(j.tabs) ? j.tabs : []).slice(0, 40).forEach(function (t) {
+      if (!t || typeof t !== 'object') return;
+      var id = bdId(t.id); if (id) tabs.push({ id: id, n: bdTxt(t.n, 12), p: bdTxt(t.p, 12) });
+    });
+    var sets = [];
+    j.sets.slice(0, 400).forEach(function (s) {
+      if (!s || typeof s !== 'object' || !Array.isArray(s.items)) return;
+      var id = bdId(s.id); if (!id) return;
+      sets.push({ id: id, n: bdTxt(s.n, 30) || id, items: s.items.map(bdId).filter(Boolean).slice(0, 20), t: bdFile(s.t) });
+    });
+    var cz = null;
+    if (j.censor && typeof j.censor === 'object' && Array.isArray(j.censor.regions)) {
+      var regs = [];
+      j.censor.regions.slice(0, 6).forEach(function (r) { var rr = r && bdRect(r.r); if (rr) regs.push({ id: bdId(r.id) || 'r' + regs.length, r: rr }); });
+      var blk = bdNum(j.censor.block, 2, 64);
+      cz = { block: isNaN(blk) ? 14 : blk, regions: regs };
+    }
+    var regions = [];
+    (Array.isArray(j.accRegions) ? j.accRegions : []).slice(0, 12).forEach(function (r) {
+      if (r && typeof r === 'object' && /^[a-z]{1,12}$/.test(String(r.id))) regions.push({ id: r.id, n: bdTxt(r.n, 8), p: bdTxt(r.p, 8) });
+    });
+    var dp = (j.defaults && j.defaults.person) || {};
+    return { canvas: { w: cw, h: ch }, skins: skins, tabs: tabs, sets: sets, censor: cz, accRegions: regions.length ? regions : BD_ACC_REGIONS,
+      defaults: { face: bdId(dp.face), hair: bdId(dp.hair), hc: (typeof dp.hc === 'number' && isFinite(dp.hc)) ? dp.hc : 0 } };
+  }
+
+  // ─── 跟服务器要东西（只 GET 镜前私语公开桶里的清单）───
+  function bdFetchFn() {
+    if (typeof _bd.fetch === 'function') return _bd.fetch;
+    try { if (typeof VIEW.__boudoirFetch === 'function') return VIEW.__boudoirFetch; } catch (e) {}
+    if (typeof fetch === 'function') return fetch;
+    try { if (typeof VIEW.fetch === 'function') return VIEW.fetch.bind(VIEW); } catch (e2) {}
+    return null;
+  }
+  async function bdGet(rel) {
+    var f = bdFetchFn(); if (!f) throw new Error('no fetch');
+    var ctrl = null; try { ctrl = typeof AbortController === 'function' ? new AbortController() : null; } catch (e) {}
+    var timer = 0;
+    var work = (async function () {
+      var opt = { method: 'GET', cache: 'default', credentials: 'omit' };
+      if (ctrl) opt.signal = ctrl.signal;
+      var res = await f(BD_BASE + rel, opt);
+      if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
+      var txt = await res.text();
+      if (typeof txt !== 'string' || txt.length > BD_RAW_MAX) throw new Error('too big');
+      return JSON.parse(txt);
+    })();
+    work.catch(function () {});                                  // 超时以后它再报错，别冒到控制台
+    var limit = new Promise(function (_, rej) {
+      timer = setTimeout(function () { try { if (ctrl) ctrl.abort(); } catch (e) {} rej(new Error('timeout')); }, BD_TIMEOUT);
+    });
+    try { return await Promise.race([work, limit]); } finally { clearTimeout(timer); }
+  }
+  // 拿清单：index + 各页，已经拿到的不再拿；全到齐才拼 db。拿不到就记一句大白话，页面上给「再试一次」
+  function bdEnsure() {
+    if (_bd.db) return Promise.resolve(_bd.db);
+    if (_bd.p) return _bd.p;
+    _bd.busy = true; _bd.err = '';
+    _bd.p = (async function () {
+      try {
+        if (!_bd.idx) {
+          var idx = bdIndexOk(await bdGet('index.json'));
+          if (!idx) throw new Error('bad index');
+          _bd.idx = idx;
+        }
+        await Promise.all(BD_PAGES.map(function (sid) {
+          if (_bd.pages[sid]) return null;
+          return bdGet('items/' + sid + '.json').then(function (d) {
+            var list = bdPageOk(d, sid);
+            if (!list) throw new Error('bad page ' + sid);
+            _bd.pages[sid] = list;
+          });
+        }));
+        var db = bdBuild();
+        if (!db) throw new Error('nothing usable');
+        _bd.db = db;
+        return db;
+      } catch (e) {
+        console.log('[狸猫机·' + BD_APP + '] 衣橱的清单没拿到', e);
+        _bd.err = '没拿到衣橱里的衣服，可能是网不好。';
+        return null;
+      } finally {
+        _bd.busy = false; _bd.p = null;
+        if (currentScreen === 'boudoir') bdRender();
+      }
+    })();
+    return _bd.p;
+  }
+
+  // ─── 拼 db：单品表、固定的长相、套装（三类）、小东西的各排、玩具 ───
+  function bdBuild() {
+    var idx = _bd.idx, pages = _bd.pages;
+    var db = { idx: idx, byId: {}, tabP: {}, skin: null, face: null, hc: null, setById: {}, cat: { set: [], uw: [], dress: [] },
+      rows: [], rowOf: {}, toys: [], toyOf: {} };
+    idx.tabs.forEach(function (t) { db.tabP[t.id] = t.p || t.n || t.id; });
+    BD_PAGES.forEach(function (sid) {
+      if (sid === 'face' || sid === 'hair') return;
+      (pages[sid] || []).forEach(function (it) { if (!db.byId[it.id]) db.byId[it.id] = it; });
+    });
+    // 长相：一张脸、一个发型、一个发色，都不能换
+    var sk = idx.skins.filter(function (s) { return s.id === BD_SKIN; })[0] || idx.skins[0];
+    db.skin = sk;
+    var faces = pages.face || [], fid = BD_FACE || idx.defaults.face;
+    db.face = faces.filter(function (f) { return f.id === fid; })[0] || faces.filter(function (f) { return f.id === idx.defaults.face; })[0] || faces[0] || null;
+    var hairs = pages.hair || [], hid = BD_HAIR || idx.defaults.hair;
+    var hr = hairs.filter(function (h) { return h.id === hid; })[0] || hairs.filter(function (h) { return h.id === idx.defaults.hair; })[0] || hairs[0] || null;
+    if (hr) {
+      var want = (BD_HAIR && hr.id === BD_HAIR) ? BD_HC : idx.defaults.hc;   // 发色认固定序号 i（镜前私语 v0.6.1 的规矩），找不到用这个发型排第一的颜色
+      db.hc = hr.c.filter(function (c) { return c.i === want; })[0] || hr.c[0];
+    }
+    db.hairId = hr ? hr.id : '';
+    // 成套：镜前私语自己的套装（只留清单里找得到的单品）
+    idx.sets.forEach(function (s) {
+      if (BD_SETS.indexOf(s.id) === -1) return;
+      var items = s.items.filter(function (id) { return !!db.byId[id]; });
+      if (!items.length) return;
+      var o = { id: s.id, kind: 'set', n: s.n, items: items, t: s.t };
+      db.cat.set.push(o); db.setById[o.id] = o;
+    });
+    // 内衣 / 连体·睡裙：一件就是一整套
+    function one(it, cat) {
+      if (db.setById[it.id]) return;
+      var o = { id: it.id, kind: 'one', n: it.n, items: [it.id], t: it.t };
+      db.cat[cat].push(o); db.setById[o.id] = o;
+    }
+    (pages.uw || []).forEach(function (it) { if (it.x && !it.nb && BD_UW_SKIP.indexOf(it.id) === -1) one(it, 'uw'); });
+    (pages.dress || []).forEach(function (it) { if (it.x && (BD_DRESS_TH.indexOf(it.th) !== -1 || BD_DRESS_ADD.indexOf(it.id) !== -1)) one(it, 'dress'); });
+    // 小东西：一排一种
+    BD_ROWS.forEach(function (r) {
+      var list = r.ids.split(/\s+/).map(function (id) { return db.byId[id]; }).filter(function (it) { return it && !db.rowOf[it.id]; });
+      if (!list.length) return;
+      db.rows.push({ id: r.id, n: r.n, items: list });
+      list.forEach(function (it) { db.rowOf[it.id] = r.id; });
+    });
+    // 玩具：一组一类（屏幕上分三条），哪一类都可以拿好几样
+    BD_TOYS.forEach(function (g) {
+      var list = g.ids.split(/\s+/).map(function (id) { return db.byId[id]; }).filter(function (it) { return it && !db.toyOf[it.id] && !db.rowOf[it.id]; });
+      if (!list.length) return;
+      db.toys.push({ id: g.id, n: g.n, items: list });
+      list.forEach(function (it) { db.toyOf[it.id] = g.id; });
+    });
+    if (!db.skin || !(db.cat.set.length + db.cat.uw.length + db.cat.dress.length)) return null;
+    return db;
+  }
+
+  // ─── 穿 / 脱（照抄镜前私语 core.js 的 wear：穿上一件，把和它抢同一个位置的先脱掉）───
+  function bdShares(a, b) { for (var i = 0; i < a.s.length; i++) if (b.s.indexOf(a.s[i]) >= 0) return true; return false; }
+  function bdWear(db, clothes, id) {
+    var it = db.byId[id];
+    if (!it) return clothes.slice();
+    var out = clothes.filter(function (o) { if (o === id) return false; var w = db.byId[o]; return !w || !bdShares(w, it); });
+    out.push(id);
+    return out;
+  }
+  // 一身：先按套装的顺序一件件穿（和镜前私语点套装一样），再按排的顺序戴小东西（戴的那排先把套装里同一排的那件拿下来），
+  // 最后按拿的先后一样样拿玩具（镜前私语的 wear：抢同一处的那件先拿下来——后拿的玩具上身，先拿的那样放到手边）；
+  //   只有一样例外：玩具和挑的那一套（套装或那一件）里还穿着的东西抢同一处 → 套装不拆，这样玩具放到手边（12-04 的默认）
+  //   clothes＝娃娃身上画的全部（按穿的先后）；outfit＝其中的衣服和小东西；toys＝其中的玩具；tray＝拿了、没上身、放在手边的玩具；
+  //   gone＝套装里 / 排里挑了、但被后来的东西换下来的
+  function bdDress(db, look) {
+    look = look || {};
+    var out = [], picked = [];
+    var s = look.set ? db.setById[look.set] : null;
+    if (s) s.items.forEach(function (id) { out = bdWear(db, out, id); picked.push(id); });
+    var acc = look.acc || {};
+    db.rows.forEach(function (r) {
+      var id = acc[r.id];
+      if (!id || !db.byId[id] || db.rowOf[id] !== r.id) return;
+      out = out.filter(function (o) { return db.rowOf[o] !== r.id; });
+      out = bdWear(db, out, id); picked.push(id);
+    });
+    var toys = (look.toys || []).filter(function (id) { return !!db.byId[id] && !!db.toyOf[id]; });
+    var mine = s ? s.items : [];
+    toys.forEach(function (id) {
+      var it = db.byId[id];
+      if (out.some(function (o) { return o !== id && mine.indexOf(o) !== -1 && db.byId[o] && bdShares(db.byId[o], it); })) return;   // 抢套装里的那件：套装不拆，玩具放手边
+      out = bdWear(db, out, id);
+    });
+    var gone = [];
+    picked.forEach(function (id) { if (out.indexOf(id) === -1 && toys.indexOf(id) === -1 && gone.indexOf(id) === -1) gone.push(id); });
+    return {
+      clothes: out,
+      outfit: out.filter(function (id) { return toys.indexOf(id) === -1; }),
+      toys: toys.filter(function (id) { return out.indexOf(id) !== -1; }),
+      tray: toys.filter(function (id) { return out.indexOf(id) === -1; }),
+      gone: gone
+    };
+  }
+  function bdClothes(db, look) { return bdDress(db, look).clothes; }
+  function bdNormLook(look) {
+    var out = { set: '', acc: {}, toys: [] };
+    if (!look || typeof look !== 'object') return out;
+    var db = _bd.db;
+    var sid = bdId(look.set);
+    if (sid && (!db || db.setById[sid])) out.set = sid;
+    var acc = look.acc;
+    if (acc && typeof acc === 'object' && !Array.isArray(acc)) {
+      BD_ROWS.forEach(function (r) {
+        var id = bdId(acc[r.id]);
+        if (id && (!db || db.rowOf[id] === r.id)) out.acc[r.id] = id;
+      });
+    }
+    if (Array.isArray(look.toys)) {
+      look.toys.forEach(function (x) {
+        var id = bdId(x);
+        if (!id || out.toys.indexOf(id) !== -1 || out.toys.length >= BD_TOY_MAX) return;
+        if (db ? !db.toyOf[id] : BD_TOY_IDS.indexOf(id) === -1) return;
+        out.toys.push(id);
+      });
+    }
+    return out;
+  }
+  function bdSameLook(a, b) {
+    a = bdNormLook(a); b = bdNormLook(b);
+    if (a.set !== b.set || a.toys.join(',') !== b.toys.join(',')) return false;     // 玩具的先后也算（谁拿在手里不一样）
+    for (var i = 0; i < BD_ROWS.length; i++) { var k = BD_ROWS[i].id; if ((a.acc[k] || '') !== (b.acc[k] || '')) return false; }
+    return true;
+  }
+  function bdEmptyLook(l) { l = bdNormLook(l); return !l.set && !Object.keys(l.acc).length && !l.toys.length; }
+
+  // ─── 叠层（照抄镜前私语 core.js 的 layers；长相固定）───
+  //   每项 {k, id?, z, r:{f,x,y,w,h}, hides?:[r...]}，hides = 画之前要从这一层挖掉的遮罩（鞋 / 手持带自己的手脚、发型挖旧发髻）
+  function bdOps(db, clothes) {
+    var skin = db.skin, skinId = skin.id, face = db.face, hc = db.hc;
+    var worn = clothes.map(function (id) { return db.byId[id]; }).filter(Boolean);
+    var skirt = worn.some(function (it) { return !!it.sk; });
+    var itemHides = [];
+    worn.forEach(function (it) { if (it.hide) itemHides.push(it.hide); });
+    var ops = [];
+    worn.forEach(function (it) {
+      var r = (it.tone && skinId !== 'natural' && it.tone[skinId]) || it.L;
+      if (!r) return;
+      ops.push({ k: 'item', id: it.id, slot: it.slot, z: (skirt && it.zs) ? it.zs : it.z, r: r, hides: it.hm && itemHides.length ? itemHides.slice() : null });
+      if (it.L2 && typeof it.z2 === 'number') ops.push({ k: 'item2', id: it.id, slot: it.slot, z: it.z2, r: it.L2 });
+    });
+    if (hc && hc.back) ops.push({ k: 'hairBack', z: BD_Z.HAIR_BACK, r: hc.back });
+    if (skin.body) {
+      var bh = itemHides.slice();
+      if (hc && hc.hide) bh.unshift(hc.hide);
+      ops.push({ k: 'body', z: BD_Z.BODY, r: skin.body, hides: bh.length ? bh : null });
+    }
+    if (hc && hc.patch) ops.push({ k: 'patch', z: BD_Z.PATCH, r: hc.patch });
+    if (face && face.L && face.L[skinId]) ops.push({ k: 'face', z: BD_Z.FACE, r: face.L[skinId] });
+    // 内衣槽从不空着：没穿内衣单品就画默认内衣（镜前私语的规矩）
+    if (!worn.some(function (it) { return it.slot === 'uw'; }) && skin.uw) ops.push({ k: 'uw', z: BD_Z.UW, r: skin.uw });
+    if (hc && hc.front) ops.push({ k: 'hairFront', z: BD_Z.HAIR_FRONT, r: hc.front });
+    // 真空：没被不透明的衣服盖住的打码区，画一块马赛克（在透纱外套之上、前发之下）。这里的套装都不带真空，规矩照样留着
+    if (worn.some(function (it) { return it.nb; })) {
+      bdCensor(db, worn).forEach(function (c) { ops.push({ k: 'censor', z: BD_Z.CENSOR, region: c.id, r: c.r, block: c.block }); });
+    }
+    ops.sort(function (a, b) {
+      if (a.z !== b.z) return a.z - b.z;
+      return (a.id || a.k) < (b.id || b.k) ? -1 : 1;
+    });
+    return ops;
+  }
+  function bdCensor(db, worn) {
+    var cz = db.idx.censor; if (!cz || !cz.regions) return [];
+    var out = [];
+    cz.regions.forEach(function (reg, k) {
+      var covered = worn.some(function (it) { return it.cov && (it.cov[k] || 0) >= BD_COVER_MIN; });
+      if (!covered) out.push({ id: reg.id, r: reg.r, block: cz.block || 14 });
+    });
+    return out;
+  }
+  function bdFiles(ops) {
+    var seen = {}, out = [];
+    ops.forEach(function (op) { [op.r].concat(op.hides || []).forEach(function (r) { if (r && r.f && !seen[r.f]) { seen[r.f] = 1; out.push(r.f); } }); });
+    return out;
+  }
+  function bdSig(ops) {
+    return ops.map(function (o) { return o.z + ':' + o.r.f + (o.hides ? '/' + o.hides.map(function (h) { return h.f; }).join('+') : ''); }).join('|');
+  }
+  // 画淡的是哪几层：头发（后发 / 发髻补丁 / 前发）和脸。返回 null = 原样画；{rgb: 往哪个颜色里混, a: 混几成, g: 混之前先褪掉几成颜色}
+  function bdWashOf(k) {
+    var db = _bd.db;
+    if ((k === 'hairBack' || k === 'patch' || k === 'hairFront') && BD_PALE.hair > 0) return { rgb: BD_PALE.tint.slice(), a: BD_PALE.hair, g: BD_PALE.gray, mul: BD_PALE.mul ? BD_PALE.mul.slice() : null };
+    if (k === 'face' && BD_PALE.face > 0 && db) {
+      var m = /^#(..)(..)(..)$/.exec(db.skin.sw || '#f1dad3');
+      return { rgb: [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)], a: BD_PALE.face, g: 0 };
+    }
+    return null;
+  }
+
+  // ─── 注入文字（照抄镜前私语 core.js 的 buildPrompt；不写发型，抬头写这个 app；玩具另起几行排在衣服后面）───
+  function bdLabel(db, sid) { return db.tabP[sid] || sid; }
+  function bdRegionsOf(it) {
+    if (!it || it.slot !== 'acc') return [];
+    if (Array.isArray(it.rg) && it.rg.length) return it.rg;
+    var out = (it.s || []).filter(function (s) { return /^a_/.test(s); }).map(function (s) { return s.slice(2); });
+    return out.length ? out : ['other'];
+  }
+  function bdItemLabel(db, it) {
+    var base = bdLabel(db, it.slot);
+    if (it.slot !== 'acc') return base;
+    var names = {};
+    db.idx.accRegions.forEach(function (r) { names[r.id] = r.p; });
+    var ps = bdRegionsOf(it).map(function (r) { return names[r] || ''; }).filter(Boolean);
+    return ps.length ? base + '·' + ps.join('·') : base;
+  }
+  function bdItemWord(it) { return it.slot === 'hand' ? String(it.n).replace(/^手持/, '') : it.n; }
+  function bdLine(label, it) { return label + '：' + bdItemWord(it) + (it.d ? ' —— ' + it.d : ''); }
+  // 镜前私语的先后：先外后里，再到配饰和非人特征；配饰按部位 颈 → 耳 → 手 → 腰身 → 腿脚 → 其他
+  function bdSortWorn(db, worn) {
+    var rOrder = db.idx.accRegions.map(function (r) { return r.id; });
+    var rIdx = function (it) { var r = bdRegionsOf(it)[0]; return r ? rOrder.indexOf(r) : -1; };
+    return worn.slice().sort(function (a, b) {
+      var d = BD_PROMPT_ORDER.indexOf(a.slot) - BD_PROMPT_ORDER.indexOf(b.slot);
+      return d || (rIdx(a) - rIdx(b)) || (a.id < b.id ? -1 : 1);
+    });
+  }
+  // 衣服那几行（镜前私语 buildPrompt 去掉发型那一行）
+  function bdClothLines(db, ids) {
+    var lines = [];
+    var worn = bdSortWorn(db, ids.map(function (id) { return db.byId[id]; }).filter(Boolean));
+    var covered = {};
+    worn.forEach(function (it) { it.s.forEach(function (s) { covered[s] = 1; }); });
+    var hasUw = worn.some(function (it) { return it.slot === 'uw'; });
+    var uwLine = null;
+    if (!hasUw && (!covered.top || !covered.bottom)) {
+      // 默认内衣只在露出来的时候提（外面穿好了就不占篇幅）
+      var base = bdLabel(db, 'uw') + '：贴身的裸色基础内衣';
+      if (!covered.top && !covered.bottom) uwLine = base + (covered.coat ? '，外套底下就只有它' : '，身上就只穿着它');
+      else uwLine = base + '，' + (!covered.top ? '上身' : '下身') + '只有这层内衣';
+    }
+    var uwDone = false;
+    worn.forEach(function (it) {
+      if (!uwDone && uwLine && BD_PROMPT_ORDER.indexOf(it.slot) > BD_PROMPT_ORDER.indexOf('uw')) { lines.push(uwLine); uwDone = true; }
+      if (it.nb) { lines.push(bdLabel(db, it.slot) + '：没穿内衣（' + it.n + '）' + (it.d ? ' —— ' + it.d : '')); return; }
+      lines.push(bdLine(bdItemLabel(db, it), it));
+    });
+    if (uwLine && !uwDone) lines.push(uwLine);
+    return lines;
+  }
+  // dr = bdDress 的结果：衣服几行 → 身上的玩具（照镜前私语那一类的叫法：手里拿着 / 脸饰 / 配饰·部位）→ 手边的玩具
+  function bdText(db, dr) {
+    var lines = bdClothLines(db, dr.outfit);
+    bdSortWorn(db, dr.toys.map(function (id) { return db.byId[id]; }).filter(Boolean)).forEach(function (it) { lines.push(bdLine(bdItemLabel(db, it), it)); });
+    dr.tray.forEach(function (id) { var it = db.byId[id]; if (it) lines.push(bdLine(BD_TRAY_P, it)); });
+    var anyDetail = dr.outfit.concat(dr.toys, dr.tray).some(function (id) { return !!(db.byId[id] && db.byId[id].d); });
+    return '【' + BD_APP + ' · {{user}}此刻穿的衣服】\n' + lines.join('\n') + '\n' + (anyDetail ? BD_GUIDE : BD_GUIDE_SHORT);
+  }
+
+  // ─── 存档（聊天变量 phoneData().boudoir）───
+  function bdState() { var s = phoneData().boudoir; return (s && typeof s === 'object' && !Array.isArray(s)) ? s : {}; }
+  function bdWrite(fn) {
+    return updatePhone(function (p) {
+      var s = (p.boudoir && typeof p.boudoir === 'object' && !Array.isArray(p.boudoir)) ? p.boudoir : {};
+      fn(s); p.boudoir = s;
+    });
+  }
+  // 穿着的那身：读出来先洗一遍（存档可能被别的东西改过）
+  function bdOn() {
+    var o = bdState().on;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var l = bdNormLook({ set: o.set, acc: o.acc, toys: o.toys });
+    if (bdEmptyLook(l)) return null;
+    var txt = typeof o.txt === 'string' ? o.txt.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').slice(0, BD_TXT_MAX).trim() : '';
+    return { set: l.set, acc: l.acc, toys: l.toys, ts: Number(o.ts) || 0, day: bdTxt(o.day, 20), txt: txt };
+  }
+  function bdFavs() {
+    var f = bdState().fav;
+    return Array.isArray(f) ? f.filter(function (x) { return typeof x === 'string' && BD_ID_RE.test(x); }).slice(-BD_FAV_MAX) : [];
+  }
+  function bdDay() { try { return typeof storyDayKey === 'function' ? String(storyDayKey() || '') : ''; } catch (e) { return ''; } }
+  // 宿主 refreshInjection 来拿（hook）：穿着就给穿上那一刻写好的那段，没穿就空。不用清单，不发请求
+  function boudoirInjectionText() {
+    var on = bdOn();
+    return (on && on.txt) ? on.txt : '';
+  }
+
+  // ─── 图：只有这一身要的那几层才下全尺寸 ───
+  function bdImg(rel) {
+    var e = _bd.img[rel];
+    if (e) return e;
+    e = _bd.img[rel] = { im: new Image(), st: 'loading' };
+    e.im.decoding = 'async';
+    e.im.crossOrigin = 'anonymous';                              // 公开桶回 Access-Control-Allow-Origin: *：画布不被弄脏，打码时读得了像素
+    e.im.onload = function () { e.st = 'ok'; bdRedrawSoon(); };
+    e.im.onerror = function () { e.st = 'error'; console.log('[狸猫机·' + BD_APP + '] 图层没下下来', rel); bdRedrawSoon(); };
+    e.im.src = BD_BASE + rel;
+    return e;
+  }
+  // 合成：整身先叠在离屏画布上，一身的图层全部到齐才换画面（边下边画会闪出半身没衣服的样子）；
+  // 守门的那层没下下来就整身不画（平常是内衣那层，真空时是打码遮罩）——身体任何时候都不单独露出来（镜前私语的规矩）
+  function bdCompose() {
+    var db = _bd.db; if (!db) return false;
+    var clothes = bdClothes(db, _bd.pv);
+    var ops = bdOps(db, clothes), files = bdFiles(ops), sig = bdSig(ops);
+    if (sig === _bd.sig && _bd.frame) { _bd.pending = false; return true; }
+    var pending = 0;
+    files.forEach(function (f) { if (bdImg(f).st === 'loading') pending++; });
+    _bd.pending = pending > 0;
+    if (pending) { bdLoadTag(); return false; }
+    var bare = clothes.some(function (id) { var it = db.byId[id]; return it && it.nb; });
+    var guards = ops.filter(function (o) { return bare ? o.k === 'censor' : (o.k === 'uw' || (o.k === 'item' && o.slot === 'uw')); });
+    _bd.uwBroken = bare ? guards.some(function (o) { return _bd.img[o.r.f].st !== 'ok'; })
+                        : (!guards.length || _bd.img[guards[guards.length - 1].r.f].st !== 'ok');
+    var c = db.idx.canvas;
+    if (!_bd.cv) { _bd.cv = DOC.createElement('canvas'); _bd.tmp = DOC.createElement('canvas'); }
+    _bd.cv.width = c.w; _bd.cv.height = c.h;
+    var ctx = _bd.cv.getContext('2d');
+    ctx.clearRect(0, 0, c.w, c.h);
+    if (!_bd.uwBroken) ops.forEach(function (op) { bdDrawOp(ctx, op); });
+    _bd.sig = sig; _bd.frame = true; _bd.pending = false; _bd.ops = ops;
+    bdLoadTag();
+    return true;
+  }
+  function bdDrawOp(ctx, op) {
+    if (op.k === 'censor') { bdMosaic(ctx, op); return; }
+    var e = _bd.img[op.r.f];
+    if (!e || e.st !== 'ok') return;
+    var r = op.r, wash = bdWashOf(op.k);
+    if ((op.hides && op.hides.length) || wash) {
+      _bd.tmp.width = r.w; _bd.tmp.height = r.h;
+      var t = _bd.tmp.getContext('2d');
+      t.clearRect(0, 0, r.w, r.h);
+      t.globalCompositeOperation = 'source-over';
+      t.drawImage(e.im, 0, 0, r.w, r.h);
+      if (op.hides && op.hides.length) {
+        t.globalCompositeOperation = 'destination-out';
+        op.hides.forEach(function (h) { var he = _bd.img[h.f]; if (he && he.st === 'ok') t.drawImage(he.im, h.x - r.x, h.y - r.y, h.w, h.h); });
+      }
+      if (wash) bdWash(t, r.w, r.h, wash);
+      t.globalCompositeOperation = 'source-over';
+      ctx.drawImage(_bd.tmp, r.x, r.y);
+    } else {
+      ctx.drawImage(e.im, r.x, r.y, r.w, r.h);
+    }
+  }
+  // 画淡：只动有颜色的地方，透明度一点不改（发丝边上的半透明照旧）。每个点先往它自己的灰里褪几成颜色，再往浅色里混几成；
+  // 读不了像素（不该发生：图都是 crossOrigin 拿的）就只混浅色
+  function bdWash(t, w, h, wash) {
+    try {
+      var d = t.getImageData(0, 0, w, h), a = d.data, g = wash.g, k = wash.a, R = wash.rgb[0], G = wash.rgb[1], B = wash.rgb[2];
+      var mr = wash.mul ? wash.mul[0] / 255 : 1, mg = wash.mul ? wash.mul[1] / 255 : 1, mb = wash.mul ? wash.mul[2] / 255 : 1;
+      for (var i = 0; i < a.length; i += 4) {
+        if (!a[i + 3]) continue;
+        var r0 = a[i], g0 = a[i + 1], b0 = a[i + 2], l = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+        r0 += (l - r0) * g; g0 += (l - g0) * g; b0 += (l - b0) * g;
+        r0 *= mr; g0 *= mg; b0 *= mb;
+        a[i] = r0 + (R - r0) * k; a[i + 1] = g0 + (G - g0) * k; a[i + 2] = b0 + (B - b0) * k;
+      }
+      t.putImageData(d, 0, 0);
+    } catch (e) {
+      t.globalCompositeOperation = 'source-atop'; t.fillStyle = 'rgba(' + wash.rgb.join(',') + ',' + wash.a + ')'; t.fillRect(0, 0, w, h);
+    }
+  }
+  // 马赛克（照抄镜前私语 ui.js 的 mosaic）：把叠好的这一块缩成一格一格，每格亮度微微错开，再按遮罩贴回去
+  function bdMosaic(ctx, op) {
+    var r = op.r, b = op.block || 16, me = _bd.img[r.f];
+    if (!me || me.st !== 'ok') return;
+    var nx = Math.max(1, Math.round(r.w / b)), ny = Math.max(1, Math.round(r.h / b));
+    if (!_bd.small) _bd.small = DOC.createElement('canvas');
+    _bd.small.width = nx; _bd.small.height = ny;
+    var sc = _bd.small.getContext('2d');
+    sc.imageSmoothingEnabled = true; sc.imageSmoothingQuality = 'high';
+    sc.clearRect(0, 0, nx, ny);
+    sc.drawImage(_bd.cv, r.x, r.y, nx * b, ny * b, 0, 0, nx, ny);
+    try {
+      var d = sc.getImageData(0, 0, nx, ny), a = d.data;
+      for (var j = 0; j < ny; j++) {
+        for (var i = 0; i < nx; i++) {
+          var k = (j * nx + i) * 4, hs = (((i + 3) * 73856093) ^ ((j + 7) * 19349663)) >>> 0, f = 1 + ((hs % 9) - 4) * 0.017;
+          if (a[k + 3] < 48) continue;
+          a[k] = Math.min(255, a[k] * f); a[k + 1] = Math.min(255, a[k + 1] * f); a[k + 2] = Math.min(255, a[k + 2] * f); a[k + 3] = 255;
+        }
+      }
+      sc.putImageData(d, 0, 0);
+    } catch (e) {}
+    _bd.tmp.width = r.w; _bd.tmp.height = r.h;
+    var t = _bd.tmp.getContext('2d');
+    t.clearRect(0, 0, r.w, r.h);
+    t.imageSmoothingEnabled = false;
+    t.globalCompositeOperation = 'source-over';
+    t.drawImage(_bd.small, 0, 0, nx, ny, 0, 0, nx * b, ny * b);
+    t.globalCompositeOperation = 'destination-in';
+    t.drawImage(me.im, 0, 0, r.w, r.h);
+    t.globalCompositeOperation = 'source-over';
+    t.imageSmoothingEnabled = true;
+    ctx.drawImage(_bd.tmp, r.x, r.y);
+  }
+  // 把离屏的整身画进屏幕上的画布（按盒子的高度定大小，太宽就按宽度；高清屏画细一点）
+  function bdPaintInto(cv, boxH, boxW) {
+    if (!cv || !_bd.frame || !_bd.cv) return;
+    var ratio = BD_CROP.w / BD_CROP.h;
+    var h = Math.max(40, Math.floor(boxH)), w = Math.floor(h * ratio);
+    if (boxW && w > boxW) { w = Math.max(16, Math.floor(boxW)); h = Math.floor(w / ratio); }
+    cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    var dpr = Math.min(2.5, VIEW.devicePixelRatio || 1);
+    var pw = Math.max(1, Math.round(w * dpr)), ph = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== pw) cv.width = pw;
+    if (cv.height !== ph) cv.height = ph;
+    var ctx = cv.getContext('2d'); if (!ctx) return;
+    ctx.clearRect(0, 0, pw, ph);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(_bd.cv, BD_CROP.x, BD_CROP.y, BD_CROP.w, BD_CROP.h, 0, 0, pw, ph);
+  }
+  function bdPaint() {
+    var cv = $('bd-doll'), box = $('bd-dollbox');
+    if (cv && box) bdPaintInto(cv, box.clientHeight, box.clientWidth || 0);
+    var zc = $('bd-zcv'), zb = $('bd-zoom');
+    if (zc && zb) bdPaintInto(zc, zb.clientHeight - 34, zb.clientWidth - 16);
+    var mc = $('bd-mcv'), mb = $('bd-mini');
+    if (mc && mb && !mb.hidden) bdPaintInto(mc, mb.clientHeight - 10, mb.clientWidth - 6);
+  }
+  function bdRedrawSoon() {
+    if (_bd.redraw) return;
+    _bd.redraw = setTimeout(function () {
+      _bd.redraw = 0;
+      if (currentScreen !== 'boudoir' || !$('bd-doll')) return;
+      if (bdCompose()) bdPaint();
+    }, 30);
+  }
+  function bdLoadTag() {
+    var t = $('bd-load'); if (!t) return;
+    var txt = '';
+    if (_bd.pending) txt = _bd.frame ? '换装中…' : '获取中…';
+    else if (_bd.uwBroken && _bd.frame) txt = '有一层图没拿到，先不画（检查一下网络）';
+    t.textContent = txt;
+    t.hidden = !txt;
+  }
+  // 排版：娃娃那一块占页面宽度六成多，高度跟着娃娃的比例走；但不能高过第一屏——下面「成套 / 内衣 / 连体·睡裙 / 收藏」那一排页签要整排露出来
+  // （玩家知道往下还有；露半排像被截掉）。矮的屏幕上娃娃就按高度缩，宽度跟着窄一点
+  function bdLayout() {
+    var page = $('bd-page'), root = $('bd-root'), box = $('bd-dollbox'), stage = $('bd-stage'), cats = $('bd-cats');
+    if (!page || !root || !box) return;
+    var w = box.clientWidth || Math.floor(page.clientWidth * BD_DOLL_W);
+    var extra = 0;
+    try { var cs = VIEW.getComputedStyle(stage); extra = ['paddingTop', 'paddingBottom', 'marginBottom', 'borderBottomWidth'].reduce(function (n, k) { return n + (parseFloat(cs[k]) || 0); }, 0); } catch (e) { extra = 26; }
+    var h = Math.floor(w * BD_CROP.h / BD_CROP.w), cap = Math.max(180, root.clientHeight - extra - (cats ? cats.offsetHeight : 36) - 4);
+    if (h > cap) h = cap;
+    if (page.style.getPropertyValue('--bd-dh') !== h + 'px') page.style.setProperty('--bd-dh', h + 'px');
+    var bar = page.querySelector('.tk-bd-bar'), bh = bar ? bar.offsetHeight : 0;
+    if (bh && page.style.getPropertyValue('--bd-barh') !== bh + 'px') page.style.setProperty('--bd-barh', bh + 'px');
+    bdInfoFit();
+    bdMiniCheck();
+  }
+  // 往下翻到看不见娃娃了：右上角浮出一个小娃娃（点一下回到上面）
+  function bdMiniCheck() {
+    var root = $('bd-root'), stage = $('bd-stage'), mini = $('bd-mini');
+    if (!root || !stage || !mini) return;
+    var show = !_bd.zoom && root.scrollTop > stage.offsetHeight * 0.62;
+    if (show === !mini.hidden) return;
+    mini.hidden = !show;
+    if (show) bdPaint();
+  }
+
+  // ══════ 画面 ══════
+  function bdNameOf(id) { var s = _bd.db && _bd.db.setById[id]; return s ? s.n : ''; }
+  function bdThumb(t, alt, zoom) {
+    return t ? '<img src="' + esc(BD_BASE + t) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async" draggable="false"' +
+      (zoom ? ' class="tk-bd-pz" crossorigin="anonymous" data-z="' + zoom + '"' : '') + '>' : '';
+  }
+  // 一副戴在两只手腕上的（手铐、束腕带、短手套）：图层是两只手腕之间那么宽，小图里只剩两头两个小点。
+  // 这几件的小图下下来以后，找左半边那一只在哪，放大到占满格子（bdPairFit）；读不了像素就按小图的样子估一个放大（左边贴着、上下居中）
+  function bdPairZoom(it) {
+    var L = it && it.L; if (!L || L.w < 400 || L.w / L.h < 2.6) return 0;
+    return Math.min(3.2, Math.round(L.w / (L.h * 1.2) * 100) / 100);
+  }
+  function bdItemThumb(it, alt) { return bdThumb(it.t, alt, bdPairZoom(it)); }
+  function bdPairFit(im) {
+    var W = im.clientWidth, H = im.clientHeight, n = im.naturalWidth, m = im.naturalHeight;
+    if (!W || !H || !n || !m) return;
+    var guess = function () { im.style.transformOrigin = '-4% 50%'; im.style.transform = 'scale(' + (Number(im.getAttribute('data-z')) || 2) + ')'; };
+    try {
+      var c = DOC.createElement('canvas'), hw = Math.ceil(n / 2);
+      c.width = hw; c.height = m;
+      var x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      var d = x.getImageData(0, 0, hw, m).data;
+      // 连成一片的算一块（小图边上常带几粒手腕皮肤的碎渣）：最大的那一块是手铐，和它挨着的几块算进来，离得远的碎渣不要
+      var lab = new Int32Array(hw * m), blobs = [], stack = [];
+      for (var p0 = 0; p0 < hw * m; p0++) {
+        if (lab[p0] || d[p0 * 4 + 3] <= 150) continue;
+        var bl = { n: 0, x0: hw, y0: m, x1: -1, y1: -1 }, id = blobs.length + 1;
+        lab[p0] = id; stack.push(p0);
+        while (stack.length) {
+          var q = stack.pop(), qx = q % hw, qy = (q - qx) / hw;
+          bl.n++; if (qx < bl.x0) bl.x0 = qx; if (qx > bl.x1) bl.x1 = qx; if (qy < bl.y0) bl.y0 = qy; if (qy > bl.y1) bl.y1 = qy;
+          [q - 1, q + 1, q - hw, q + hw].forEach(function (r, k) {
+            if (r < 0 || r >= hw * m || (k === 0 && qx === 0) || (k === 1 && qx === hw - 1) || lab[r] || d[r * 4 + 3] <= 150) return;
+            lab[r] = id; stack.push(r);
+          });
+        }
+        blobs.push(bl);
+      }
+      if (!blobs.length) { guess(); return; }
+      blobs.sort(function (a, b) { return b.n - a.n; });
+      var B = blobs[0], x0 = B.x0, y0 = B.y0, x1 = B.x1, y1 = B.y1, pad = Math.max(x1 - x0, y1 - y0) * 0.3;
+      blobs.slice(1).forEach(function (o) {
+        if (o.n * 8 < B.n || o.x1 < x0 - pad || o.x0 > x1 + pad || o.y1 < y0 - pad || o.y0 > y1 + pad) return;
+        x0 = Math.min(x0, o.x0); y0 = Math.min(y0, o.y0); x1 = Math.max(x1, o.x1); y1 = Math.max(y1, o.y1);
+      });
+      // 小图在 img 里是 object-fit:contain（正方形的图、方格子），算出左边那一只在格子里的位置和大小，挪到正中、放大到占七成五
+      var cs = VIEW.getComputedStyle(im), pl = parseFloat(cs.paddingLeft) || 0, pt = parseFloat(cs.paddingTop) || 0;
+      var cw = W - pl - (parseFloat(cs.paddingRight) || 0), ch = H - pt - (parseFloat(cs.paddingBottom) || 0);
+      var s = Math.min(cw / n, ch / m), ox = pl + (cw - n * s) / 2, oy = pt + (ch - m * s) / 2;
+      var cx = ox + (x0 + x1 + 1) / 2 * s, cy = oy + (y0 + y1 + 1) / 2 * s, big = Math.max((x1 - x0 + 1) * s, (y1 - y0 + 1) * s);
+      var k = Math.max(1, Math.min(5, 0.75 * Math.min(W, H) / big));
+      im.style.transformOrigin = '0 0';
+      im.style.transform = 'translate(' + (W / 2 - k * cx).toFixed(1) + 'px,' + (H / 2 - k * cy).toFixed(1) + 'px) scale(' + k.toFixed(2) + ')';
+    } catch (e) { guess(); }
+  }
+  // 卡片上的小图：单件就是它自己的小图；成套就用里面单品的小图拼（主件大、下面一排小的）
+  function bdCardThumb(s) {
+    var db = _bd.db;
+    if (s.kind !== 'set') return '<span class="tk-bd-th">' + bdThumb(s.t, '') + '</span>';
+    var its = s.items.map(function (id) { return db.byId[id]; }).filter(function (it) { return it && it.t; });
+    var main = its.filter(function (it) { return it.slot === 'uw' || it.slot === 'dress'; })[0] || its.filter(function (it) { return it.slot === 'top'; })[0] || its[0];
+    var rest = its.filter(function (it) { return it !== main; })
+      .sort(function (a, b) { return BD_MINI_ORDER.indexOf(a.slot) - BD_MINI_ORDER.indexOf(b.slot); }).slice(0, 3);
+    return '<span class="tk-bd-th set">' + (main ? '<span class="tk-bd-tm">' + bdThumb(main.t, '') + '</span>' : '') +
+      (rest.length ? '<span class="tk-bd-mn">' + rest.map(function (it) { return '<span>' + bdThumb(it.t, '') + '</span>'; }).join('') + '</span>' : '') + '</span>';
+  }
+  function bdSetsIn(cat) {
+    var db = _bd.db; if (!db) return [];
+    if (cat === 'fav') return bdFavs().map(function (id) { return db.setById[id]; }).filter(Boolean).reverse();
+    return db.cat[cat] || [];
+  }
+  function bdCardHtml(s, on) {
+    var pv = bdNormLook(_bd.pv);
+    var cls = 'tk-bd-card' + (pv.set === s.id ? ' on' : '') + (on && on.set === s.id ? ' worn' : '');
+    return '<button type="button" class="' + cls + '" data-bd="set" data-id="' + esc(s.id) + '" aria-pressed="' + (pv.set === s.id ? 'true' : 'false') + '" title="' + esc(s.n) + '">' +
+      bdCardThumb(s) + '<span class="tk-bd-cn">' + esc(s.n) + '</span>' +
+      '<i class="tk-bd-wmk">穿着</i><i class="tk-bd-pmk">试穿</i></button>';
+  }
+  function bdStripHtml() {
+    var on = bdOn(), list = bdSetsIn(_bd.cat);
+    if (!list.length) return '<div class="tk-bd-none">' + (_bd.cat === 'fav' ? '还没收藏过。挑一套，在上面点「☆ 收藏」就在这里了。' : '这一类是空的') + '</div>';
+    return list.map(function (s) { return bdCardHtml(s, on); }).join('');
+  }
+  function bdCatsHtml() {
+    return BD_CATS.map(function (c) {
+      var n = bdSetsIn(c.id).length;
+      return '<button type="button" class="tk-bd-cat' + (_bd.cat === c.id ? ' on' : '') + '" data-bd="cat" data-c="' + c.id + '">' + esc(c.n) + '<small>' + n + '</small></button>';
+    }).join('');
+  }
+  function bdRowHtml(r, pv, on) {
+    var cur = pv.acc[r.id] || '', w = on ? (on.acc[r.id] || '') : '', it0 = cur && _bd.db.byId[cur];
+    var h = '<div class="tk-bd-row" data-row="' + r.id + '"><div class="tk-bd-rh"><b>' + esc(r.n) + '</b><small id="' + NS + '-bd-rn-' + r.id + '">' + esc(it0 ? it0.n : '不戴') + '</small></div>' +
+      '<div class="tk-bd-rs">' +
+      '<button type="button" class="tk-bd-a none' + (cur ? '' : ' on') + '" data-bd="acc" data-row="' + r.id + '" data-id="" aria-pressed="' + (cur ? 'false' : 'true') + '">不戴</button>';
+    r.items.forEach(function (it) {
+      h += '<button type="button" class="tk-bd-a' + (cur === it.id ? ' on' : '') + (w === it.id ? ' worn' : '') + '" data-bd="acc" data-row="' + r.id + '" data-id="' + esc(it.id) + '" aria-pressed="' + (cur === it.id ? 'true' : 'false') + '" title="' + esc(it.n) + '" aria-label="' + esc(it.n) + '">' +
+        bdItemThumb(it, '') + '<i class="tk-bd-wdot"></i></button>';
+    });
+    return h + '</div></div>';
+  }
+  // 玩具那一块：和上面的小东西分开（自己的标题、深色的底、卡片带名字），想带几样带几样
+  function bdToyCount(n) { return n ? '带了 ' + n + ' 样' : '一样都没带'; }
+  function bdToysHtml(pv, on) {
+    var db = _bd.db; if (!db.toys.length) return '';
+    var n = pv.toys.length, wornT = on ? on.toys : [];
+    var h = '<section class="tk-bd-toys" id="' + NS + '-bd-toys" aria-label="玩具">' +
+      '<div class="tk-bd-toyhd"><b>玩具</b><small id="' + NS + '-bd-tcount">' + bdToyCount(n) + '</small>' +
+      '<button type="button" class="tk-bd-toyclr" id="' + NS + '-bd-toyclr" data-bd="toyclr"' + (n ? '' : ' hidden') + '>都不带</button></div>' +
+      '<p class="tk-bd-toytip">想带几样带几样，再点一下放回去。同一处只放得下一样，多带的放在你手边。</p>';
+    db.toys.forEach(function (g) {
+      h += '<div class="tk-bd-tg" data-tg="' + g.id + '"><div class="tk-bd-tgh">' + esc(g.n) + '<small>' + g.items.length + '</small></div><div class="tk-bd-ts">' +
+        g.items.map(function (it) {
+          var sel = pv.toys.indexOf(it.id) !== -1, w = wornT.indexOf(it.id) !== -1, nm = bdItemWord(it);
+          return '<button type="button" class="tk-bd-toy' + (sel ? ' on' : '') + (w ? ' worn' : '') + '" data-bd="toy" data-id="' + esc(it.id) + '" aria-pressed="' + (sel ? 'true' : 'false') + '" title="' + esc(nm) + '">' +
+            '<span class="tk-bd-tim"><span class="tk-bd-tiw">' + bdItemThumb(it, '') + '</span><i class="tk-bd-tck">✓</i><i class="tk-bd-tdot"></i></span><span class="tk-bd-tn">' + esc(nm) + '</span></button>';
+        }).join('') + '</div></div>';
+    });
+    return h + '</section>';
+  }
+  // 娃娃旁边那一栏：现在试的是什么、正文里穿着的是不是这身、哪几件、手边放了什么
+  function bdInfoHtml() {
+    var db = _bd.db, pv = bdNormLook(_bd.pv), on = bdOn();
+    var same = on && bdSameLook(pv, on), empty = bdEmptyLook(pv);
+    var kick = same ? '<small class="tk-bd-kick on">✓ 正文里穿着</small>' : empty ? '<small class="tk-bd-kick">还没挑</small>' : '<small class="tk-bd-kick">试穿中</small>';
+    var name = pv.set ? bdNameOf(pv.set) : empty ? '' : Object.keys(pv.acc).length ? '只戴了小东西' : '只带了玩具';
+    var h = kick + (name ? '<h3 class="tk-bd-name">' + esc(name) + '</h3>' : '<h3 class="tk-bd-name dim">从下面挑一套试试</h3>');
+    if (pv.set) {
+      var fav = bdFavs().indexOf(pv.set) !== -1;
+      h += '<button type="button" class="tk-bd-fav' + (fav ? ' on' : '') + '" data-bd="fav" aria-pressed="' + (fav ? 'true' : 'false') + '">' + (fav ? '★ 已收藏' : '☆ 收藏') + '</button>';
+    }
+    // 穿了哪几件、手边、换下了：这一段可能很长（一整套 + 小东西 + 好几样玩具），单独上下滑，底下淡出去提示还有（bdInfoFit）
+    if (!empty) {
+      var dr = bdDress(db, pv), s = pv.set ? db.setById[pv.set] : null;
+      var li = function (id, cls) { var it = db.byId[id]; return it ? '<li' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(bdItemWord(it)) + '</li>' : ''; };
+      h += '<div class="tk-bd-ilist" id="' + NS + '-bd-ilist"><ul class="tk-bd-pcs">' +
+        dr.outfit.map(function (id) { return li(id, db.rowOf[id] && (!s || s.items.indexOf(id) === -1) ? 'a' : ''); }).join('') +
+        dr.toys.map(function (id) { return li(id, 't'); }).join('') + '</ul>';
+      if (dr.tray.length) {
+        h += '<div class="tk-bd-tray"><small>' + BD_TRAY_WORD + '</small><div class="tk-bd-trs">' + dr.tray.map(function (id) {
+          var it = db.byId[id]; return it ? '<span title="' + esc(bdItemWord(it)) + '">' + bdItemThumb(it, bdItemWord(it)) + '</span>' : '';
+        }).join('') + '</div></div>';
+      }
+      var gone = dr.gone.map(function (id) { var it = db.byId[id]; return it ? bdItemWord(it) : ''; }).filter(Boolean);
+      if (gone.length) h += '<p class="tk-bd-swap">换下了：' + esc(gone.join('、')) + '</p>';
+      h += '</div>';
+    }
+    if (on && !same) h += '<p class="tk-bd-was">正文里穿着的还是' + (on.set ? '「' + esc(bdNameOf(on.set) || '上一身') + '」' : '上一身') + '</p>';
+    if (!empty) h += '<small class="tk-bd-zhint">点娃娃放大看</small>';
+    return h;
+  }
+  // 旁边那一栏装不下：清单那一段底下淡出去（翻到底就不淡）
+  function bdInfoFit() {
+    var l = $('bd-ilist'); if (!l) return;
+    var f = function () { l.classList.toggle('more', l.scrollHeight > l.clientHeight + 2 && l.scrollTop + l.clientHeight < l.scrollHeight - 2); };
+    f();
+    if (!l.__bdFit) { l.__bdFit = 1; l.addEventListener('scroll', f, { passive: true }); }
+  }
+  function bdBarState() {
+    var pv = bdNormLook(_bd.pv), on = bdOn();
+    var w = $('bd-wear'), o = $('bd-off');
+    if (w) w.disabled = !_bd.db || _bd.saving || bdEmptyLook(pv) || !!(on && bdSameLook(pv, on));
+    if (o) o.disabled = _bd.saving || !on;
+  }
+  // 选了什么以后：只改记号、旁边那一栏和按钮，不重画格子（横着滑到哪里还在哪里）
+  function bdSync() {
+    var root = $('bd-page'); if (!root || !_bd.db) return;
+    var pv = bdNormLook(_bd.pv), on = bdOn();
+    Array.prototype.forEach.call(root.querySelectorAll('.tk-bd-card'), function (c) {
+      var id = c.getAttribute('data-id');
+      c.classList.toggle('on', pv.set === id); c.classList.toggle('worn', !!(on && on.set === id));
+      c.setAttribute('aria-pressed', pv.set === id ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('.tk-bd-a'), function (a) {
+      var row = a.getAttribute('data-row'), id = a.getAttribute('data-id') || '', cur = pv.acc[row] || '';
+      a.classList.toggle('on', cur === id); a.classList.toggle('worn', !!(id && on && on.acc[row] === id));
+      a.setAttribute('aria-pressed', cur === id ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('.tk-bd-toy'), function (a) {
+      var id = a.getAttribute('data-id') || '', sel = pv.toys.indexOf(id) !== -1;
+      a.classList.toggle('on', sel); a.classList.toggle('worn', !!(on && on.toys.indexOf(id) !== -1));
+      a.setAttribute('aria-pressed', sel ? 'true' : 'false');
+    });
+    _bd.db.rows.forEach(function (r) { var el = $('bd-rn-' + r.id), it = pv.acc[r.id] && _bd.db.byId[pv.acc[r.id]]; if (el) el.textContent = it ? it.n : '不戴'; });
+    var tc = $('bd-tcount'); if (tc) tc.textContent = bdToyCount(pv.toys.length);
+    var tx = $('bd-toyclr'); if (tx) tx.hidden = !pv.toys.length;
+    var cats = $('bd-cats'); if (cats) cats.innerHTML = bdCatsHtml();
+    var info = $('bd-info'); if (info) info.innerHTML = bdInfoHtml();
+    bdInfoFit();
+    bdBarState();
+    bdRedrawSoon();
+  }
+  function bdSpin() { return '<i class="tk-bd-spin"></i>'; }
+  function bdGoHome() {
+    try { if (typeof homeScreen === 'function') { showScreen(homeScreen()); return; } } catch (e) {}
+    showScreen('home');
+  }
+  function bdRender() {
+    if (!_bd.db && !_bd.busy && !_bd.err) bdEnsure();             // 别的路进来的（宿主重画）：没拿过就拿
+    var db = _bd.db, h;
+    _bd.zoom = false;
+    if (!db) {
+      h = '<div class="tk-bd-page" id="' + NS + '-bd-page"><div class="tk-bd-empty">' +
+        (_bd.busy ? '<p class="tk-bd-wait">' + bdSpin() + '<span>获取中…</span></p><small>第一次打开要等一下</small>'
+                  : '<b>' + esc(_bd.err || '还没拿到衣橱里的衣服') + '</b><p>等网好一点再点一次就好。</p><button type="button" class="tk-bd-btn" data-bd="retry">再试一次</button>') +
+        '</div></div>';
+      body().innerHTML = navHtml(BD_APP, '') + h;
+      bdWire();
+      return;
+    }
+    if (!_bd.pv) {                                               // 这次打开第一次画：从穿着的那身开始，套装那一条翻到它在的那一类
+      _bd.pv = bdNormLook(bdOn());
+      if (_bd.pv.set) BD_CATS.forEach(function (c) { if (c.id !== 'fav' && (db.cat[c.id] || []).some(function (s) { return s.id === _bd.pv.set; })) _bd.cat = c.id; });
+    }
+    Object.keys(_bd.img).forEach(function (k) { if (_bd.img[k].st === 'error') delete _bd.img[k]; });   // 上次没下下来的图层：重新打开再试一次
+    var pv = bdNormLook(_bd.pv), on = bdOn();
+    if (!bdSetsIn(_bd.cat).length && _bd.cat !== 'fav') _bd.cat = 'set';
+    h = '<div class="tk-bd-page" id="' + NS + '-bd-page">' +
+      '<div class="tk-bd-root" id="' + NS + '-bd-root">' +
+        '<div class="tk-bd-stage" id="' + NS + '-bd-stage">' +
+          '<div class="tk-bd-dollbox" id="' + NS + '-bd-dollbox" data-bd="zoom" role="button" tabindex="0" aria-label="放大看">' +
+            '<canvas class="tk-bd-doll" id="' + NS + '-bd-doll" width="1" height="1"></canvas><span class="tk-bd-load" id="' + NS + '-bd-load" hidden></span></div>' +
+          '<div class="tk-bd-info" id="' + NS + '-bd-info">' + bdInfoHtml() + '</div>' +
+        '</div>' +
+        '<div class="tk-bd-cats" id="' + NS + '-bd-cats">' + bdCatsHtml() + '</div>' +
+        '<div class="tk-bd-strip" id="' + NS + '-bd-strip">' + bdStripHtml() + '</div>' +
+        '<div class="tk-bd-sec"><span>加点小东西 · 每排一件</span></div>' +
+        db.rows.map(function (r) { return bdRowHtml(r, pv, on); }).join('') +
+        bdToysHtml(pv, on) +
+        '<p class="tk-bd-foot">衣服和玩具都是「镜前私语」衣橱里的。</p>' +
+      '</div>' +
+      '<button type="button" class="tk-bd-mini" id="' + NS + '-bd-mini" data-bd="top" aria-label="回到娃娃那里" hidden><canvas id="' + NS + '-bd-mcv" width="1" height="1"></canvas></button>' +
+      '<div class="tk-bd-bar">' +
+        '<div class="tk-bd-btns"><button type="button" class="tk-bd-off" id="' + NS + '-bd-off" data-bd="off">脱下</button>' +
+        '<button type="button" class="tk-bd-wear" id="' + NS + '-bd-wear" data-bd="wear">穿上</button></div>' +
+        '<p class="tk-bd-line">穿上以后，正文会知道你此刻穿着、带着什么。</p>' +
+      '</div>' +
+    '</div>';
+    body().innerHTML = navHtml(BD_APP, '') + h;
+    bdWire();
+    bdBarState();
+    bdLayout();
+    _bd.sig = '';                                                // 新的画布：这一身重画一遍
+    bdLoadTag();
+    if (bdCompose()) bdPaint();
+    bdWatchSize();
+  }
+  function bdWire() {
+    var bk = $('back'); if (bk) bk.addEventListener('click', function () { if (_bd.zoom) { bdZoom(false); return; } bdGoHome(); });
+    var page = $('bd-page');
+    if (!page) return;
+    page.addEventListener('click', bdClick);
+    page.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && _bd.zoom) { e.stopPropagation(); bdZoom(false); return; }
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      var t = e.target; if (!t || !t.getAttribute || t.getAttribute('role') !== 'button') return;
+      e.preventDefault(); t.click();
+    });
+    page.addEventListener('error', function (e) { var t = e.target; if (t && t.tagName === 'IMG') t.style.visibility = 'hidden'; }, true);   // 小图拿不到：空着，不出破图
+    page.addEventListener('load', function (e) { var t = e.target; if (t && t.tagName === 'IMG' && t.classList.contains('tk-bd-pz')) bdPairFit(t); }, true);
+    var root = $('bd-root'); if (root) root.addEventListener('scroll', bdMiniCheck, { passive: true });
+  }
+  // 页面 / 娃娃那一块大小变了（转屏、拖面板）：重排、重画（排到下一拍做，免得在观察回调里改大小）
+  function bdWatchSize() {
+    try { if (_bd.ro) _bd.ro.disconnect(); } catch (e) {}
+    _bd.ro = null;
+    var page = $('bd-page'), box = $('bd-dollbox'), RO = VIEW.ResizeObserver || (typeof ResizeObserver === 'function' ? ResizeObserver : null);
+    if (!page || !box || !RO) return;
+    try {
+      _bd.ro = new RO(function () {
+        if (_bd.lay) return;
+        _bd.lay = setTimeout(function () { _bd.lay = 0; if ($('bd-page') === page) { bdLayout(); bdPaint(); } }, 16);
+      });
+      _bd.ro.observe(page); _bd.ro.observe(box);
+    } catch (e) {}
+  }
+  function bdZoom(open) {
+    var page = $('bd-page'); if (!page) return;
+    var old = $('bd-zoom'); if (old && old.parentNode) old.parentNode.removeChild(old);
+    _bd.zoom = !!open;
+    if (!open || !_bd.frame) { _bd.zoom = false; bdMiniCheck(); return; }
+    var mini = $('bd-mini'); if (mini) mini.hidden = true;
+    var el = page.ownerDocument.createElement('div');
+    el.className = 'tk-bd-zoom'; el.id = NS + '-bd-zoom';
+    el.setAttribute('data-bd', 'unzoom'); el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', '收起');
+    el.innerHTML = '<canvas id="' + NS + '-bd-zcv" width="1" height="1"></canvas><small>点一下收起</small>';
+    page.appendChild(el);
+    bdPaint();
+    try { el.focus(); } catch (e) {}
+  }
+
+  // ─── 点哪儿 ───
+  function bdClick(e) {
+    var t = e.target; if (!t || !t.closest) return;
+    var b = t.closest('[data-bd]'); if (!b || b.disabled) return;
+    var act = b.getAttribute('data-bd'), id = b.getAttribute('data-id') || '';
+    if (act === 'retry') { _bd.err = ''; bdEnsure(); bdRender(); }
+    else if (act === 'cat') {
+      var c = b.getAttribute('data-c'); if (!BD_CATS.some(function (x) { return x.id === c; })) return;
+      _bd.cat = c;
+      var cats = $('bd-cats'); if (cats) cats.innerHTML = bdCatsHtml();
+      var st = $('bd-strip'); if (st) { st.innerHTML = bdStripHtml(); st.scrollLeft = 0; }
+    }
+    else if (act === 'set') bdPickSet(id);
+    else if (act === 'acc') bdPickAcc(b.getAttribute('data-row') || '', id);
+    else if (act === 'toy') bdPickToy(id);
+    else if (act === 'toyclr') { var pv0 = bdNormLook(_bd.pv); pv0.toys = []; _bd.pv = pv0; bdSync(); }
+    else if (act === 'wear') bdPutOn();
+    else if (act === 'off') bdTakeOff();
+    else if (act === 'fav') bdToggleFav();
+    else if (act === 'zoom') bdZoom(true);
+    else if (act === 'unzoom') bdZoom(false);
+    else if (act === 'top') { var r = $('bd-root'); if (r) { try { r.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e2) { r.scrollTop = 0; } } }
+  }
+  function bdPickSet(id) {
+    if (!_bd.db || !_bd.db.setById[id]) return;
+    var pv = bdNormLook(_bd.pv);
+    pv.set = pv.set === id ? '' : id;                             // 再点一下同一套 = 不试了
+    _bd.pv = pv;
+    bdSync();
+  }
+  function bdPickAcc(row, id) {
+    var db = _bd.db; if (!db || !BD_ROWS.some(function (r) { return r.id === row; })) return;
+    var pv = bdNormLook(_bd.pv);
+    if (!id || pv.acc[row] === id) delete pv.acc[row];          // 「不戴」或再点一下同一件 = 摘掉
+    else if (db.rowOf[id] === row) pv.acc[row] = id;
+    _bd.pv = pv;
+    bdSync();
+  }
+  // 玩具：点一下拿上（排到最后，最后拿的那样上身），再点一下放回去；别的玩具都不动
+  function bdPickToy(id) {
+    var db = _bd.db; if (!db || !db.toyOf[id]) return;
+    var pv = bdNormLook(_bd.pv), at = pv.toys.indexOf(id);
+    if (at !== -1) pv.toys.splice(at, 1);
+    else if (pv.toys.length < BD_TOY_MAX) pv.toys.push(id);
+    _bd.pv = pv;
+    bdSync();
+  }
+  async function bdPutOn() {
+    var db = _bd.db; if (!db || _bd.saving) return;
+    var pv = bdNormLook(_bd.pv);
+    if (bdEmptyLook(pv)) { phoneToast('info', '先挑一套', BD_APP); return; }
+    var txt = bdText(db, bdDress(db, pv)), ts = Date.now();
+    _bd.saving = true; bdBarState();
+    try { await bdWrite(function (s) { s.on = { set: pv.set, acc: pv.acc, toys: pv.toys, ts: ts, day: bdDay(), txt: txt }; }); }
+    finally { _bd.saving = false; }
+    var on = bdOn();
+    if (!on || on.ts !== ts) { phoneToast('warning', '没存上，再点一次试试', BD_APP); bdSync(); return; }
+    try { refreshInjection(); } catch (e) { console.log('[狸猫机·' + BD_APP + '] 没交给正文', e); }
+    bdSync();
+    phoneToast('success', '穿上了，正文会知道', BD_APP);
+  }
+  async function bdTakeOff() {
+    if (_bd.saving || !bdOn()) return;
+    _bd.saving = true; bdBarState();
+    try { await bdWrite(function (s) { delete s.on; }); } finally { _bd.saving = false; }
+    try { refreshInjection(); } catch (e) { console.log('[狸猫机·' + BD_APP + '] 没交给正文', e); }
+    bdSync();
+    if (bdOn()) { phoneToast('warning', '没脱下来，再点一次试试', BD_APP); return; }
+    phoneToast('success', '脱下了，正文不再提这身', BD_APP);
+  }
+  async function bdToggleFav() {
+    var id = bdNormLook(_bd.pv).set; if (!id) return;
+    var on = bdFavs().indexOf(id) === -1;
+    await bdWrite(function (s) {
+      var f = Array.isArray(s.fav) ? s.fav.filter(function (x) { return typeof x === 'string' && BD_ID_RE.test(x) && x !== id; }) : [];
+      if (on) f.push(id);
+      s.fav = f.slice(-BD_FAV_MAX);
+    });
+    if (_bd.cat === 'fav') { var st = $('bd-strip'); if (st) st.innerHTML = bdStripHtml(); }
+    bdSync();
+  }
+
+  // 桌面图标（珍珠果冻感那一套，画法同 图标预览-狸猫机.html；@ 是 id 占位，宿主 iconHtml 换成唯一前缀）：
+  // 玫瑰到深酒紫的底（比小剧场的红偏紫一点），一只金色衣架，领口系着一只白蕾丝蝴蝶结，衣架上挂一条半透明的吊带裙；
+  // 裙边的蕾丝、蝴蝶结上的小珠在小号里藏掉（class="d"）。不画心
+  var BD_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#F8C4D2"/><stop offset=".5" stop-color="#C4588A"/><stop offset="1" stop-color="#561536"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="@h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF4D8"/><stop offset=".55" stop-color="#EBC77F"/><stop offset="1" stop-color="#B98A45"/></linearGradient>' +
+    '<linearGradient id="@r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F7CEDB"/></linearGradient>' +
+    '<linearGradient id="@s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient></defs>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/>' +
+    '<ellipse cx="30" cy="52.6" rx="12.5" ry="1.8" fill="#3E0A22" opacity=".22"/>' +
+    // 吊带裙：两根细带挂在衣架肩上，领口一道弯，下摆散开
+    '<path d="M22.2 36.6V26.4M37.8 36.6V26.4" stroke="#fff" stroke-opacity=".85" stroke-width="1" stroke-linecap="round"/>' +
+    '<path d="M22 36.4Q30 41.6 38 36.4L43.2 50H16.8Z" fill="url(#@s)" stroke="#fff" stroke-opacity=".6" stroke-width=".8" stroke-linejoin="round"/>' +
+    '<path class="d" d="M16.8 50q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0q1.3 1.5 2.6 0" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width=".9"/>' +
+    '<path class="d" d="M24.6 44.6h10.8" stroke="#fff" stroke-opacity=".35" stroke-width=".7" stroke-dasharray="1 1.4"/>' +
+    // 衣架：钩子 + 两肩 + 横杆
+    '<path d="M30 20.2v-2.3c0-1.6 1.1-2.5 2.5-3.1 1.7-.7 2.8-1.9 2.8-3.7 0-2.2-1.9-3.8-4.2-3.8-2.2 0-4 1.5-4.2 3.5" fill="none" stroke="url(#@h)" stroke-width="2.2" stroke-linecap="round"/>' +
+    '<path d="M30 20.2L12.6 33.4q-1.3 1.2.4 1.5h34q1.7-.3.4-1.5Z" fill="none" stroke="url(#@h)" stroke-width="2.4" stroke-linejoin="round"/>' +
+    // 领口的蕾丝蝴蝶结
+    '<path d="M29.2 22.6l-2.9 6.4 1.9-.5.8 1.9 1.9-7.4zM30.8 22.6l2.9 6.4-1.9-.5-.8 1.9-1.9-7.4z" fill="url(#@r)"/>' +
+    '<path d="M30 21.8c-2.9-3.6-7.6-3.4-7.4-.2.2 3 4.6 3 7.4.2zM30 21.8c2.9-3.6 7.6-3.4 7.4-.2-.2 3-4.6 3-7.4.2z" fill="url(#@r)" stroke="#E7A3B9" stroke-width=".5"/>' +
+    '<g class="d" fill="#fff"><circle cx="22.9" cy="20.5" r=".45"/><circle cx="22.6" cy="22.1" r=".45"/><circle cx="23.4" cy="23.6" r=".45"/><circle cx="37.1" cy="20.5" r=".45"/><circle cx="37.4" cy="22.1" r=".45"/><circle cx="36.6" cy="23.6" r=".45"/></g>' +
+    '<ellipse cx="30" cy="21.9" rx="1.7" ry="1.9" fill="#F0A9C0"/>' +
+    '<ellipse cx="16.4" cy="17.3" rx="2.2" ry=".95" fill="#fff" opacity=".85"/>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+
+  // ─── 注册 ───
+  if (APP_ORDER.indexOf('boudoir') === -1) APP_ORDER.push('boudoir');   // phone.js 的 APP_ORDER 里已经加了的话，这一句什么都不做
+  registerApp({
+    id: 'boudoir', name: BD_APP, color: 'linear-gradient(135deg,#F2A9C0,#5A1638)', icon: BD_ICON,
+    open: function () {
+      if (!_bd.db && !_bd.busy) { _bd.err = ''; bdEnsure(); }   // 上次没拿到：重新打开就再试一次
+      showScreen('boudoir');
+    }
+  });
+  registerScreen('boudoir', bdRender);
+  // 换聊天：正在试的那身是上一个聊天的，丢掉；下次打开从新聊天穿着的那身开始（注入由宿主换聊天时 refreshInjection 按新聊天的存档重拼）
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _bd.pv = null; _bd.zoom = false; }); } catch (e) {}
+  // 测试台用：页面上事先放了 __boudoirTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
+  try {
+    if (typeof VIEW.__boudoirTestHook === 'function') VIEW.__boudoirTestHook({
+      st: _bd, base: BD_BASE, rows: BD_ROWS, sets: BD_SETS, toys: BD_TOYS, trayWord: BD_TRAY_WORD, trayP: BD_TRAY_P, hair: { id: BD_HAIR, hc: BD_HC }, pale: BD_PALE, washOf: bdWashOf,
+      clothes: function (look) { return _bd.db ? bdClothes(_bd.db, bdNormLook(look)) : null; },
+      dress: function (look) { return _bd.db ? bdDress(_bd.db, bdNormLook(look)) : null; },
+      ops: function (ids) { return _bd.db ? bdOps(_bd.db, ids) : null; },
+      text: function (ids) { return _bd.db ? bdText(_bd.db, { outfit: ids, toys: [], tray: [] }) : null; },
+      textOf: function (look) { return _bd.db ? bdText(_bd.db, bdDress(_bd.db, bdNormLook(look))) : null; },
+      inj: function () { return boudoirInjectionText(); },
+      ready: function () { if (!_bd.db || !_bd.frame) return false; return bdSig(bdOps(_bd.db, bdClothes(_bd.db, _bd.pv))) === _bd.sig; },   // 屏幕上画的就是现在试的这一身
+      redraw: function () { _bd.sig = ''; if (bdCompose()) bdPaint(); },
+      setHair: function (id, i) { var h = (_bd.pages.hair || []).filter(function (x) { return x.id === id; })[0]; if (!h || !_bd.db) return false; _bd.db.hc = h.c.filter(function (c) { return c.i === i; })[0] || h.c[0]; _bd.db.hairId = id; _bd.sig = ''; return true; },
+      setFetch: function (f) { _bd.fetch = f; }
+    });
+  } catch (e) {}
+
+  APP_CSS.push(
+    P + ' .tk-bd-page{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;overflow:hidden;margin:8px 10px 8px;border-radius:16px;',
+    '  background:#FBF3F5;color:var(--bd-ink);box-shadow:0 6px 18px rgba(90,22,56,.16);',
+    '  --bd-rose:#C2577E;--bd-wine:#6B1A3F;--bd-ink:#3A2230;--bd-sub:#8C6A78;--bd-line:rgba(107,26,63,.11);--bd-card:#F4E7EC;--bd-gold:#E7C47E}',
+    // 一整页上下滚：最上面是娃娃（主角，占六成宽）+ 旁边一栏，下面套装一条、小东西各排、玩具
+    P + ' .tk-bd-root{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 0 10px;scrollbar-width:thin;overscroll-behavior:contain}',
+    P + ' .tk-bd-stage{display:flex;gap:6px;padding:8px 10px 8px 4px;margin-bottom:8px;',
+    '  background:radial-gradient(ellipse at 32% 36%,#FDF6F8 0%,#F0E2E8 58%,#E0CDD6 100%);border-bottom:1px solid var(--bd-line)}',
+    P + ' .tk-bd-dollbox{position:relative;flex:0 0 ' + Math.round(BD_DOLL_W * 100) + '%;min-width:0;height:var(--bd-dh,440px);overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:zoom-in;border-radius:12px;outline:none}',
+    P + ' .tk-bd-dollbox:focus-visible{box-shadow:0 0 0 2px var(--bd-rose)}',
+    P + ' .tk-bd-doll{display:block;filter:drop-shadow(0 8px 12px rgba(90,22,56,.18))}',
+    P + ' .tk-bd-load{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);max-width:96%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 9px;border-radius:999px;font-size:11px;background:rgba(255,255,255,.88);color:var(--bd-sub)}',
+    P + ' .tk-bd-load[hidden]{display:none}',
+    P + ' .tk-bd-info{flex:1;min-width:0;height:var(--bd-dh,440px);overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:4px 0 2px;box-sizing:border-box}',
+    P + ' .tk-bd-ilist{flex:0 1 auto;min-height:0;width:100%;overflow-y:auto;display:flex;flex-direction:column;align-items:flex-start;gap:6px;scrollbar-width:none;overscroll-behavior:contain}',
+    P + ' .tk-bd-ilist::-webkit-scrollbar{display:none}',
+    P + ' .tk-bd-ilist.more{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 34px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 34px),transparent)}',
+    P + ' .tk-bd-kick{flex:none;font-size:10.5px;font-weight:600;letter-spacing:.04em;padding:2px 8px;border-radius:999px;background:rgba(194,87,126,.13);color:var(--bd-rose);white-space:nowrap}',
+    P + ' .tk-bd-kick.on{background:var(--bd-wine);color:#FFE9F0}',
+    P + ' .tk-bd-name{flex:none;margin:0;font-size:15px;line-height:1.35;font-weight:700;color:var(--bd-wine);overflow-wrap:anywhere}',
+    P + ' .tk-bd-name.dim{font-size:13.5px;font-weight:600;color:var(--bd-sub)}',
+    P + ' .tk-bd-pcs{flex:none;margin:0;padding:0;list-style:none;font-size:11px;line-height:1.4;color:var(--bd-sub);max-width:100%;display:flex;flex-direction:column;gap:4px}',
+    P + ' .tk-bd-pcs li{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;padding-left:8px;position:relative}',
+    P + ' .tk-bd-pcs li::before{content:"";position:absolute;left:0;top:.55em;width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6}',
+    P + ' .tk-bd-pcs li.a{color:var(--bd-rose)}',
+    P + ' .tk-bd-pcs li.t{color:#8A5A1E}',
+    P + ' .tk-bd-pcs li.t::before{width:5px;height:5px;top:.45em;left:-1px;border-radius:1px;transform:rotate(45deg);background:#C99A4C;opacity:1}',
+    P + ' .tk-bd-tray{flex:none;width:100%;padding:6px 7px 7px;border-radius:12px;background:linear-gradient(160deg,#5B1B3C,#3E1029);box-sizing:border-box}',
+    P + ' .tk-bd-tray small{display:block;font-size:10px;font-weight:600;letter-spacing:.08em;color:#F3CFDD;margin-bottom:5px}',
+    P + ' .tk-bd-trs{display:flex;flex-wrap:wrap;gap:4px}',
+    P + ' .tk-bd-trs span{width:34px;height:34px;border-radius:9px;background:#FFF6F8;box-shadow:inset 0 0 0 1px rgba(231,196,126,.55);overflow:hidden}',
+    P + ' .tk-bd-trs img{display:block;width:100%;height:100%;object-fit:contain;padding:2px;box-sizing:border-box}',
+    P + ' .tk-bd-swap,' + P + ' .tk-bd-was{flex:none;margin:0;font-size:11px;line-height:1.45;color:#9A6438;overflow-wrap:anywhere}',
+    P + ' .tk-bd-fav{flex:none;border:1px solid rgba(194,87,126,.35);background:rgba(255,255,255,.7);color:var(--bd-rose);border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}',
+    P + ' .tk-bd-fav.on{background:var(--bd-rose);border-color:var(--bd-rose);color:#fff}',
+    P + ' .tk-bd-zhint{flex:none;margin-top:auto;font-size:10.5px;color:var(--bd-sub);opacity:.85}',
+    // 套装：页签 + 横着一条卡片
+    P + ' .tk-bd-cats{display:flex;gap:6px;padding:0 12px 8px;overflow-x:auto;scrollbar-width:none}',
+    P + ' .tk-bd-cats::-webkit-scrollbar,' + P + ' .tk-bd-strip::-webkit-scrollbar,' + P + ' .tk-bd-rs::-webkit-scrollbar,' + P + ' .tk-bd-ts::-webkit-scrollbar{display:none}',
+    P + ' .tk-bd-cat{flex:none;display:inline-flex;align-items:baseline;gap:4px;border:1px solid var(--bd-line);background:#fff;color:var(--bd-ink);border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;cursor:pointer}',
+    P + ' .tk-bd-cat small{font-size:10px;color:var(--bd-sub)}',
+    P + ' .tk-bd-cat.on{background:var(--bd-wine);border-color:var(--bd-wine);color:#fff}',
+    P + ' .tk-bd-cat.on small{color:rgba(255,233,240,.8)}',
+    P + ' .tk-bd-strip{display:flex;gap:8px;overflow-x:auto;padding:2px 12px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}',
+    P + ' .tk-bd-card{flex:none;position:relative;width:80px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px}',
+    P + ' .tk-bd-th{display:block;position:relative;width:80px;height:100px;border-radius:12px;overflow:hidden;background:linear-gradient(180deg,#FBF1F4,#EEDFE6);box-shadow:inset 0 0 0 1px var(--bd-line)}',
+    P + ' .tk-bd-th img{display:block;width:100%;height:100%;object-fit:contain;padding:7px 5px;box-sizing:border-box}',
+    P + ' .tk-bd-th.set .tk-bd-tm{position:absolute;left:0;top:0;right:0;bottom:24px}',
+    P + ' .tk-bd-th.set .tk-bd-tm img{padding:6px 6px 0}',
+    P + ' .tk-bd-mn{position:absolute;left:5px;right:5px;bottom:5px;height:22px;display:flex;justify-content:center;gap:3px}',
+    P + ' .tk-bd-mn span{flex:none;width:22px;height:22px;border-radius:7px;background:rgba(255,255,255,.82);box-shadow:inset 0 0 0 1px var(--bd-line);overflow:hidden}',
+    P + ' .tk-bd-mn img{padding:1px}',
+    P + ' .tk-bd-card.on .tk-bd-th{box-shadow:inset 0 0 0 2px var(--bd-rose),0 3px 10px rgba(194,87,126,.28)}',
+    P + ' .tk-bd-cn{font-size:11px;line-height:1.35;color:var(--bd-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}',
+    P + ' .tk-bd-wmk,' + P + ' .tk-bd-pmk{display:none;position:absolute;top:5px;left:5px;font-style:normal;font-size:9.5px;font-weight:700;line-height:15px;padding:0 6px;border-radius:999px;pointer-events:none}',
+    P + ' .tk-bd-card.worn .tk-bd-wmk{display:block;background:var(--bd-wine);color:#FFE9F0}',
+    P + ' .tk-bd-card.on:not(.worn) .tk-bd-pmk{display:block;background:#fff;color:var(--bd-rose);box-shadow:0 0 0 1px rgba(194,87,126,.45)}',
+    P + ' .tk-bd-none{flex:1;padding:18px 8px;font-size:12px;line-height:1.6;color:var(--bd-sub);text-align:center}',
+    // 小东西：一排一种，浅色的小方格
+    P + ' .tk-bd-sec{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--bd-sub);margin:2px 12px 6px}',
+    P + ' .tk-bd-sec::after{content:"";flex:1;min-width:8px;height:1px;background:linear-gradient(90deg,rgba(194,87,126,.35),rgba(194,87,126,0))}',
+    P + ' .tk-bd-row{padding:2px 0 6px}',
+    P + ' .tk-bd-rh{display:flex;align-items:baseline;gap:8px;padding:0 12px 4px}',
+    P + ' .tk-bd-rh b{flex:none;font-size:12px;color:var(--bd-wine)}',
+    P + ' .tk-bd-rh small{flex:1;min-width:0;font-size:11px;color:var(--bd-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    P + ' .tk-bd-rs{display:flex;gap:6px;overflow-x:auto;padding:2px 12px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}',
+    P + ' .tk-bd-a{flex:none;position:relative;width:52px;height:52px;padding:4px;border:0;border-radius:12px;background:var(--bd-card);box-shadow:inset 0 0 0 1px var(--bd-line);cursor:pointer;box-sizing:border-box;overflow:hidden}',
+    P + ' .tk-bd-a img{display:block;width:100%;height:100%;object-fit:contain}',
+    P + ' .tk-bd-a.none{font:inherit;font-size:11.5px;color:var(--bd-sub)}',
+    P + ' .tk-bd-a.on{background:#fff;box-shadow:inset 0 0 0 2px var(--bd-rose),0 2px 8px rgba(194,87,126,.25)}',
+    P + ' .tk-bd-a.none.on{color:var(--bd-rose);font-weight:600}',
+    P + ' .tk-bd-wdot{display:none;position:absolute;right:3px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--bd-wine);box-shadow:0 0 0 2px #fff;pointer-events:none}',
+    P + ' .tk-bd-a.worn .tk-bd-wdot{display:block}',
+    // 玩具：单独一块深酒红的「丝绒盒」，自己的标题；卡片带名字、选中打金色的勾，想拿几样拿几样
+    P + ' .tk-bd-toys{margin:14px 8px 4px;padding:12px 0 8px;border-radius:16px;background:linear-gradient(165deg,#5E1C3E 0%,#45122D 55%,#360C23 100%);',
+    '  box-shadow:inset 0 0 0 1px rgba(231,196,126,.28),0 6px 16px rgba(62,12,36,.22);color:#FBE6EE}',
+    P + ' .tk-bd-toyhd{display:flex;align-items:baseline;gap:8px;padding:0 14px 2px}',
+    P + ' .tk-bd-toyhd b{font-size:15px;letter-spacing:.12em;color:var(--bd-gold)}',
+    P + ' .tk-bd-toyhd small{flex:1;min-width:0;font-size:11px;color:rgba(251,230,238,.78)}',
+    P + ' .tk-bd-toyclr{flex:none;border:1px solid rgba(231,196,126,.5);background:none;color:var(--bd-gold);border-radius:999px;padding:2px 10px;font:inherit;font-size:11px;cursor:pointer}',
+    P + ' .tk-bd-toyclr[hidden]{display:none}',
+    P + ' .tk-bd-toytip{margin:4px 14px 8px;font-size:10.5px;line-height:1.5;color:rgba(251,230,238,.62)}',
+    P + ' .tk-bd-tg{padding:2px 0 6px}',
+    P + ' .tk-bd-tgh{display:flex;align-items:baseline;gap:6px;padding:0 14px 5px;font-size:12px;font-weight:600;color:#F6D7E3}',
+    P + ' .tk-bd-tgh small{font-size:10px;font-weight:400;color:rgba(251,230,238,.5)}',
+    P + ' .tk-bd-ts{display:flex;gap:8px;overflow-x:auto;padding:2px 14px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}',
+    P + ' .tk-bd-toy{flex:none;width:62px;padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}',
+    P + ' .tk-bd-tim{position:relative;display:block;width:58px;height:58px;border-radius:14px;background:radial-gradient(circle at 40% 30%,#FFFBFC,#F6E6EC);box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)}',
+    P + ' .tk-bd-tiw{position:absolute;inset:0;border-radius:14px;overflow:hidden}',
+    P + ' .tk-bd-tiw img{display:block;width:100%;height:100%;object-fit:contain;padding:5px;box-sizing:border-box}',
+    P + ' .tk-bd-tn{width:100%;font-size:10px;line-height:1.3;color:rgba(251,230,238,.82);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}',
+    P + ' .tk-bd-tck{display:none;position:absolute;right:-4px;top:-4px;width:18px;height:18px;border-radius:50%;background:var(--bd-gold);color:#4A1230;font-style:normal;font-size:11px;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 0 2px #45122D;pointer-events:none}',
+    P + ' .tk-bd-toy.on .tk-bd-tim{box-shadow:inset 0 0 0 2px var(--bd-gold),0 0 0 2px rgba(231,196,126,.25),0 3px 10px rgba(0,0,0,.25)}',
+    P + ' .tk-bd-toy.on .tk-bd-tck{display:block}',
+    P + ' .tk-bd-toy.on .tk-bd-tn{color:#FFF3D9}',
+    P + ' .tk-bd-tdot{display:none;position:absolute;left:4px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--bd-wine);box-shadow:0 0 0 2px #fff;pointer-events:none}',
+    P + ' .tk-bd-toy.worn .tk-bd-tdot{display:block}',
+    P + ' .tk-bd-foot{margin:10px 12px 0;font-size:10.5px;color:var(--bd-sub);text-align:center;opacity:.8}',
+    // 翻下去看不到娃娃时右下角（穿上 / 脱下那一条上面）的小娃娃；放右下：右上会盖住玩具那块的「都不带」
+    P + ' .tk-bd-mini{position:absolute;bottom:calc(var(--bd-barh,86px) + 8px);right:8px;z-index:4;width:52px;height:118px;padding:4px 3px;border:0;border-radius:14px;cursor:pointer;',
+    '  display:flex;align-items:center;justify-content:center;background:rgba(253,246,248,.9);box-shadow:0 4px 14px rgba(90,22,56,.22),inset 0 0 0 1px var(--bd-line);box-sizing:border-box}',
+    P + ' .tk-bd-mini[hidden]{display:none}',
+    P + ' .tk-bd-mini canvas{display:block}',
+    // 最下面：穿上 / 脱下（一直在，不跟着滚）
+    P + ' .tk-bd-bar{flex:none;padding:8px 12px 9px;border-top:1px solid var(--bd-line);background:#FFF8FA}',
+    P + ' .tk-bd-btns{display:flex;gap:8px}',
+    P + ' .tk-bd-btns button{height:38px;border-radius:12px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}',
+    P + ' .tk-bd-off{flex:1;border:1px solid rgba(107,26,63,.28);background:#fff;color:var(--bd-wine)}',
+    P + ' .tk-bd-wear{flex:1.7;border:0;background:linear-gradient(135deg,#D46A90,#7A1E45);color:#fff;box-shadow:0 3px 10px rgba(122,30,69,.28)}',
+    P + ' .tk-bd-btns button:disabled{opacity:.42;cursor:default;box-shadow:none}',
+    P + ' .tk-bd-line{margin:6px 0 0;font-size:11px;line-height:1.4;color:var(--bd-sub);text-align:center}',
+    // 放大看
+    P + ' .tk-bd-zoom{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:zoom-out;outline:none;',
+    '  background:radial-gradient(ellipse at 50% 34%,#FCF4F6 0%,#EFE1E7 58%,#DCC8D2 100%)}',
+    P + ' .tk-bd-zoom canvas{display:block;filter:drop-shadow(0 8px 14px rgba(90,22,56,.2))}',
+    P + ' .tk-bd-zoom small{font-size:11px;color:var(--bd-sub)}',
+    // 没拿到 / 在拿
+    P + ' .tk-bd-empty{margin:auto;padding:28px 22px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}',
+    P + ' .tk-bd-empty b{font-size:14px;color:var(--bd-wine);line-height:1.5}',
+    P + ' .tk-bd-empty p{margin:0;font-size:12px;color:var(--bd-sub);line-height:1.6}',
+    P + ' .tk-bd-empty small{font-size:11px;color:var(--bd-sub)}',
+    P + ' .tk-bd-wait{display:flex;align-items:center;gap:8px}',
+    P + ' .tk-bd-btn{margin-top:4px;border:0;border-radius:999px;padding:7px 18px;font:inherit;font-size:13px;font-weight:600;color:#fff;background:linear-gradient(135deg,#D46A90,#7A1E45);cursor:pointer}',
+    P + ' .tk-bd-spin{display:inline-block;flex:none;width:13px;height:13px;border-radius:50%;border:2px solid rgba(107,26,63,.2);border-top-color:var(--bd-rose);animation:' + NS + '-bdspin .8s linear infinite}',
+    '@keyframes ' + NS + '-bdspin{to{transform:rotate(360deg)}}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-bd-spin{animation:none}}'
+  );
+  // <<< fragment:boudoir
 
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
@@ -15462,6 +18031,7 @@
     if (_chatBack && !(name === 'chat' && id === _chatBack.id)) _chatBack = null;
     var fromDesk = currentScreen === 'desk' && name !== 'desk';
     currentScreen = name; currentChatId = id || null; stickerOpen = false;
+    markScreen();   // 先挂这页的记号（聊天页的 tk-cs）再画：画的时候量的东西（输入框提示 phFit、↻ 的位置 redoPlace）要按换好皮的排法量（§4L）
     var bd = body(); if (bd) { bd.classList.remove('tk-enter'); if (fromDesk) { void bd.offsetWidth; bd.classList.add('tk-enter'); setTimeout(function () { bd.classList.remove('tk-enter'); }, 220); } }
     if (name === 'home') renderHome();
     else if (name === 'chat') renderChat(id);
@@ -15470,6 +18040,14 @@
     else if (name === 'desk' && multiApp()) renderDesk();
     else if (SCREENS[name]) SCREENS[name](id);
     else { currentScreen = homeScreen(); if (currentScreen === 'desk') renderDesk(); else renderHome(); }
+    markScreen();
+  }
+  // 12-03 第二轮（§4L）：顶栏染色、聊天页的排法靠这几个记号
+  function markScreen() {
+    var s = DOC.querySelector('#' + NS + '-panel .tk-screen'); if (!s) return;
+    s.setAttribute('data-scr', currentScreen || '');
+    s.setAttribute('data-sid', String(currentChatId || '').split(':')[0]);
+    s.classList.toggle('tk-cs', currentScreen === 'chat' || currentScreen === 'group');
   }
 
   function renderSettings() {
@@ -15479,6 +18057,7 @@
       '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(phoneName()) + '</h2><small>设置</small></div>' +
       '<div class="tk-list" id="' + NS + '-set">' +
         wizEntryHtml() +
+        authorCardHtml() +
         '<div class="tk-card"><h3>悬浮球</h3>' +
           '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机。这一项对所有卡都一样。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.ball !== false ? ' on' : '') + '" id="' + NS + '-ball-on">显示</span><span class="tk-pill' + (c.ball === false ? ' on' : '') + '" id="' + NS + '-ball-off">不显示，只用「' + esc(BTN) + '」按钮</span></div>' +
@@ -15510,7 +18089,7 @@
           '<p class="tk-hint tk-plotinfo" id="' + NS + '-plotinfo">' + esc(storyInfo()) + '</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.plotOld !== false ? ' on' : '') + '" id="' + NS + '-po-on">开</span><span class="tk-pill' + (c.plotOld === false ? ' on' : '') + '" id="' + NS + '-po-off">关，只读最近几楼</span></div>' +
         '</div>' +
-        '<div class="tk-card"><h3>正文联动</h3>' +
+        '<div class="tk-card' + foldCls('link') + '">' + foldHead('link', '正文联动', '手机里的聊天怎么进正文、正文里的消息怎么进手机。默认就是最稳的搭配，一般不用动。') +
           '<p><b>写入正文</b>：对方回完，这段聊天记录以气泡形式写入上一楼正文，你和 AI 都看得见（UWU 老师的方案）。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.floor !== false ? ' on' : '') + '" id="' + NS + '-fl-on">写入正文</span><span class="tk-pill' + (c.floor === false ? ' on' : '') + '" id="' + NS + '-fl-off">不写</span></div>' +
           '<p><b>正文里的聊天记录</b>：默认折叠成一行，点开才是气泡（有的卡自己就把聊天美化成气泡了，叠在一起太占地方）。正文里的原文不变。</p>' +
@@ -15522,7 +18101,6 @@
           '<p><b>人物小卡跟着剧情阶段自动更新</b>：第一次给一个人发消息时，手机用酒馆现在接的 AI 把 TA 的设定读一遍、记成小卡。剧情数值走到下一个阶段、或者世界书里关于 TA 的设定变了，下次给 TA 发消息时顺便重读。关了就只在 TA 旁边亮个小点，你自己去小卡里点「更新」。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.cardAuto !== false ? ' on' : '') + '" id="' + NS + '-ca-on">开</span><span class="tk-pill' + (c.cardAuto === false ? ' on' : '') + '" id="' + NS + '-ca-off">关</span></div>' +
         '</div>' +
-        authorCardHtml() +
         '<div class="tk-card"><h3>记录</h3><p>聊天记录存在当前这个聊天里，换聊天各自独立。</p>' +
           '<div class="tk-btns"><button class="tk-btn warn" id="' + NS + '-b-clear">清空本聊天的手机记录</button></div>' +
         '</div>' +
@@ -15590,6 +18168,7 @@
     $('inj-on').addEventListener('click', function () { var f = readForm(); f.inject = true; saveCfg(f); $('inj-on').classList.add('on'); $('inj-off').classList.remove('on'); refreshInjection(); });
     $('inj-off').addEventListener('click', function () { var f = readForm(); f.inject = false; saveCfg(f); $('inj-off').classList.add('on'); $('inj-on').classList.remove('on'); refreshInjection(); });
     bindAuthorCard();
+    foldBind($('set'));
     bindWizEntry();
     bindHowtoCard();
     if (typeof bindVoiceSettings === 'function') bindVoiceSettings();
@@ -15602,12 +18181,13 @@
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
     $('b-clear').addEventListener('click', async function () {
-      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、围观群、同城、人物小卡都会清掉。')) return;
-      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news)$/.test(k)) delete p[k]; }); });   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
+      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、围观群、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡都会清掉。')) return;
+      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir)$/.test(k)) delete p[k]; }); });   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       _walPend = [];
       watchCancelAdopt();
       if (typeof newsDisarm === 'function') newsDisarm();   // 同城（§4n）：挂着的「让这件事发生」一起拿掉
+      if (typeof pawDisarm === 'function') pawDisarm();     // 狸猫魔爪（§4p）：挂着的那一爪一起收回
       refreshInjection(); syncBadge(); note('已清空', 'ok');
     });
   }
@@ -15616,8 +18196,8 @@
 
   function renderHome() {
     var h = '<div class="tk-nav">' + (multiApp() ? '<div class="tk-back" id="' + NS + '-back">‹</div>' : '') + '<h2>' + chatAppName() + '</h2><small>' + (CONTACTS.length + GROUPS.length) + ' 个聊天</small>' +
-      (walletOn() ? '<div class="tk-gear tk-gic" id="' + NS + '-wal" title="钱包">' + iconHtml({ icon: TK_ICONS.wallet }, true) + '</div>' : '') + '<div class="tk-gear" id="' + NS + '-people" title="通讯录">\u{1F464}</div>' +
-      '<div class="tk-gear" id="' + NS + '-gear" title="设置">⚙</div></div><div class="tk-list">' + wizOfferHtml();
+      (walletOn() ? '<div class="tk-gear tk-gic" id="' + NS + '-wal" title="钱包">' + iconHtml({ icon: TK_ICONS.wallet }, true) + '</div>' : '') + '<div class="tk-gear" id="' + NS + '-people" title="通讯录">' + TKI.person + '</div>' +
+      '<div class="tk-gear" id="' + NS + '-gear" title="设置">' + TKI.gear + '</div></div><div class="tk-list">' + wizOfferHtml();
     if (!allContacts().length && !GROUPS.length) {
       h += '<div class="tk-empty"><div class="tk-empty-ico">\u{1F4D2}</div><b>这张卡的通讯录还是空的</b>' +
         '<p>可以让手机把这张卡的介绍和世界书读一遍，找出里面的人，勾好再加；也可以自己一个个加。剧情里有人给你发消息，手机也会先把 TA 临时加上。</p>' +
@@ -15683,9 +18263,9 @@
     var gmOn = !isG && typeof gmChatOn === 'function' && gmChatOn();   // ＋ 里的「玩游戏」：只在私聊、小游戏装着的时候有（§4f，群聊没有游戏）
     _redoChat = chatId;                                   // 「↻ 重新回」认的是这个会话（renderMessages 里就要用）
     body().innerHTML =
-      '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div>' +
+      '<div class="tk-nav tk-cnav"><div class="tk-back" id="' + NS + '-back">‹</div>' +
         '<div class="tk-who" id="' + NS + '-who" role="button" tabindex="0" title="' + (isG ? '群资料' : '看 TA 的资料、换头像、人物小卡') + '"><span class="tk-avw">' + avHtml + '</span><h2>' + esc(title) + '</h2></div>' +
-        '<div class="tk-gear" id="' + NS + '-pfmore" title="' + (isG ? '群资料' : '资料') + '">⋯</div></div>' +
+        '<div class="tk-gear tk-pfm" id="' + NS + '-pfmore" title="' + (isG ? '群资料' : '资料') + '">' + TKI.dots + TKI.menu + '</div></div>' +
       '<div class="tk-chat tk-skz" id="' + NS + '-chat"></div>' +
       '<div class="tk-stk" id="' + NS + '-stk"><div class="tk-grid" id="' + NS + '-grid"></div></div>' +
       '<div class="tk-more" id="' + NS + '-more">' +
@@ -15698,9 +18278,10 @@
           '<button class="tk-go vc" id="' + NS + '-vc-go">发送语音</button><div class="tk-tip">对方看到的是语音条，时长按字数算；点语音条能展开文字</div></div>' +
         (gmOn ? '<div class="tk-form" data-f="gm" id="' + NS + '-gmpick"></div>' : '') +
       '</div>' +
-      '<div class="tk-inbar"><div class="tk-plus" id="' + NS + '-plus" title="' + (gmOn ? '红包 / 语音 / 玩游戏' : '红包 / 语音') + '">＋</div><div class="tk-ib" id="' + NS + '-stkbtn" title="表情包">\u{1F600}</div>' +
-        '<textarea class="tk-in" id="' + NS + '-in" rows="1" placeholder="发消息…" autocomplete="off" name="tk-msg"></textarea>' +
-        '<div class="tk-send' + (generating ? ' busy' : '') + '" id="' + NS + '-send">➤</div></div>';
+      '<div class="tk-inbar"><div class="tk-plus" id="' + NS + '-plus" title="' + (gmOn ? '红包 / 语音 / 玩游戏' : '红包 / 语音') + '">' + TKI.plus + TKI.plusc + '</div>' +
+        '<div class="tk-field"><textarea class="tk-in" id="' + NS + '-in" rows="1" placeholder="发消息…" autocomplete="off" name="tk-msg"></textarea>' +
+        '<div class="tk-ib tk-stkb" id="' + NS + '-stkbtn" title="表情包" aria-label="表情包">' + TKI.smile + TKI.stk + '</div></div>' +
+        '<div class="tk-send' + (generating ? ' busy' : '') + '" id="' + NS + '-send" title="发送" aria-label="发送">' + TKI.send + '</div></div>';
     renderMessages(chatId);
     renderStickers();
     $('back').addEventListener('click', function () { var bk = _chatBack && _chatBack.id === (isG ? chatId.slice(2) : chatId) ? _chatBack.s : 'home'; _chatBack = null; showScreen(bk); });
@@ -15860,24 +18441,24 @@
     var bqb = (m.text || '').match(/^<bqb>(.*?)<\/bqb>$/), inner;
     if (m.kind === 'redpacket') {
       inner = '<div class="tk-bub rp' + (m.opened ? ' opened' : '') + '" data-rp="' + (m.id || '') + '">' +
-        '<div class="rp-top"><span class="rp-ico">\u{1F9E7}</span><div class="rp-txt"><div class="rp-note">' + esc(m.note || '恭喜发财') + '</div>' +
+        '<div class="rp-top"><span class="rp-ico">' + TKI.rp + '</span><div class="rp-txt"><div class="rp-note">' + esc(m.note || '恭喜发财') + '</div>' +
         '<div class="rp-st">' + (m.opened ? '已领取' : (me ? '等待对方领取' : '点击领取')) + '</div></div></div>' +
         '<div class="rp-foot">' + packetName() + (m.opened || me ? ' · ¥' + esc(m.amount) : '') + '</div></div>';
     } else if (m.kind === 'voice') {
       var w = Math.min(180, 70 + (m.secs || 1) * 4);
-      inner = '<div class="tk-bub vc" style="width:' + w + 'px" data-vc="1"><span class="vc-play">▶</span><span class="vc-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="vc-sec">' + (m.secs || 1) + '″</span></div>' +
+      inner = '<div class="tk-bub vc' + bubbleSkin(me, m.sender, 1) + '" style="width:' + w + 'px" data-vc="1"><span class="vc-play">▶</span><span class="vc-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="vc-sec">' + (m.secs || 1) + '″</span></div>' +
         '<div class="vc-text">' + esc(m.text || '') + '</div>';
-    } else if (m.kind === 'pic') inner = '<div class="tk-bub gm-photo"><i>\u{1F4F7}</i><span>' + esc(m.text || '') + '</span></div>';   // 用文字描述的「照片」（小游戏）
+    } else if (m.kind === 'pic') inner = '<div class="tk-bub gm-photo' + bubbleSkin(me, m.sender, 1) + '"><i>\u{1F4F7}</i><span>' + esc(m.text || '') + '</span></div>';   // 用文字描述的「照片」（小游戏）
     else if (m.tarot && typeof tarotBubbleHtml === 'function') inner = tarotBubbleHtml(m);   // 塔罗（§4t）
     else if (bqb && STICKERS[bqb[1]]) inner = '<div class="tk-bub stk">' + stickerImg(bqb[1]) + '</div>';
-    else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '</div>';
+    else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '<i class="tk-tsp"></i></div>';
     // 通讯录里有这个人：小头像走共用的 maHtml（没头像＝名字第一个字 + TA 的颜色，小游戏、各 app 一个样子）；找不到的（群里的路人）照消息里记的
-    var ma = c ? maHtml(c, false) : '<div class="tk-ma' + (ini ? ' ini' : '') + '" style="' + av + '">' + ini + '</div>';
+    var ma = me ? meMaHtml() : c ? maHtml(c, false) : '<div class="tk-ma' + (ini ? ' ini' : '') + '" style="' + av + '">' + ini + '</div>';
     return '<div class="tk-msg' + (me ? ' me' : '') + (m.g ? ' gm-l' : '') + '" data-mid="' + esc(m.id || '') + '">' + ma + '<div class="tk-mb">' + sn + inner +
       '<div class="tk-mt">' + esc(m.time || '') + '</div></div></div>';
   }
   // 气泡皮肤（小商城，apps_skins.fragment.js）：只挂普通文字气泡；没装 / 出错 = 原版
-  function bubbleSkin(me, sender) { try { return typeof skinClassFor === 'function' ? skinClassFor(me, sender) : ''; } catch (e) { return ''; } }
+  function bubbleSkin(me, sender, plainOnly) { try { return typeof skinClassFor === 'function' ? skinClassFor(me, sender, plainOnly) : ''; } catch (e) { return ''; } }
   // atAnchor：一轮回复里的话，插在「…」留下的记号前面（见 typingAnchor）；没有记号就照常接在最后
   function appendMsg(m, atAnchor) {
     var area = $('chat'); if (!area) return;
@@ -18106,6 +20687,7 @@
     phoneOpen = false; _deskEdit = false; _wizTrip = null;
     try { uninjectPrompts([INJ_ID, SYNC_INJ_ID]); } catch (e) {}
     try { if (typeof newsDisarm === 'function') newsDisarm(); } catch (e) {}   // 同城（§4n）：歇着的这份不留提示，醒着的那份按存档重挂
+    try { if (typeof pawDisarm === 'function') pawDisarm(); } catch (e) {}     // 狸猫魔爪（§4p）：同上
     watchDisarm(); _wAd.gen = null;                                 // 采纳的那句：醒着的那份按存档重挂
   }
   function phWake(why) {
@@ -18115,6 +20697,7 @@
     applyPeople(); currentScreen = homeScreen(); currentChatId = null;
     mount(); applySkin(); applyOff(); startFloorObserver(); refreshInjection(); refreshSyncRule();
     try { if (typeof newsArm === 'function') newsArm(); } catch (e) {}   // 同城（§4n）：按这个聊天的存档重挂「让这件事发生」那一件
+    try { if (typeof pawArm === 'function') pawArm(); } catch (e) {}     // 狸猫魔爪（§4p）：按这个聊天的存档重挂挂着的那一爪
     try { watchArm(); } catch (e) {}                                // 采纳过、正文还没用掉的那句（刚载入 / 刷新过 / 另一份收摊了）：按这个聊天的存档重挂
     console.log('[狸猫机] ' + phLabel(INST) + ' 在跑' + (why ? '（' + why + '）' : '') + '，这张卡：' + cardKey() + '，' + CONTACTS.length + ' 个人 / ' + GROUPS.length + ' 个群');
   }
