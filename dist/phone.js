@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.16.3';
+  var VERSION = '1.16.4';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -6826,6 +6826,13 @@
     var c = me ? null : contactByName(name);
     var bg = me ? 'var(--rose)' : (c && c.theme ? esc(c.theme) : 'hsl(' + (fdHash(name) % 360) + ',36%,60%)');
     var ch = (String(name || '').match(/[A-Za-z0-9一-龥]/) || ['·'])[0].toUpperCase();
+    // 通讯录里的人：TA 的头像图；没放图的用手机分给 TA 的那张默认头像（12-04 4a 玩房客卡：信息流里何今越是「何」字，聊天列表里却是另一张）
+    if (!me && c && typeof catUrl === 'function') {
+      var cu = catUrl(c.avatar), ca = '';
+      if (!cu && typeof avdWants === 'function' && avdWants(c)) { var ch2 = avdHintOf(c); cu = avdFor(c.name, ch2); if (!cu) ca = avdAttr(c.name, ch2); }
+      if (cu) return '<i class="fd-av' + (cls ? ' ' + cls : '') + '" style="background:' + bg + ' center/cover no-repeat url(\'' + cu + '\')"></i>';
+      if (ca) return '<i class="fd-av ini' + (cls ? ' ' + cls : '') + '"' + ca + ' style="background:' + bg + '">' + esc(ch) + '</i>';
+    }
     // 路人（不在通讯录里的人）：宿主有默认头像就用（正文同步那一轮，宿主 avdFor；按名字固定挑一张，图没载好之前照旧是字，载好了宿主自己换上）
     if (!me && !c && name && typeof avdFor === 'function') {
       var hn = typeof avdHint === 'function' ? avdHint(name, '') : '', du = avdFor(String(name), hn);
