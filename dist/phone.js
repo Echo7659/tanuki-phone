@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.14.0';
+  var VERSION = '1.14.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -14465,6 +14465,23 @@
     if (typeof v === 'number' && isFinite(v)) return String(v).slice(0, SK_LEN.rev);
     return typeof v === 'string' ? skTxt(v, SK_LEN.rev) : '';
   }
+  // 一组自己的配色：[浅, 中, 深] 三个 #RRGGBB（目录里的 tint）；不是这个样子就当没有，用默认的酒红
+  function skTint(v) {
+    if (!Array.isArray(v) || v.length !== 3) return null;
+    for (var i = 0; i < 3; i++) if (typeof v[i] !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v[i])) return null;
+    return [v[0], v[1], v[2]];
+  }
+  // 作者头像：只收一小张内嵌的图（webp / png / jpeg 的 base64，16000 字以内）；别的一律当没有
+  function skAv(v) {
+    return (typeof v === 'string' && v.length <= 16000 && /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+\/]+=*$/.test(v)) ? v : '';
+  }
+  function skTintStyle(t) {
+    if (!t) return '';
+    var d = t[2], r = parseInt(d.slice(1, 3), 16), g = parseInt(d.slice(3, 5), 16), b = parseInt(d.slice(5, 7), 16);
+    var deep = 'rgba(' + Math.round(r * .55) + ',' + Math.round(g * .55) + ',' + Math.round(b * .55) + ',.6)';
+    var m = t[1], line = 'rgba(' + parseInt(m.slice(1, 3), 16) + ',' + parseInt(m.slice(3, 5), 16) + ',' + parseInt(m.slice(5, 7), 16) + ',.10)';
+    return '--sk-red2:' + t[0] + ';--sk-red:' + t[1] + ';--sk-wine:' + t[2] + ';--sk-deep:' + deep + ';--sk-line:' + line;
+  }
   function skPlain(s) { return String(s == null ? '' : s).replace(/[<>&"'`]/g, ''); }        // 交给宿主 navHtml 的字：不管它转不转义都安全
   function skIndexOk(j) {
     if (!j || typeof j !== 'object' || !Array.isArray(j.packs)) return null;
@@ -14473,7 +14490,7 @@
       if (out.length >= SK_PACK_MAX || !p || typeof p !== 'object') return;
       var id = skId(p.id); if (!id || seen[id]) return; seen[id] = 1;
       out.push({ id: id, name: skTxt(p.name, SK_LEN.name) || id, author: skTxt(p.author, SK_LEN.author),
-        n: skInt(p.n, 100000), rev: skRev(p.rev), url: skUrl(p.url) });
+        n: skInt(p.n, 100000), rev: skRev(p.rev), url: skUrl(p.url), tint: skTint(p.tint), av: skAv(p.av) });
     });
     return { v: 1, packs: out };
   }
@@ -14560,7 +14577,7 @@
   function skMeta(id) {
     var e = skEntry(id), h = _sk.packs[id], d = h ? h.data : null;
     return { id: id, name: (e && e.name) || (d && d.name) || '小剧场合集', author: (e && e.author) || (d && d.author) || '',
-      url: (e && e.url) || (d && d.url) || '', n: d ? d.items.length : (e ? e.n : 0) };
+      url: (e && e.url) || (d && d.url) || '', n: d ? d.items.length : (e ? e.n : 0), tint: (e && e.tint) || null };
   }
 
   // ─── 收藏 / 用过（所有卡通用，存在这台设备上）───
@@ -14832,8 +14849,9 @@
   function skNoteHtml(t, spin) {
     return '<div class="tk-sk-note">' + (spin ? '<i class="tk-sk-spin"></i>' : '') + '<span>' + esc(t) + '</span></div>';
   }
-  function skPage(nav, h, cls) {
-    body().innerHTML = nav + '<div class="tk-sk-page" id="' + NS + '-sk-page"><div class="tk-sk-root' + (cls ? ' ' + cls : '') + '" id="' + NS + '-sk-root">' + h + '</div></div>';
+  function skPage(nav, h, cls, tint) {
+    var ts = skTintStyle(tint);
+    body().innerHTML = nav + '<div class="tk-sk-page" id="' + NS + '-sk-page"' + (ts ? ' style="' + ts + '"' : '') + '><div class="tk-sk-root' + (cls ? ' ' + cls : '') + '" id="' + NS + '-sk-root">' + h + '</div></div>';
   }
   function skGoHome() {
     try { if (typeof homeScreen === 'function') { showScreen(homeScreen()); return; } } catch (e) {}
@@ -14849,7 +14867,8 @@
   function skPackCard(p) {
     var u = skUsedIn(p.id), h = _sk.packs[p.id], n = h ? h.data.items.length : p.n;
     return '<div class="tk-sk-pk" data-sk="pack" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
-      '<i class="tk-sk-pkic">' + SK_MINI + '</i>' +
+      (p.av ? '<i class="tk-sk-pkic av"><img src="' + esc(p.av) + '" alt=""></i>'
+        : '<i class="tk-sk-pkic"' + (p.tint ? ' style="' + skTintStyle(p.tint) + '"' : '') + '>' + SK_MINI + '</i>') +
       '<div class="tk-sk-pkm"><b>' + esc(p.name) + '</b><small>作者 ' + esc(p.author || '没留名') + '</small>' +
       '<div class="tk-sk-pkn">' + (n ? '<span>' + esc(String(n)) + ' 个</span>' : '') +
       (u > 0 ? '<span class="u">用过 ' + esc(String(u)) + ' 个</span>' : u === 0 ? '<span class="z">还没用过</span>' : '') +
@@ -14940,7 +14959,7 @@
         '<div class="tk-sk-none" id="' + NS + '-sk-none" hidden></div>' +
         '<p class="tk-sk-foot">「' + esc(meta.name) + '」作者 ' + esc(meta.author || '没留名') + '，经作者同意收录。</p>';
     }
-    skPage(navHtml(SK_APP, skPlain(meta.name)), h, '');
+    skPage(navHtml(SK_APP, skPlain(meta.name)), h, '', meta.tint);
     _sk.rendered = 'pack:' + id; _sk.rows = null;
     skWire(function () { showScreen('skit'); });
     if (data && data.items.length) {
@@ -15026,7 +15045,7 @@
         '<button type="button" class="tk-sk-copy" data-sk="copy" data-id="' + esc(it.id) + '">' + SK_SV.copy + '<span>复制</span></button>' +
         '<button type="button" class="tk-sk-put" data-sk="put" data-id="' + esc(it.id) + '">' + SK_SV.put + '<span>放进输入框</span></button></div>';
     }
-    skPage(navHtml(SK_APP, meta ? skPlain(meta.name) : ''), h, 'item');
+    skPage(navHtml(SK_APP, meta ? skPlain(meta.name) : ''), h, 'item', meta ? meta.tint : null);
     _sk.rendered = 'item:' + id; _sk.rows = null;
     skWire(function () { if (pid) showScreen('skitpack', pid); else showScreen('skit'); });
     var root = $('sk-root'); if (root) root.scrollTop = keep;
@@ -15122,11 +15141,11 @@
   registerScreen('skititem', skItemRender);
 
   APP_CSS.push(
-    P + ' .tk-sk-page{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;--sk-red:#7A1430;--sk-red2:#A3243C;--sk-wine:#5E0F25;--sk-gold:#D9A441;--sk-gold2:#F3D489;--sk-cream:#FBF3E6;--sk-card:#FFFBF4;--sk-line:rgba(122,20,48,.10)}',
+    P + ' .tk-sk-page{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;--sk-red:#7A1430;--sk-red2:#A3243C;--sk-wine:#5E0F25;--sk-deep:rgba(58,6,20,.6);--sk-gold:#D9A441;--sk-gold2:#F3D489;--sk-cream:#FBF3E6;--sk-card:#FFFBF4;--sk-line:rgba(122,20,48,.10)}',
     P + ' .tk-sk-root{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:8px 10px 8px;padding:0 0 14px;border-radius:14px;background:var(--sk-cream);color:var(--ink);box-shadow:0 6px 18px rgba(90,20,35,.14);scrollbar-width:thin}',
     P + ' .tk-sk-root.item{padding:14px 0 0}',
     // 深红的顶：一排垂幔、一束暖光、底下一道金边
-    P + ' .tk-sk-band{position:relative;overflow:hidden;margin-bottom:10px;padding:20px 15px 16px;color:#FFF3E2;background:radial-gradient(circle at 50% 0,rgba(58,6,20,.6) 8.5px,rgba(58,6,20,0) 9.5px) 0 0/19px 10px repeat-x,linear-gradient(172deg,#A6283F 0%,#7A1430 58%,#5E0F25 100%)}',
+    P + ' .tk-sk-band{position:relative;overflow:hidden;margin-bottom:10px;padding:20px 15px 16px;color:#FFF3E2;background:radial-gradient(circle at 50% 0,var(--sk-deep) 8.5px,transparent 9.5px) 0 0/19px 10px repeat-x,linear-gradient(172deg,var(--sk-red2) 0%,var(--sk-red) 58%,var(--sk-wine) 100%)}',
     P + ' .tk-sk-band::before{content:"";position:absolute;left:50%;top:-55%;width:150%;height:150%;transform:translateX(-50%);background:radial-gradient(closest-side,rgba(255,226,166,.40),rgba(255,226,166,.12) 55%,rgba(255,226,166,0));pointer-events:none}',
     P + ' .tk-sk-band::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,#B98234,#F3D489 50%,#B98234)}',
     P + ' .tk-sk-band>*{position:relative;z-index:1}',
@@ -15148,8 +15167,10 @@
     // 合集卡片
     P + ' .tk-sk-pk{display:flex;align-items:center;gap:11px;margin:0 10px 8px;padding:11px 12px;background:var(--sk-card);border:1px solid var(--sk-line);border-radius:13px;cursor:pointer;box-shadow:0 1px 3px rgba(90,20,35,.05)}',
     P + ' .tk-sk-pk:active{transform:scale(.985)}',
-    P + ' .tk-sk-pkic{flex:none;width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-style:normal;background:radial-gradient(circle at 50% 85%,rgba(255,214,140,.45),rgba(255,214,140,0) 60%),linear-gradient(160deg,#A6283F,#5E0F25);box-shadow:inset 0 -2px 0 rgba(243,212,137,.6)}',
+    P + ' .tk-sk-pkic{flex:none;width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-style:normal;background:radial-gradient(circle at 50% 85%,rgba(255,214,140,.45),rgba(255,214,140,0) 60%),linear-gradient(160deg,var(--sk-red2),var(--sk-wine));box-shadow:inset 0 -2px 0 rgba(243,212,137,.6)}',
     P + ' .tk-sk-pkic svg{display:block}',
+    P + ' .tk-sk-pkic.av{background:#2A1A16;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1.5px rgba(243,212,137,.85),0 2px 5px rgba(60,30,20,.18)}',
+    P + ' .tk-sk-pkic.av img{display:block;width:100%;height:100%;object-fit:cover}',
     P + ' .tk-sk-pkm{flex:1;min-width:0}',
     P + ' .tk-sk-pkm b{display:block;font-size:14px;font-weight:600;color:var(--sk-wine);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     P + ' .tk-sk-pkm small{display:block;margin-top:2px;font-size:11.5px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
