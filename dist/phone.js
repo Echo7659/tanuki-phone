@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.17.6';
+  var VERSION = '1.17.7';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -6244,6 +6244,8 @@
       who: '发帖评论的几乎都是TA的粉丝，各起各的网名，口气各不一样',
       crowd: '泥塑妈粉、显微镜女孩、产粮太太、站姐、嗑学家、唯粉、乐子人、萌新堕落实录、护犊子的、阴间嬷、偶尔混进来的酸鸡等；帖子有同人小段、时间线拉表、投票、接龙、返图、捡手机文学等',
       cmMix: '评论的大多是粉丝',
+      // 12-05 Fan：「超话里面不要这么多带图的吧，文字多点」
+      imgHint: '（这里大多是纯文字帖；站姐返图、截图、画出来的粮这种才配图，不配图就不写这一行）',
       scene: '这里是TA的粉丝自留地，外人进不来，大家说话不设防。',
       post: '带这个圈子的梗和黑话，可以夸张。',
       comment: '接住楼主的话往上加码。',
@@ -6726,7 +6728,7 @@
       (a.idol ? fdIdolLine() : '') +
       '【' + a.name + '】' + (a.base || '') + w.scene + '\n' +
       (a.who ? '【这里都是谁】' + a.who + '\n' : '') +
-      (a.crowd ? '【这里会碰到的】' + a.crowd + '（这些只是举几个例子，不用从里面挑。更想看到你按剧情自由发挥：照最近发生的事、这个世界和这个地方，自己想出来的人和写法，越出人意料越好）\n' : '') +   // 12-05 Fan：「不仅写等等，还要写LLM不要偷懒抽取，鼓励自己自由发挥」「按照剧情自由发挥」
+      (a.crowd ? '【这里会碰到的】' + a.crowd + '（这些只是举几个例子，不用从里面挑。更想看到你按剧情自由发挥：照最近发生的事、这个世界和这个地方，自己想出来的人和写法，越出人意料越好；网名照这个人自己会起的样子起）\n' : '') +   // 12-05 Fan：「不仅写等等，还要写LLM不要偷懒抽取，鼓励自己自由发挥」「按照剧情自由发挥」；真刷时超话把「护犊子」「泥塑妈粉」直接当网名 → 加网名那半句（Fan「好的一起放进去」）
       (cmOnly ? '' : '【' + a.postWord + '怎么写】' + w.post + '\n') +
       '【' + a.cmWord + '怎么写】' + w.comment + '\n' +
       fdMeLine(pid) +                                    // 12-03：她起了网名才有这一行
@@ -6759,7 +6761,7 @@
       if (fdHas(pid, '版')) L.push('版：' + (a.boards || []).join(' / ') + ' 里选一个');
       if (fdHas(pid, '题')) L.push('题：标题');
       L.push('文：正文（可以写好几行）');
-      if (fdHas(pid, '图')) L.push('图：照片里拍了什么，一句话' + (a.img === 'some' ? '（这条不配图就不写这一行）' : ''));
+      if (fdHas(pid, '图')) L.push('图：照片里拍了什么，一句话' + (a.imgHint || (a.img === 'some' ? '（这条不配图就不写这一行）' : '')));
       if (fdHas(pid, '签')) L.push('签：#标签 #标签');
       if (pid !== 'forum') L.push('赞：这条大概多少赞（看发帖人在这个世界里有多出名：明星、冠军、大网红几万到几十万，普通人几个到几百）');
       L.push('评：评论人｜' + a.cmWord + '内容', '评：评论人｜' + a.cmWord + '内容');
@@ -7001,6 +7003,27 @@
       (big ? '<strong>' + esc(fdOneLine(big, 36)) + '</strong>' : FD_IC.pic) +
       (desc ? '<span>' + esc(desc) + '</span>' : '') + '<i class="fd-heart">' + FD_IC.heart + '</i></div>';
   }
+  // 帖子配图：12-05 Fan「这边的图为什么不能洗出来」→ 和聊天里别人发来的照片一样能「冲洗」（相册那边的 alDevBtn：画面那句后面一个淡淡的小字，相册 app 没开就不出现）；
+  //   冲好了这块换成照片，相册里也有一张（同一个人、同一句画面只冲一次）。详情页点照片打开相册里那张；列表里点照片照旧是打开帖子；INS 详情页的照片留给双击点赞
+  function fdPicFrom(p) { return p.me ? userName() : p.au; }
+  function fdPicImg(pid, p, cls, full) {
+    var al = typeof alKey === 'function' && typeof alByKey === 'function', key = al ? alKey(fdPicFrom(p), p.img) : '', ph = al ? alByKey(key) : null;
+    if (ph) {
+      var open = full && pid !== 'ins';
+      if (!ph.src && typeof alFillImgs === 'function') setTimeout(alFillImgs, 0);
+      return '<div class="fd-img fd-pho' + (cls ? ' ' + cls : '') + '"><img class="fd-phi" alt=""' + (open ? ' data-al-open="' + esc(ph.id) + '"' : '') +
+        (ph.src ? ' src="' + esc(ph.src) + '"' : ' data-al-fill="' + esc(ph.id) + '"') + '><i class="fd-heart">' + FD_IC.heart + '</i></div>';
+    }
+    var h = fdImg(p.id, p.img, cls);
+    if (!al || typeof alDevBtn !== 'function' || typeof alAppOn !== 'function' || !alAppOn()) return h;
+    return h.replace('</span><i class="fd-heart">', alDevBtn(key, fdPicFrom(p), p.img, '', pid + ':' + p.id) + '</span><i class="fd-heart">');
+  }
+  // 冲洗时相册要知道这张图在哪个 app、哪条帖子里（写构图提示词用）
+  function fdPicCtx(ref) {
+    var m = String(ref || '').match(/^(\w+):(.+)$/); if (!m || !FEED_APPS[m[1]]) return null;
+    var a = FEED_APPS[m[1]], p = fdFind(m[1], m[2]); if (!p) return null;
+    return { app: a.name, word: a.postWord, text: [p.ti, p.tx].filter(Boolean).join('\n').slice(0, 600) };
+  }
   function fdRich(pid, s) {
     var h = esc(s || '');
     if (pid === 'weibo') h = h.replace(/#([^#\n]{1,30})#/g, '<b class="fd-tg">#$1#</b>');
@@ -7057,11 +7080,11 @@
     var rp = Math.round(p.lk * (0.03 + fdRand(p.id, 'rp') * 0.12));
     return '<div class="fd-card fd-wb"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' + fdHead(p, '', pid) +
       (p.tx ? '<div class="fd-tx' + (full ? '' : ' clamp') + '">' + fdRich(pid, p.tx) + '</div>' : '') +
-      (p.img ? fdImg(p.id, p.img, '') : '') +
+      (p.img ? fdPicImg(pid, p, '', full) : '') +
       '<div class="fd-ft"><span>' + FD_IC.rp + '<em>' + fdNum(rp) + '</em></span><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
   }
   // ─── 小红书：双列卡片（左右交替排，像瀑布流） ───
-  function fdXhsCover(p, cls) { return p.img ? fdImg(p.id, p.img, cls) : fdImg(p.id, '', cls, p.ti || p.tx); }
+  function fdXhsCover(p, cls, full) { return p.img ? fdPicImg('xhs', p, cls, full) : fdImg(p.id, '', cls, p.ti || p.tx); }
   function fdXhsList(pid, posts) {
     var cols = ['', ''];
     posts.forEach(function (p, i) {
@@ -7073,7 +7096,7 @@
   }
   function fdXhsView(pid, p) {
     var fav = Math.round(p.lk * (0.2 + fdRand(p.id, 'fav') * 0.4));
-    return '<div class="fd-xcover">' + fdXhsCover(p, 'cv r1') + '</div>' +
+    return '<div class="fd-xcover">' + fdXhsCover(p, 'cv r1', true) + '</div>' +
       '<div class="fd-card fd-xd">' + fdHead(p, '', pid) + (p.ti ? '<div class="fd-xh">' + esc(p.ti) + '</div>' : '') +
       (p.tx ? '<div class="fd-tx">' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p) +
       '<div class="fd-ft">' + fdLikeBtn(p) + '<span>' + FD_IC.star + '<em>' + fdNum(fav) + '</em></span><span data-fd="focus">' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span></div></div>' +
@@ -7084,7 +7107,7 @@
     var n = fdCmN(p);
     var h = '<div class="fd-ig"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' +
       '<div class="fd-hd"><span class="fd-ring">' + fdAv(p.au, p.me, '', pid) + '</span><div class="fd-nm">' + esc(fdAu(pid, p)) + '</div><span class="fd-dots">···</span></div>' +
-      '<div class="fd-sqw"' + (full ? ' data-dbl="' + esc(p.id) + '"' : '') + '>' + (p.img ? fdImg(p.id, p.img, 'sq') : fdImg(p.id, '', 'sq', p.tx || fdAu(pid, p))) + '</div>' +
+      '<div class="fd-sqw"' + (full ? ' data-dbl="' + esc(p.id) + '"' : '') + '>' + (p.img ? fdPicImg(pid, p, 'sq', full) : fdImg(p.id, '', 'sq', p.tx || fdAu(pid, p))) + '</div>' +
       '<div class="fd-acts">' + fdLikeBtn(p, false) + '<span data-fd="' + (full ? 'focus' : 'open') + '" data-id="' + esc(p.id) + '">' + FD_IC.cm + '</span><span>' + FD_IC.send + '</span></div>' +
       '<div class="fd-lks"><em data-lkn="' + esc(p.id) + '" data-base="' + p.lk + '">' + fdNum(p.lk + (p.liked ? 1 : 0)) + '</em> 赞</div>' +
       (p.tx ? '<div class="fd-cap' + (full ? '' : ' clamp') + '"><b>' + esc(fdAu(pid, p)) + '</b> ' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p);
@@ -7112,7 +7135,7 @@
   function fdForumView(pid, p) {
     var h = '<div class="fd-card fd-ftop"><div class="fd-tt big">' + (p.bd ? '<span class="fd-bd">' + esc(p.bd) + '</span>' : '') + esc(p.ti || fdOneLine(p.tx, 30)) + '</div>' +
       '<div class="fd-meta"><span>浏览 ' + fdNum(fdLog(p.id, 'v', 30, 9000) + p.cm.length * 7) + '</span><span>回复 ' + p.cm.length + '</span></div></div>';
-    h += fdFloor(pid, 1, p.au, p.me, true, p.tx, fdWhen(p), (p.img ? fdImg(p.id, p.img, '') : '') + '<div class="fd-ft fd-fft">' + fdLikeBtn(p) + '</div>');
+    h += fdFloor(pid, 1, p.au, p.me, true, p.tx, fdWhen(p), (p.img ? fdPicImg(pid, p, '', true) : '') + '<div class="fd-ft fd-fft">' + fdLikeBtn(p) + '</div>');
     p.cm.forEach(function (c, i) {
       var op = c.me ? p.me : (!p.me && c.au === p.au);
       h += fdFloor(pid, i + 2, c.au, c.me, op, c.tx, fdWhen(c) + (c.wait ? ' · 等回复' : ''));
@@ -7136,8 +7159,8 @@
     var t = lv >= 16 ? ['骨灰粉', 'l4'] : lv >= 11 ? ['元老', 'l3'] : lv >= 6 ? ['铁粉', 'l2'] : ['新粉', 'l1'];
     return '<span class="fd-fb ' + t[1] + '"><i>Lv.' + lv + '</i>' + t[0] + '</span>';
   }
-  function fdFanImg(p, nm) {
-    var h = fdImg(p.id, p.img, 'fan');
+  function fdFanImg(pid, p, nm, full) {
+    var h = fdPicImg(pid, p, 'fan', full);
     return h.slice(0, -6) + '<em class="fd-wm">@' + esc(fdOneLine(nm, 10)) + ' · 禁二改</em></div>';
   }
   function fdFanTop(pid) {
@@ -7186,7 +7209,7 @@
       '<div class="fd-tm">' + esc(fdWhen(p)) + '</div></div>' + (p.bd ? '<span class="fd-fz">' + esc(p.bd) + '</span>' : '') + '</div>' +
       (p.ti ? '<div class="fd-ftt">' + esc(p.ti) + '</div>' : '') +
       (p.tx ? '<div class="fd-tx' + (full ? '' : ' clamp') + '">' + fdRich(pid, p.tx) + '</div>' : '') +
-      (p.img ? fdFanImg(p, nm) : '') + fdTags(pid, p);
+      (p.img ? fdFanImg(pid, p, nm, full) : '') + fdTags(pid, p);
     if (!full && p.cm.length) {
       h += '<div class="fd-fcm">' + p.cm.slice(0, 2).map(function (c) { return '<p><b>' + esc(fdAu(pid, c)) + '</b>' + esc(fdOneLine(c.tx, 60)) + '</p>'; }).join('') +
         (fdCmN(p) > 2 ? '<p class="more">共 ' + fdNum(fdCmN(p)) + ' 条评论 ›</p>' : '') + '</div>';
@@ -7456,7 +7479,7 @@
     'background:radial-gradient(circle at 80% 20%,rgba(255,255,255,.75) 0,rgba(255,255,255,.35) 9%,rgba(255,255,255,0) 30%),radial-gradient(130% 60% at 30% 118%,rgba(255,255,255,.5),rgba(255,255,255,0) 62%)}',
     P + ' .fd-img>svg{position:absolute;top:8px;left:9px;opacity:.45}',
     P + ' .fd-img span{max-width:100%;font-size:11px;line-height:1.45;padding:4px 8px;border-radius:8px;background:rgba(255,255,255,.62);',
-    '-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}',
+    '-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);word-break:break-word}',
     P + ' .fd-img strong{margin:auto 0;align-self:stretch;text-align:center;font-size:15px;line-height:1.45;font-weight:700;color:#2a221a;word-break:break-word;padding:0 4px}',
     P + ' .fd-img.cv{margin:0;border-radius:0;aspect-ratio:3/4}', P + ' .fd-img.cv.r1{aspect-ratio:1/1}', P + ' .fd-img.cv.r2{aspect-ratio:4/5}',
     P + ' .fd-img.sq{margin:0;border-radius:0;aspect-ratio:1/1;padding:12px}', P + ' .fd-img.sq span{font-size:12px}', P + ' .fd-img.sq strong{font-size:17px}',
@@ -7545,6 +7568,11 @@
     P + ' .fd-ftt{font-size:14.5px;font-weight:700;line-height:1.45;margin-top:8px;color:var(--ink);word-break:break-word}',
     P + ' .fd-ftt+.fd-tx{margin-top:4px}',
     P + ' .fd-img.fan{aspect-ratio:4/3}',
+    P + ' .fd-img.fd-pho{padding:0;aspect-ratio:auto;min-height:90px;background:#e9e4dc}', P + ' .fd-img.fd-pho::before{display:none}',
+    P + ' .fd-img.fd-pho.cv.r0,' + P + ' .fd-img.fd-pho.cv.r1,' + P + ' .fd-img.fd-pho.cv.r2{aspect-ratio:auto}',
+    P + ' .fd-phi{display:block;width:100%;height:auto;max-height:460px;object-fit:cover}', P + ' .fd-phi[data-al-open]{cursor:zoom-in}',
+    P + ' .fd-img .al-dev{display:inline-block;margin:0 0 0 6px;padding:0 7px;height:18px;line-height:16px;border:1px solid currentColor;border-radius:9px;background:transparent;color:inherit;font:inherit;font-size:10px;opacity:.45;cursor:pointer;vertical-align:middle}',
+    P + ' .fd-img .al-dev:hover,' + P + ' .fd-img .al-dev:focus-visible{opacity:.9}', P + ' .fd-img .al-dev.busy{opacity:.75;cursor:default;animation:' + NS + '-alpulse 1.2s ease-in-out infinite}',
     P + ' .fd-wm{position:absolute;right:8px;top:7px;font-size:9.5px;font-style:normal;letter-spacing:.02em;color:rgba(255,255,255,.95);text-shadow:0 1px 3px rgba(0,0,0,.4)}',
     P + ' .fd-fan .fd-tags .fd-tg{display:inline-block;padding:1px 8px;margin:0 4px 4px 0;border-radius:10px;background:rgba(124,92,240,.09)}',
     P + ' .fd-fcm{margin-top:8px;padding:7px 10px;border-radius:10px;background:#F5F1FF;font-size:12px;line-height:1.6;color:var(--ink)}',
@@ -20958,7 +20986,7 @@
   // recv：别人发来的照片（冲洗）{ from: 发照片的人 }；不传 = 正文里选中的一段
   async function alPrompt(sel, fl, recv) {
     var around = fl != null && fl !== '' && !isNaN(Number(fl)) ? alAround(alFloorText(fl), sel, 2400) : '', me = userName(), looks = alLooks(), ppl = [], seen = {};
-    var hay = sel + '\n' + around + (recv ? '\n' + recv.from : '');
+    var hay = sel + '\n' + around + (recv ? '\n' + recv.from + (recv.text ? '\n' + recv.text : '') : '');
     (allContacts() || []).forEach(function (c) {
       if (ppl.length >= 5 || !c || seen[c.name]) return;
       var hit = personNames(c).some(function (n) { return n && hay.indexOf(n) !== -1; });
@@ -20975,7 +21003,10 @@
     var mp = ''; try { mp = String(substitudeMacros('{{persona}}') || ''); if (mp.indexOf('{{') !== -1) mp = ''; } catch (e) {}
     lines.push('- ' + me + '（手机的主人）：' + (looks[me] ? '长相已经定好（' + looks[me] + '）' : '长相还没定。设定：' + (mp.replace(/\s+/g, ' ').slice(0, 500) || '（没写，照正文里写的）')));
     Object.keys(looks).forEach(function (n) { if (n !== me && !seen[n] && hay.indexOf(n) !== -1) lines.push('- ' + n + '：长相已经定好（' + looks[n] + '）'); });
-    return (recv
+    return (recv && recv.app
+      ? recv.from + '在「' + recv.app + '」上发了一条' + recv.word + '，配了一张照片' + (recv.from === me ? '' : '，' + me + '刷到了') + '。把这张照片画出来，放进' + me + '的手机相册。\n\n〈照片上的画面〉\n' + sel + '\n\n' +
+        (recv.text ? '〈这条' + recv.word + '写的〉\n' + recv.text + '\n\n' : '')
+      : recv
       ? recv.from + '用手机给' + me + '发来一张照片，消息里写着照片上的画面。把这张照片画出来，放进' + me + '的手机相册。\n\n〈照片上的画面〉\n' + sel + '\n\n' +
         (around ? '〈收到照片前后的正文〉\n' + around + '\n\n' : '')
       : me + '在正文里选中了一段，想把这一刻画成一张照片，放进手机相册。\n\n〈选中的这一段〉\n' + sel + '\n\n' +
@@ -20986,7 +21017,7 @@
       '人物：照片里看得见的人的名字，用「、」隔开；画面里没有人就写「无」\n' +
       '画面：英文 danbooru 风格标签，逗号隔开。先写人数（1girl、1boy、2boys、1girl 1boy、no humans…），再写这一刻的动作、表情、姿势、衣着、地点、光线、镜头远近，最后写一个分级（safe / sensitive / nsfw）。只写照片里拍下来的东西：拍照用的手机、相机界面不在画里。长相不用写，照片里的人都是成年人\n' +
       '长相：名字｜英文标签（发型发色、眼睛、身材、年龄感、常穿的衣服）。只给〈人物〉里写着「长相还没定」、又出现在照片里的人写，一人一行；都定好了就整行不写\n' +
-      '那天：两三句中文，用' + me + '的口气写' + (recv ? '收到这张照片那天的事' : '那天发生了什么') + '，像相册背面手写的一行字';
+      '那天：两三句中文，用' + me + '的口气写' + (recv ? (recv.app ? (recv.from === me ? '发这条' + recv.word + '那天的事' : '刷到这张照片那天的事') : '收到这张照片那天的事') : '那天发生了什么') + '，像相册背面手写的一行字';
   }
   // 「smartphone photo」这类标签会让模型把相机界面（快门、模式栏、乱码字）画进图里（12-05 真酒馆两次实测）：认出来就剔掉；
   // 「holding smartphone」这种照片里拍到的东西留着
@@ -21020,9 +21051,10 @@
     if (generating) { alNote('手机正忙（有人在回消息），等它回完再拍', 'warning'); return; }
     sel = String(sel || '').trim().slice(0, AL_SEL_MAX); if (!sel) return;
     var gen = _al.gen, raw = '';
+    if (recv && recv.post && typeof fdPicCtx === 'function') { var fc = fdPicCtx(recv.post); if (fc) { recv.app = fc.app; recv.word = fc.word; recv.text = fc.text; } }
     if (recv && alByKey(recv.key)) { alRefreshPics(); return; }   // 已经冲过了（别的地方点过）
     _al.busy = { fl: fl, sel: sel, step: '构图', key: recv ? recv.key : '' }; _al.err = ''; generating = true; alRerender();
-    alNote(recv ? '📷 在冲洗' + recv.from + '发来的照片…' : '📷 在构图：先让 AI 把这一段写成画面…');
+    alNote(recv ? '📷 在冲洗' + recv.from + (recv.app ? '的配图…' : '发来的照片…') : '📷 在构图：先让 AI 把这一段写成画面…');
     try {
       raw = await phoneGenerate(await alPrompt(sel, fl, recv), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + (recv ? ' · 冲洗照片' : ' · 拍下这一段') });
     } catch (e) { raw = ''; _al.err = (e && e.message) || String(e); }
@@ -21040,7 +21072,7 @@
     var hasFl = fl != null && fl !== '' && !isNaN(Number(fl));
     var rec = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), at: Date.now(), fl: hasFl ? Number(fl) : null, sel: sel, note: o.note, who: o.who, fmt: o.fmt,
       tags: o.tags, prompt: prompt, d: '', t: '' };
-    if (recv) { rec.key = recv.key; rec.from = recv.from; }
+    if (recv) { rec.key = recv.key; rec.from = recv.from; if (recv.app) rec.app = recv.app; }
     try { var ck = hasFl ? clockFromText(alFloorText(fl)) : {}; rec.d = ck.m && ck.d ? ck.m + '月' + ck.d + '日' : (stampD() || ''); rec.t = ck.time || ''; } catch (e) {}
     await alRender(rec, c, neg, gen, o.looks);
   }
@@ -21169,9 +21201,9 @@
     try { DOC.querySelectorAll('img[data-al-fill]').forEach(function (im) { var p = alFind(im.getAttribute('data-al-fill')); im.removeAttribute('data-al-fill'); alSrcOf(p).then(function (s) { if (s) im.src = s; }); }); } catch (e) {}
   }
   function alImgTag(p, cls) { return '<img class="' + cls + '" alt="" data-al-open="' + esc(p.id) + '"' + (p.src ? ' src="' + esc(p.src) + '"' : ' data-al-fill="' + esc(p.id) + '"') + '>'; }
-  function alDevBtn(key, from, desc, fl) {
+  function alDevBtn(key, from, desc, fl, post) {   // post：信息流帖子里的配图（'app:帖子id'，见 apps_feed 的 fdPicImg）
     var busy = _al.busy && _al.busy.key === key;
-    return '<button type="button" class="al-dev' + (busy ? ' busy' : '') + '" data-al-dev="' + esc(key) + '" data-al-from="' + esc(from) + '" data-al-desc="' + esc(desc) + '"' + (fl != null && fl !== '' ? ' data-al-fl="' + esc(String(fl)) + '"' : '') + ' title="把这张照片画出来">' + (busy ? '冲洗中…' : '冲洗') + '</button>';
+    return '<button type="button" class="al-dev' + (busy ? ' busy' : '') + '" data-al-dev="' + esc(key) + '" data-al-from="' + esc(from) + '" data-al-desc="' + esc(desc) + '"' + (fl != null && fl !== '' ? ' data-al-fl="' + esc(String(fl)) + '"' : '') + (post ? ' data-al-post="' + esc(post) + '"' : '') + ' title="把这张照片画出来">' + (busy ? '冲洗中…' : '冲洗') + '</button>';
   }
   // 宿主 msgHtml 的照片气泡（kind 'pic'）：sk = 宿主算好的皮肤 class
   function albumPicHtml(m, me, sk) {
@@ -21204,6 +21236,7 @@
   function alRefreshPics() {
     try { DOC.querySelectorAll('#chat .bb[data-al-key]').forEach(alDecoBub); } catch (e) {}
     try { if (isOpen() && (currentScreen === 'chat' || currentScreen === 'group') && DOC.querySelector('#' + NS + '-panel .gm-photo')) showScreen(currentScreen, currentChatId); } catch (e) {}
+    try { if (isOpen() && typeof fdViewing === 'function' && typeof fdRedraw === 'function' && fdViewing() && DOC.querySelector('#' + NS + '-panel .fd-img')) fdRedraw(); } catch (e) {}   // 信息流里的配图
   }
   function alOnPicClick(e) {
     if (!_live) return;
@@ -21213,7 +21246,7 @@
       e.preventDefault(); e.stopPropagation();
       if (d.classList.contains('busy')) return;
       var mes = d.closest('#chat .mes'), fl = d.getAttribute('data-al-fl') || (mes ? mes.getAttribute('mesid') : '');
-      alShoot(d.getAttribute('data-al-desc'), fl, { from: d.getAttribute('data-al-from'), key: d.getAttribute('data-al-dev') });
+      alShoot(d.getAttribute('data-al-desc'), fl, { from: d.getAttribute('data-al-from'), key: d.getAttribute('data-al-dev'), post: d.getAttribute('data-al-post') || '' });
       return;
     }
     var o = t.closest('img[data-al-open]');
@@ -21269,9 +21302,9 @@
     var busy = _al.busy && _al.busy.id === id;
     var h = '<div class="al-big' + (busy ? ' busy' : '') + '" data-al="zoom"><img alt="" data-al-src="' + esc(p.id) + '">' + (busy ? '<div class="al-bigwait"><i class="al-spin"></i>在重画…</div>' : '') + '</div>' +
       '<div class="al-card"><div class="al-ch">那天</div>' +
-      '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + (p.fl != null ? ' · 第 ' + esc(String(p.fl)) + ' 楼' : '') + (p.from ? ' · ' + esc(p.from) + '发来的' : p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
+      '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + (p.fl != null ? ' · 第 ' + esc(String(p.fl)) + ' 楼' : '') + (p.from ? ' · ' + esc(p.from) + (p.app ? '发在' + esc(p.app) + '的' : '发来的') : p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
       '<textarea class="al-note" id="' + NS + '-al-note" rows="3" maxlength="600" placeholder="那天发生了什么（可以自己改）">' + esc(p.note || '') + '</textarea>' +
-      '<details class="al-src"><summary>' + (p.from ? '消息里写的画面' : '拍的是正文里这一段') + '</summary><p>' + esc(p.sel || '') + '</p></details>' +
+      '<details class="al-src"><summary>' + (p.from ? (p.app ? '帖子里写的画面' : '消息里写的画面') : '拍的是正文里这一段') + '</summary><p>' + esc(p.sel || '') + '</p></details>' +
       '<div class="al-acts">' + (p.fl != null ? '<button class="al-btn" data-al="floor" data-fl="' + esc(String(p.fl)) + '">回到那一楼</button>' : '') +
       '<button class="al-btn ghost" data-al="redraw" data-id="' + esc(p.id) + '">重画</button>' +
       '<button class="al-btn ghost bad" data-al="del" data-id="' + esc(p.id) + '">删掉</button></div></div>';
