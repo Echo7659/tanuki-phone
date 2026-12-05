@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.17.0';
+  var VERSION = '1.17.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -9681,6 +9681,7 @@
   //   别的都是有花样的，聊天页里挂 tk-skd，§4L 不去动它们的样子
   var SKINS = [
     ['unicorn', '独角兽', 36, '马卡龙三色渐变，带一颗会跳的小心心', '人气'],
+    ['comic', '漫画对白', 9, '粗黑描边加一道硬阴影，带小尾巴；和正文气泡的「漫画对白」是一套', '新款'],   // 12-05 Fan：「我们不是有个漫画气泡正文的美化吗，也做一套手机app 漫画气泡放在商城」
     ['frost', '糖霜玻璃', 18, '磨砂玻璃上一层糖霜，透一点点底色', '新款'],
     ['letter', '情书信笺', 16, '横格信纸、和纸胶带和一枚小火漆心', '新款'],
     ['pixel', '像素心动', 12, '八位机的像素边框，角上一颗像素心', '新款'],
@@ -10070,6 +10071,13 @@
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-wxgreen.tk-sk-wxgreen{background:#fff;color:#191919;box-shadow:0 0 0 .5px rgba(0,0,0,.07),0 1px 1px rgba(0,0,0,.04)}',
     P + '.tk-wx .tk-skprev .tk-msg .tk-bub.tk-sk-wxgreen.tk-sk-wxgreen::before{content:"";top:9px;left:-4px;width:8px;height:8px;background:inherit;border-radius:1.5px;transform:rotate(45deg);opacity:1}',
     P + '.tk-wx .tk-skprev .tk-msg.me .tk-bub.tk-sk-wxgreen.tk-sk-wxgreen::before{left:auto;right:-4px}',
+    /* 漫画对白（12-05）：和正文气泡那套一样的粗黑描边、3px 硬阴影、黑边小尾巴；你=樱花粉，TA=奶油纸（颜色照正文那套的 --frose / --fpaper） */
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-comic.tk-sk-comic{background:#ffb3c6;color:#1d1b1a;border:2.2px solid #1d1b1a;border-radius:18px;box-shadow:3px 3px 0 #1d1b1a;font-weight:500;margin-right:11px}',
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-comic.tk-sk-comic::before{content:"";opacity:1;width:0;height:0;right:-11.5px;bottom:6px;border-style:solid;border-width:7px 0 7px 11px;border-color:transparent transparent transparent #1d1b1a}',
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-comic.tk-sk-comic::after{content:"";opacity:1;width:0;height:0;right:-7px;bottom:8.5px;border-style:solid;border-width:4.5px 0 4.5px 7px;border-color:transparent transparent transparent #ffb3c6}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-comic.tk-sk-comic{background:#fff7d1;margin-right:0;margin-left:11px}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-comic.tk-sk-comic::before{right:auto;left:-11.5px;border-width:7px 11px 7px 0;border-color:transparent #1d1b1a transparent transparent}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-comic.tk-sk-comic::after{right:auto;left:-7px;border-width:4.5px 7px 4.5px 0;border-color:transparent #fff7d1 transparent transparent}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]{transition:transform .18s ease}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]:hover{transform:translateY(-1px)}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .tk-skz .tk-bub,' + P + ' .tk-skz .tk-bub::before,' + P + ' .tk-skz .tk-bub::after{animation:none!important;transition:none!important}}',
