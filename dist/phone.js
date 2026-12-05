@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.17.3';
+  var VERSION = '1.17.4';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -20423,7 +20423,7 @@
   //  12-05 Fan：「正文选中一段生成，生成以后存在相册里面。相册点一下还可以记录当时发生的事情」「你自己搞完上线吧」。
   //  正文一个字不动。拍一张两次请求：手机找 AI 一次（中文这一段 → 英文画面标签 + 「那天」两三句 + 新出现的人的长相），画图一次。
   //  画图的请求和 NovelAI 返回的 zip 解包搬自我们自己的 SB 实验室 lab_imagegen.js（写卡/角色卡/Sugar Baby Simulator NYC/v4/src/）。
-  //  存哪：画图设置 → 浏览器本地 tanuki_phone_img（和语音的钥匙一样，不进卡、不进聊天）；
+  //  存哪：画图设置 → 酒馆全局变量 + 浏览器本地 tanuki_phone_img（不进卡、不进聊天）；
   //        照片 → 酒馆文件 /user/files/tanuki-album-….webp（传不上去才放这台设备的 IndexedDB）；
   //        相册记录 / 人物长相 → 聊天变量 tanuki_phone.album / .looks（跟着这个故事走）。
   //  不自动画：只有玩家点了 📷 / 重画才发画图请求；同一时间只画一张（公益站一个账号一次只许一张）。
@@ -20436,8 +20436,11 @@
   var AL_DB = 'tanuki_phone_album';
   var AL_MAX = 300;                                   // 一个故事里最多留多少张记录（再多删最早的记录，图片文件留着）
   var AL_SEL_MAX = 1200;                              // 选中的字最多带多少给 AI
-  var AL_BACKENDS = ['nai', 'openai', 'gemini'];
-  var AL_BK_CN = { nai: 'NovelAI 格式（公益站多是这个）', openai: 'OpenAI 格式', gemini: 'Gemini' };
+  // stnai：酒馆里已经存了 NovelAI 的密钥（API 连接 → NovelAI），借酒馆自己的后台 /api/novelai/generate-image 画，手机里不用再填（12-05 Fan：「我们手机也支持NovelAI吗，大部分人用这个」）
+  var AL_BACKENDS = ['nai', 'stnai', 'openai', 'gemini'];
+  var AL_BK_CN = { nai: 'NovelAI 格式（官方 / 公益站）', stnai: '酒馆里存的 NovelAI', openai: 'OpenAI 格式', gemini: 'Gemini' };
+  var AL_HINT = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', stnai: '', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
+  var AL_MH = { nai: '留空＝nai-diffusion-4-5-full（公益站一般只有一个模型，填什么都行）', stnai: '留空＝nai-diffusion-4-5-full', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
   // 画风（每张都先放）：Anima / NovelAI 都认的质量词；玩家可以在设置里换
   var AL_STYLE = 'masterpiece, best quality, score_7, newest, year 2025';
   // 画风：存好几套，点一下切换（12-05 Fan：「可以储存几个画风自己自由切换那种吗…帮我存好几个画风哦」）。[名字, 画风标签（每张都先放）, 这一套另外不想要的]
@@ -20481,7 +20484,7 @@
   function alGlobal() { try { var v = getVariables({ type: 'global' }) || {}, o = v[AL_GV]; return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (e) { return null; } }
   // 先认酒馆里存的（换浏览器也在），没有再认这台浏览器的
   function alSaved() { var o = alGlobal(); if (!o) { try { o = JSON.parse(alLs(AL_LS) || 'null'); } catch (e) { o = null; } } return o && typeof o === 'object' ? alClean(o) : null; }
-  function alCfg() { var c = alSaved(); return c && c.key ? c : null; }
+  function alCfg() { var c = alSaved(); return c && (c.key || c.backend === 'stnai') ? c : null; }
   function alAppOn() { try { return enabledApps().indexOf('album') !== -1 && !phoneOff(); } catch (e) { return false; } }
   // 没填画图设置的人点了「冲洗」/「📷 拍下来」：打开手机的画图设置，告诉他填好再点一次（12-05 Fan：「没填画图设置的人会提示他去填api 不是吗」）
   function alNeedCfg(again) {
@@ -20613,10 +20616,59 @@
     return Promise.reject(new Error('画图接口回来的压缩包里没有图片'));
   }
   function alB64(ab, mime) { var b = new Uint8Array(ab), s = '', C = 0x8000; for (var i = 0; i < b.length; i += C) s += String.fromCharCode.apply(null, b.subarray(i, i + C)); return 'data:' + mime + ';base64,' + VIEW.btoa(s); }
+  // 加权重、写画师的两种写法：公益站（Anima / ComfyUI）认 (tag:1.3) 和 @画师；NovelAI 认 1.3::tag:: 和 artist:画师。
+  // 我们自带的画风是前一种，玩家贴来的串多是后一种（12-05 Fan 贴的美萌串就是）。发出去之前按接口换成它认得的；Gemini / OpenAI 不认权重，只留词
+  function alComfyOut(t, fmt) {   // 找 (内容:数字)，括号可以套括号（watercolor (medium)）；fmt(内容, 数字) 给出换成什么
+    var out = '', i = 0;
+    while (i < t.length) {
+      var ch = t.charAt(i);
+      if (ch === '\\' && i + 1 < t.length) { out += t.charAt(i + 1); i += 2; continue; }
+      if (ch === '(') {
+        var d = 0, j = i;
+        for (; j < t.length; j++) { var cj = t.charAt(j); if (cj === '\\') { j++; continue; } if (cj === '(') d++; else if (cj === ')') { d--; if (!d) break; } }
+        var m = j < t.length ? t.slice(i + 1, j).match(/^([\s\S]*?):\s*(-?\d+(?:\.\d+)?)\s*$/) : null;
+        if (m) { out += fmt(alComfyOut(m[1], fmt).trim(), m[2]); i = j + 1; continue; }
+      }
+      out += ch; i++;
+    }
+    return out;
+  }
+  function alSyntax(t, to) {
+    t = String(t || '');
+    if (to === 'nai') return alComfyOut(t, function (b, w) { return w + '::' + b + '::'; }).replace(/(^|[\s,(:{\[])@(?=[^\s,])/g, '$1artist:');
+    // NovelAI → ComfyUI：1.2::a, b :: → (a, b:1.2)；{a} → (a:1.05)、[a] → (a:0.95)，几层乘几次；artist:x → @x
+    var r2 = function (x) { return Math.round(x * 100) / 100; };
+    t = t.replace(/(^|[\s,])(-?\d+(?:\.\d+)?)::([\s\S]*?)(?:::|$)/g, function (m, pre, w, b) { b = b.trim().replace(/,\s*$/, ''); return b ? pre + '(' + b + ':' + w + ')' : pre; });
+    t = t.replace(/(\{+)([^{}]+)(\}+)/g, function (m, a, b, z) { return '(' + b.trim() + ':' + r2(Math.pow(1.05, Math.min(a.length, z.length))) + ')'; });
+    t = t.replace(/(\[+)([^\[\]]+)(\]+)/g, function (m, a, b, z) { return '(' + b.trim() + ':' + r2(Math.pow(0.95, Math.min(a.length, z.length))) + ')'; });
+    t = t.replace(/(^|[\s,(])artist:\s*/g, '$1@');
+    if (to === 'plain') t = alComfyOut(t, function (b) { return b; }).replace(/(^|[\s,(])@(?=[^\s,])/g, '$1');
+    return t;
+  }
+  // 酒馆里存没存 NovelAI 的密钥（只看有没有）：true / false / null（问不到）
+  async function alNovelKey() {
+    try {
+      var hd = alStHeaders(); if (!hd) return null;
+      var r = await VIEW.fetch('/api/secrets/read', { method: 'POST', headers: hd, body: '{}' }); if (!r.ok) return null;
+      var j = await r.json(), v = j && j.api_key_novel;
+      return Array.isArray(v) ? v.length > 0 : !!v;
+    } catch (e) { return null; }
+  }
   // → { data: dataUrl, seed }
   async function alDraw(c, prompt, neg, size, seed) {
     var url = c.url, w = size[0], h = size[1];
     seed = seed || Math.floor(Math.random() * 4294967295);
+    var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
+    prompt = alSyntax(prompt, fmt); neg = alSyntax(neg, fmt);
+    if (c.backend === 'stnai') {   // 酒馆后台替我们拿它存的密钥去 NovelAI 画，回来是一串 base64 的 PNG
+      var sr = await alFetch('/api/novelai/generate-image', { method: 'POST', headers: alStHeaders() || { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: prompt, negative_prompt: neg, model: c.model || 'nai-diffusion-4-5-full', width: w, height: h, steps: 28, scale: 5, sampler: 'k_euler_ancestral', scheduler: 'karras', seed: seed }) }, 180000);
+      if (sr.status === 400) throw new Error('酒馆里还没存 NovelAI 的密钥：酒馆顶上「API 连接」选 NovelAI，把 key 填进去存好，再点一次');
+      if (!sr.ok) throw new Error('NovelAI 没画出来（HTTP ' + sr.status + '）：多半是订阅到期、Anlas 不够，或者这段画面被拦了；酒馆后台的黑窗口里写着原因');
+      var b64 = String(await sr.text()).trim().replace(/^"|"$/g, '');
+      if (!/^[A-Za-z0-9+/]{64}/.test(b64)) throw new Error('酒馆回来的不是图片');
+      return { data: 'data:image/png;base64,' + b64, seed: seed };
+    }
     if (c.backend === 'openai') {
       var model = c.model || 'gpt-image-1', body = { model: model, prompt: prompt, n: 1, size: w > h ? '1536x1024' : w < h ? '1024x1536' : '1024x1024' };
       if (!/^gpt-image/.test(model)) body.response_format = 'b64_json';
@@ -20988,17 +21040,17 @@
     return root;
   }
   function alSetInner(scope) {
-    var c = alSaved() || alClean({});
-    var hint = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
-    var mh = { nai: '留空＝nai-diffusion-4-5-full（公益站一般只有一个模型，填什么都行）', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
+    var c = alSaved() || alClean({}), st = c.backend === 'stnai';
     return '<p>正文里选中一段字，旁边会浮出「📷 拍下来」：AI 先把这一段写成画面，再交给这里填的画图服务画成照片，放进「相册」。点了才画，一次一张。地址、密钥和画风存在这个酒馆的设置里（换浏览器、用手机开同一个酒馆也在），不进卡、不进聊天。</p>' +
       '<div class="tk-f"><label>接口</label><div class="tk-pills" id="' + NS + '-' + scope + '-bk">' + AL_BACKENDS.map(function (b) { return '<span class="tk-pill' + (c.backend === b ? ' on' : '') + '" data-v="' + b + '">' + esc(AL_BK_CN[b]) + '</span>'; }).join('') + '</div></div>' +
-      '<div class="tk-f"><label>地址 <small class="al-h" data-h="url">' + esc(hint[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-img-url"></div>' +
-      '<div class="tk-f"><label>密钥 <small>站上 / 后台生成的 API key</small></label><input id="' + NS + '-' + scope + '-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-img-key"></div>' +
-      '<div class="tk-f"><label>模型 <small class="al-h" data-h="model">' + esc(mh[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model"></div>' +
+      '<p class="tk-hint al-stnh"' + (st ? '' : ' hidden') + '>用酒馆里存的 NovelAI 密钥（酒馆顶上「API 连接」→ NovelAI 那里填的），这里不用再填一遍。</p>' +
+      '<div class="al-netf"' + (st ? ' hidden' : '') + '>' +
+      '<div class="tk-f"><label>地址 <small class="al-h" data-h="url">' + esc(AL_HINT[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-img-url"></div>' +
+      '<div class="tk-f"><label>密钥 <small>站上 / 后台生成的 API key</small></label><input id="' + NS + '-' + scope + '-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-img-key"></div></div>' +
+      '<div class="tk-f"><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model"></div>' +
       alStyleFld(scope, c) +
       '<div class="tk-f"><label>不想要的 <small>留空用默认</small></label><textarea id="' + NS + '-' + scope + '-neg" rows="2" placeholder="' + esc(AL_NEG) + '">' + esc(c.neg) + '</textarea></div>' +
-      '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-' + scope + '-save">保存</button>' + (c.key ? '<button class="tk-btn" id="' + NS + '-' + scope + '-clear">清掉</button>' : '') + '</div>' +
+      '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-' + scope + '-save">保存</button>' + (c.key || st ? '<button class="tk-btn" id="' + NS + '-' + scope + '-clear">清掉</button>' : '') + '</div>' +
       '<div class="tk-note" id="' + NS + '-' + scope + '-note"></div>' +
       '<p class="tk-hint">保存不会画图（公益站的额度宝贵）。填好以后去正文选中一段字试一张。公益站一般一周有额度、同一时间只能画一张；画坏了点「重画」会再用一次。</p>';
   }
@@ -21013,24 +21065,31 @@
   function alSetBind(scope, after) {
     var g = function (k) { return DOC.getElementById(NS + '-' + scope + '-' + k); };
     var bk = g('bk'); if (!bk) return;
-    var hint = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
-    var mh = { nai: '留空＝nai-diffusion-4-5-full（公益站一般只有一个模型，填什么都行）', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
     bk.querySelectorAll('.tk-pill').forEach(function (p) {
       p.addEventListener('click', function () {
         bk.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); });
         var v = p.getAttribute('data-v'), card = bk.closest('.tk-card, .al-root');
-        if (card) { var u = card.querySelector('.al-h[data-h=url]'), m = card.querySelector('.al-h[data-h=model]'); if (u) u.textContent = hint[v]; if (m) m.textContent = mh[v]; }
+        if (card) {
+          var u = card.querySelector('.al-h[data-h=url]'), m = card.querySelector('.al-h[data-h=model]'), nf = card.querySelector('.al-netf'), sh = card.querySelector('.al-stnh');
+          if (u) u.textContent = AL_HINT[v]; if (m) m.textContent = AL_MH[v];
+          if (nf) nf.hidden = v === 'stnai'; if (sh) sh.hidden = v !== 'stnai';
+        }
       });
     });
     var note = function (t, k) { var n = g('note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (k || ''); } };
     g('save').addEventListener('click', function () {
       var on = bk.querySelector('.tk-pill.on'), c0 = alSaved() || alClean({});
       var c = alClean({ backend: on ? on.getAttribute('data-v') : 'nai', url: g('url').value, key: g('key').value, model: g('model').value, neg: g('neg').value, styles: c0.styles, cur: c0.cur });
-      if (!c.key) { note('密钥还空着', 'bad'); return; }
+      if (c.backend === 'stnai') { c.url = ''; c.key = ''; }   // 密钥在酒馆里，这里不留
+      else if (!c.key) { note('密钥还空着', 'bad'); return; }
       if (c.url && !/^https?:\/\//i.test(c.url)) { note('地址要以 http:// 或 https:// 开头', 'bad'); return; }
       if (!alSave(c)) { note('存不进去', 'bad'); return; }
-      note('存好了。去正文选中一段字试试「📷 拍下来」', 'ok');
-      if (after) after();
+      if (c.backend !== 'stnai') { note('存好了。去正文选中一段字试试「📷 拍下来」', 'ok'); if (after) after(); return; }
+      // 酒馆里还没存 NovelAI 的密钥：先说一声（这时不刷新这一页，免得这句话一闪就没）
+      alNovelKey().then(function (has) {
+        if (has === false) { note('存好了。不过酒馆里还没存 NovelAI 的密钥：酒馆顶上「API 连接」选 NovelAI，把 key 填进去存好就能画', 'bad'); return; }
+        note('存好了。去正文选中一段字试试「📷 拍下来」', 'ok'); if (after) after();
+      });
     });
     var cl = g('clear');
     if (cl) cl.addEventListener('click', function () { if (!phoneConfirm('清掉画图的地址、密钥和存的画风？（相册里的照片不动）')) return; alForget(); alCamHide(); if (after) after(); });
@@ -21141,7 +21200,7 @@
     P + ' .al-note{width:100%;box-sizing:border-box;border:1px dashed rgba(180,74,94,.25);border-radius:8px;background:transparent;padding:7px 9px;font:inherit;font-size:13.5px;line-height:1.65;color:var(--ink);resize:vertical}',
     P + ' .al-src{margin:8px 0 2px;font-size:12px;color:var(--ink2)}', P + ' .al-src summary{cursor:pointer}', P + ' .al-src p{margin:6px 0 0;white-space:pre-wrap;line-height:1.6}',
     P + ' .al-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
-    P + ' .al-setcard{margin-top:6px}', P + ' .al-h{font-weight:400}',
+    P + ' .al-setcard{margin-top:6px}', P + ' .al-h{font-weight:400}', P + ' .al-netf[hidden],' + P + ' .al-stnh[hidden]{display:none}', P + ' .al-stnh{margin:-2px 0 8px}',
     P + ' .al-stbar{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;margin:8px 0 2px;padding-bottom:2px}', P + ' .al-stbar::-webkit-scrollbar{display:none}',
     P + ' .al-stbar > span{flex:none;font-size:11.5px;color:var(--ink2)}',
     P + ' .al-stp{flex:none;border:1px solid rgba(180,74,94,.25);background:#fff;color:#8A4A58;border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}',
