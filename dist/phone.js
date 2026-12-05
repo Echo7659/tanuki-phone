@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.16.4';
+  var VERSION = '1.16.5';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -23697,6 +23697,9 @@
     'white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}',
     '.tk-bubs .br.me .bb{border-bottom-left-radius:14px;border-bottom-right-radius:4px;background:var(--frose);color:var(--frose-ink);border-color:transparent}',
     '.tk-bubs .bs{text-align:center;font-size:10.5px;color:var(--ffaint);margin:7px 0}',
+    /* 群里不同人的底色（bubTint）：0 是原来的纸色，1–5 是很淡的黄、绿、蓝、紫、杏；{{user}} 的粉不在里面 */
+    '.tk-bubs .br[data-tt="1"]{--fpaper:#fcefd0}', '.tk-bubs .br[data-tt="2"]{--fpaper:#e5f1df}', '.tk-bubs .br[data-tt="3"]{--fpaper:#e0ebf5}',
+    '.tk-bubs .br[data-tt="4"]{--fpaper:#ece4f3}', '.tk-bubs .br[data-tt="5"]{--fpaper:#f9e4d4}',
     /* 折叠条：用 <details>/<summary>，点开收起、键盘（Tab + 回车 / 空格）都是浏览器自带的，脚本卸了也照样能点；颜色跟着酒馆主题的字色走 */
     '.tk-bubs-fold{margin:10px 0;padding:0;border:0;max-width:100%}',
     '.tk-bubs-fold>summary{display:flex;align-items:center;gap:7px;width:100%;max-width:100%;box-sizing:border-box;padding:6px 11px;border-radius:10px;cursor:pointer;list-style:none;',
@@ -23737,19 +23740,24 @@
     if (!real && !(groups.length && groups[0].title)) return null;
     return groups.length ? groups : null;
   }
+  // 群里不同人的气泡分一个很淡的底色（12-05 Fan：「群里面不同人的气泡颜色有淡淡的差别」）：通讯录里的人按通讯录顺序轮，别人按名字；同一个人在哪一楼都是同一个色
+  function bubTint(who, ct) { var i = ct ? allContacts().indexOf(ct) : -1; return (i >= 0 ? i : nameHash(who)) % 6; }
   function buildBubs(groups) {
     var me = userName();
     var wrap = DOC.createElement('div'); wrap.className = 'tk-bubs'; var fsk = floorSkin();
     if (fsk) { wrap.className += ' tk-fl-' + fsk; floorFontLoad(fsk); }
+    function isMeWho(w) { return w === me || w === 'User' || w === '我'; }
     groups.forEach(function (grp) {
       if (grp.title) { var dv = DOC.createElement('div'); dv.className = 'bd'; dv.textContent = grp.title; wrap.appendChild(dv); }
-      var lastWho = null;
+      var lastWho = null, spk = {}, nSpk = 0;
+      grp.rows.forEach(function (r) { if (!r.sys && !isMeWho(r.who) && !spk[r.who]) { spk[r.who] = 1; nSpk++; } });
       grp.rows.forEach(function (row) {
         if (row.sys) { var sy = DOC.createElement('div'); sy.className = 'bs'; sy.textContent = row.text; wrap.appendChild(sy); lastWho = null; return; }
-        var isMe = row.who === me || row.who === 'User' || row.who === '我';
+        var isMe = isMeWho(row.who);
         var line = DOC.createElement('div'); line.className = 'br' + (isMe ? ' me' : '');
         var av = DOC.createElement('div'); av.className = 'av'; av.title = row.who;
         var ct = isMe ? null : contactByName(row.who), ctu = ct ? catUrl(ct.avatar) : '', avh = '';
+        if (!isMe && (grp.inGrp || nSpk > 1 || /^群聊/.test(grp.title || ''))) line.setAttribute('data-tt', String(bubTint(row.who, ct)));
         if (!ctu && ct && avdWants(ct)) { avh = avdHintOf(ct); ctu = avdFor(ct.name, avh); }   // 没放头像的人：用手机里分给 TA 的那张默认头像（12-04，正文里和手机里是同一张）
         if (ctu) av.style.backgroundImage = 'url(\'' + ctu + '\')';
         else {
@@ -23898,12 +23906,13 @@
       if (!run) { run = { lines: [], rows: 0 }; runs.push(run); }
       ln.c = c; run.lines.push(ln); if (c.who) run.rows++;
     });
+    var open = false;   // 群聊还没收尾：旁白把一段群聊切开时，后面那段没有「群聊」那一行，气泡照样按人分色
     runs.forEach(function (r) {
       var hit = r.lines.filter(function (ln) { return ln.c; }); if (!hit.length) return;
-      var groups = [{ title: '', rows: [] }], g = groups[0];
+      var groups = [{ title: '', rows: [], inGrp: open }], g = groups[0];
       hit.forEach(function (ln) {
-        if (ln.c.group) { g = { title: '群聊「' + ln.c.group + '」', rows: [] }; groups.push(g); }
-        else if (ln.c.gend) { g = { title: '', rows: [] }; groups.push(g); }
+        if (ln.c.group) { g = { title: '群聊「' + ln.c.group + '」', rows: [] }; groups.push(g); open = true; }
+        else if (ln.c.gend) { g = { title: '', rows: [] }; groups.push(g); open = false; }
         else if (ln.c.who) g.rows.push({ who: ln.c.who, text: ln.c.text });
       });
       groups = groups.filter(function (x) { return x.rows.length; });
