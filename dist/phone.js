@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.17.4';
+  var VERSION = '1.17.5';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1702,9 +1702,10 @@
   //   正文同步那一轮 Fan 定：我们做的 app 每个玩家都要有，老卡上也一样——小剧场之后的塔罗、查岗、狸猫魔爪、情趣衣橱一起补上。
   //   存过 appsOff 的卡不受影响（新 app 本来就会出现）。以后再加 app：老卡存 apps 的时候还没有它，就加进这张表
   // 12-04 加了 live（小狸Live，§8c：围观的角色搬出来单独做成 app）
-  var APPS_ADDED_LATER = ['skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album'];
+  // 12-05 加了 fan（超话：粉丝待的地方，信息流那一套，apps_feed.fragment.js）
+  var APPS_ADDED_LATER = ['skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -1830,7 +1831,7 @@
   //  设置 →「这张卡的手机」里，每个点亮的、会找 AI 的 app 下面一个小输入框（作者向导第 4 步「手机上装什么」就到这儿）。
   //  别的 app（以后加的）想要这个框：registerApp 时给 note: true，调 phoneGenerate 时给 app: 自己的 id。
   var APP_NOTE_MAX = 120;
-  var APP_NOTE_EG = { weibo: '星网上的公开广场，大家用代号发言', xhs: '联邦女孩分享穿搭和约会的地方', ins: '上流圈子晒日常的地方', forum: '军校内部的匿名墙',
+  var APP_NOTE_EG = { weibo: '星网上的公开广场，大家用代号发言', xhs: '联邦女孩分享穿搭和约会的地方', ins: '上流圈子晒日常的地方', forum: '军校内部的匿名墙', fan: '书粉追更、嗑男女主的地方',
     swipe: '只给哨兵和向导配对的软件', food: '黑市跑腿，什么都能送', games: '古代的投壶、行酒令', toy: '研究所发的神经同步装置' };
   function noteApp(id) { var a = APPS[id]; return !!a && id !== 'chat' && (Object.prototype.hasOwnProperty.call(APP_NOTE_EG, id) || a.note === true); }
   function notesCfgOf(n) {
@@ -6197,9 +6198,38 @@
       ],
       ph: { ti: '标题', tx: '说说怎么回事…' },
       empty: '点右上角 ↻ 刷新，看看论坛里在吵什么；✎ 可以自己开一帖。'
+    },
+    // 12-05 Fan：「要不写一个app 要非常多样化，有嬷npc 的」（群里有人问小说卡怎么让小红书变成粉丝视角）。名字 4a 建议「超话」（粉丝待的地方，一看就懂）。
+    //   和别的信息流不一样：发帖的几乎全是粉丝（路人），熟人一次最多一个、多半披马甲；被粉的人（idol：卡的主角 / 玩家自己 / 通讯录里某个人）偶尔本尊空降。
+    //   三版写法是 4a 出的、我们压短的（写卡/角色卡/狸猫机/粉丝app-方案草稿.md）；「TA」＝被粉的人，提示词开头那一行说明是谁
+    fan: {
+      name: '超话', detail: '帖子', postWord: '帖子', cmWord: '评论', say: '说点什么…',
+      color: 'linear-gradient(145deg,#C9B6FF,#7B55E8)', acc: '#7C5CF0', link: '#6A4FD8',
+      fields: ['版', '题', '文', '图', '签'], img: 'some', n: 6, anon: '超话用户', likes: [[200, 9000], [6, 3000]],
+      boards: ['前线', '产粮', '嗑糖', '闲聊', '树洞'], bdDef: '闲聊', idol: true,
+      base: '这里是TA的粉丝自留地，外人进不来，大家说话不设防；带这个圈子的梗和黑话，可以夸张。',
+      mix: '发帖的几乎都是TA的粉丝，各起各的网名；熟人最多来一个，多半披着马甲、不说自己是谁',
+      cmMix: '评论的也是粉丝，网名和口气各不一样；熟人想插嘴就披马甲',
+      scene: '这里是TA的粉丝自留地，外人进不来，大家说话不设防。',
+      post: '带这个圈子的梗和黑话，可以夸张。',
+      comment: '接住楼主的话往上加码。',
+      ways: [
+        // 12-05 Fan：「如果像这个说的一样是书，就不能有偶遇贴哦」→ 前线分两种：真人是有人离 TA 很近，书里剧里的角色是新章节、新番外
+        { scene: '今天前线有新消息：TA是这个世界里的真人，就是有人离TA特别近（偶遇了、同班、同一个茶楼、同一场签售）；TA是书里、剧里的角色，前线就是新章节、新番外、作者放出来的新设定，没人见得到TA本人。第一手的消息是什么？哪个眼神、衣角、小动作、哪句台词被大家逐帧放大，抠出了八百字？',
+          post: '带着现场画面和具体细节说话，夸也要夸到一根手指、一句原话上。',
+          comment: '追问细节的、补料的、当场破防的、冷静辟谣的。' },
+        { scene: 'TA在外面多冷多凶，到了这里都是要捧在手心里的宝宝。今天大家又给TA安了什么新爱称？谁一边馋美色一边操着老母亲的心？有没有人嬷得太阴间，被楼下一起拖走？',
+          post: '浓到化不开的偏心，越反差越好；爱称、黑话、护短，各人一个腔调。',
+          comment: '接住楼主的滤镜往上加码：偷老婆的、递纸巾的、隔空喊话正主的。' },
+        { scene: '今天大家在搞创作：抠糖、拉郎、写同人小片段、整理名场面语录、假装自己是TA身边的一件东西。哪段互动让全组嗑疯了？谁的脑洞离谱到被置顶？有没有一个酸的混进来说风凉话？',
+          post: '直接把粮端出来：一小段同人、一份硬核分析、一个离谱脑洞，文风各不相同。',
+          comment: '接龙往下写的、跪求太太更新的、换个角度嗑出新糖的。' }
+      ],
+      ph: { ti: '标题（可以不填）', tx: '今天想说点什么…', img: '配图拍了什么（可不填），比如：TA回头的那一瞬' },
+      empty: '点右上角 ↻ 刷新，看看大家今天又在为TA发什么疯；✎ 可以自己发一帖。'
     }
   };
-  var FD_ORDER = ['weibo', 'xhs', 'ins', 'forum'];
+  var FD_ORDER = ['weibo', 'xhs', 'ins', 'forum', 'fan'];
   var FD_MAX = 40;              // 每个平台最多留几条帖子
   var FD_CM_MAX = 80;           // 每条帖子最多留几条评论
 
@@ -6261,7 +6291,7 @@
     return {
       id: String(p.id), au: fdStr(p.au) || '?', me: !!p.me, ti: fdStr(p.ti), tx: fdStr(p.tx), img: fdStr(p.img),
       tags: Array.isArray(p.tags) ? p.tags.map(fdStr).filter(Boolean) : [], bd: fdStr(p.bd),
-      t: fdStr(p.t), d: fdStr(p.d), lk: +p.lk || 0, liked: !!p.liked, wait: !!p.wait,
+      t: fdStr(p.t), d: fdStr(p.d), lk: +p.lk || 0, cn: +p.cn || 0, liked: !!p.liked, wait: !!p.wait,
       cm: (Array.isArray(p.cm) ? p.cm : []).filter(function (c) { return c && typeof c === 'object'; }).map(function (c, i) {
         return { id: fdStr(c.id) || p.id + 'c' + i, au: fdStr(c.au) || '?', me: !!c.me, tx: fdStr(c.tx), t: fdStr(c.t), d: fdStr(c.d), wait: !!c.wait };
       })
@@ -6383,7 +6413,8 @@
       tx: ['正文', '内容', '文案', '配文', '文', 'text', 'body', 'caption'],
       img: ['配图', '图片', '照片', '图', 'image', 'img', 'pic', 'photo'],
       tags: ['标签', '话题', '签', 'tags', 'tag', 'hashtags'],
-      cm: ['评论', '回复', '回帖', '评', 'comment', 'reply']
+      cm: ['评论', '回复', '回帖', '评', 'comment', 'reply'],
+      lk: ['点赞', '赞', '热度', 'likes', 'like']
     };
     Object.keys(t).forEach(function (k) { t[k].forEach(function (w) { FD_LBL[w] = k; }); });
   })();
@@ -6425,7 +6456,7 @@
     var a = Array.isArray(v) ? v.map(fdStr) : fdStr(v).split(/[\s,，、;；]+|(?=#)/);
     return a.map(function (x) { return fdNone(fdStr(x).replace(/^#+|#+$/g, '')); }).filter(Boolean).slice(0, 6).map(function (x) { return x.slice(0, 16); });
   }
-  function fdBlank() { return { au: '', ti: '', tx: '', img: '', tags: [], bd: '', cm: [] }; }
+  function fdBlank() { return { au: '', ti: '', tx: '', img: '', tags: [], bd: '', lk: '', cm: [] }; }
   // 「帖：名字」这一行；模型把几项挤在一行（帖：名字｜标题｜正文｜图：…）也拆得开
   function fdPostHead(p, v) {
     var parts = fdStr(v).split(/\s*[|｜]\s*/), free = [];
@@ -6435,7 +6466,7 @@
       var x = parts[i]; if (!x) continue;
       var L = fdLabel(x);
       if (L.k === 'tags') p.tags = p.tags.concat(fdTagList(L.v));
-      else if (L.k === 'ti' || L.k === 'img' || L.k === 'bd' || L.k === 'tx') p[L.k] = L.v;
+      else if (L.k === 'ti' || L.k === 'img' || L.k === 'bd' || L.k === 'tx' || L.k === 'lk') p[L.k] = L.v;
       else free.push(x);
     }
     if (free.length === 1) { if (!p.tx) p.tx = free[0]; }
@@ -6505,7 +6536,7 @@
       var isPost = !cmOnly && (Array.isArray(cms) || o.title || o.image || o.img || o.tags || o.board || o['标题'] || o['图'] || !opt.loose);
       if (!isPost) { if (tx) out.cm.push({ au: fdName(au), tx: tx }); return; }
       var p = { au: au, ti: fdStr(o.title || o['标题']), tx: tx, img: fdStr(o.image || o.img || o.pic || o.photo || o['图'] || o['配图']),
-        tags: fdTagList(o.tags || o['标签']), bd: fdStr(o.board || o['板块']), cm: [] };
+        tags: fdTagList(o.tags || o['标签']), bd: fdStr(o.board || o['板块']), lk: fdStr(o.likes || o.like || o['赞'] || o['点赞']), cm: [] };
       if (Array.isArray(cms)) cms.forEach(function (c) { var x = oneCm(c); if (x && x.tx) p.cm.push(x); });
       out.posts.push(p);
     });
@@ -6529,7 +6560,7 @@
     (out.posts || []).forEach(function (p) {
       if (!p) return;
       var q = { au: who(p.au), ti: fdClip(fdNone(p.ti), 40), tx: fdClip(fdNone(p.tx), 800),
-        img: fdClip(fdNone(fdStr(p.img).replace(/^(图|配图)\s*[:：]\s*/, '')), 80), tags: fdTagList(p.tags), bd: fdClip(fdNone(fdStr(p.bd).replace(/[【】\[\]]/g, '')), 8), cm: cms(p.cm) };
+        img: fdClip(fdNone(fdStr(p.img).replace(/^(图|配图)\s*[:：]\s*/, '')), 80), tags: fdTagList(p.tags), bd: fdClip(fdNone(fdStr(p.bd).replace(/[【】\[\]]/g, '')), 8), lk: fdStr(p.lk).slice(0, 16), cm: cms(p.cm) };
       if (mine(q.au) || !(q.tx || q.ti || q.img)) return;
       var k = q.au + '|' + q.ti + '|' + q.tx; if (seenP[k]) return; seenP[k] = 1;
       posts.push(q);
@@ -6571,12 +6602,19 @@
   }
 
   // ══════ 解析结果 → 存档里的帖子 ══════
+  // 「赞：12.3万」「3w」「8k」「10万+」「120000」→ 数字；读不出是 0（12-05 群里：设定是很出名的运动员，微博点赞评论只有个位数，代入不了）
+  function fdLkNum(v) {
+    var m = fdStr(v).replace(/[,，\s]/g, '').match(/(\d+(?:\.\d+)?)\s*(亿|万|w|W|千|k|K)?/); if (!m) return 0;
+    var n = parseFloat(m[1]) * ({ '亿': 1e8, '万': 1e4, w: 1e4, W: 1e4, '千': 1e3, k: 1e3, K: 1e3 }[m[2]] || 1);
+    return Math.max(0, Math.min(99999999, Math.round(n)));
+  }
+  function fdCmN(p) { return (p.cn || 0) + p.cm.length; }
   function fdLikes(pid, id, known) { var r = FEED_APPS[pid].likes[known ? 0 : 1]; return fdLog(id, 'lk', r[0], r[1]); }
   function fdBoard(pid, bd) {
     var bs = FEED_APPS[pid].boards || [];
     bd = fdStr(bd).replace(/[【】\[\]]/g, '').trim();
     for (var i = 0; i < bs.length; i++) if (bd && (bs[i] === bd || bd.indexOf(bs[i]) !== -1)) return bs[i];
-    return bd ? bd.slice(0, 6) : (bs[0] || '');
+    return bd ? bd.slice(0, 6) : (FEED_APPS[pid].bdDef || bs[0] || '');
   }
   function fdBuild(pid, list) {
     var now = hhmm(), day = fdToday(), offs = [0, 3, 9, 17, 28, 44, 63, 85, 110, 140];
@@ -6589,7 +6627,9 @@
       if (!fdHas(pid, '签') && r.tags.length && pid === 'weibo') p.tx += ' ' + r.tags.map(function (t) { return '#' + t + '#'; }).join(' ');
       if (fdHas(pid, '版')) p.bd = fdBoard(pid, r.bd);
       if (!p.tx && !p.img && !p.ti) return null;
-      p.lk = fdLikes(pid, id, !!contactByName(p.au));
+      var ai = fdLkNum(r.lk);
+      p.lk = ai > 0 ? ai : fdLikes(pid, id, !!contactByName(p.au));
+      if (pid !== 'forum' && p.lk >= 60) p.cn = Math.round(p.lk * (0.015 + fdRand(id, 'cn') * 0.05));   // 赞多的帖子评论也多：手机里只放刷出来的几条，数字照实写
       var step = Math.max(1, Math.round(back / 4));
       p.cm = r.cm.slice(0, 5).map(function (c, k) {
         return { id: id + 'c' + k, au: c.au || fdAnon(pid, id + k), tx: c.tx, t: fdMinus(now, Math.max(0, back - (k + 1) * step)), d: day };
@@ -6622,10 +6662,31 @@
   }
   var _fdWay = Math.floor(Math.random() * 3);      // 有几版写法的 app（现在只有论坛）：这次用第几版；每刷新一次往后挪一版
   function fdWay(pid) { var a = FEED_APPS[pid]; return (a.ways && a.ways.length) ? a.ways[_fdWay % a.ways.length] : a; }
+  // ─── 超话：被粉的人。存在这个聊天的 feed_fan.idol：'' ＝卡的主角（默认）/ '@me' ＝玩家自己（嬷玩家的万人迷卡）/ 名字 ＝通讯录里那个人 ───
+  function fdIdolRaw() { var f = phoneData().feed_fan; return f && typeof f === 'object' && typeof f.idol === 'string' ? f.idol : ''; }
+  function fdIdol() {
+    var r = fdIdolRaw(), c = r && r !== '@me' ? contactByName(r) : null;
+    if (r === '@me') return { mode: 'me', name: userName(), label: userName() };
+    if (c) return { mode: 'name', name: c.name, label: c.name, c: c };
+    var cn = ''; try { cn = cardName(); } catch (e) {}
+    return { mode: 'auto', name: cn, label: cn || '主角' };
+  }
+  function fdIdolLine() {
+    var d = fdIdol(), h = '【被粉的人（下面说的「TA」）】';
+    if (d.mode === 'me') return h + '{{user}}：这里所有人都在粉{{user}}\n';
+    if (d.mode === 'name') return h + d.name + '\n';
+    return h + (d.name ? d.name + '：' : '') + '这个故事里的主角（主角不止一个时，大家各粉各的，也有人嗑他们之间的 CP）\n';
+  }
+  // 12-05 Fan：「如果是看小说的话 不应该有本尊出现吧」「提示词里面要写清楚看看NPC是不是现实里面的人」：先让 AI 看 TA 在这个世界里是不是真人
+  function fdIdolCameo() {
+    return fdIdol().mode === 'me' ? '' : '- 先看TA在{{user}}的世界里是不是真实存在的人：TA和熟人要是书里、剧里、游戏里的角色（这里的人是读者、观众），就只被大家讨论，本人不会来发帖评论；' +
+      'TA是这个世界里活生生的人，才偶尔亲自出现：这一批最多一条，没有也行，一出现评论区就炸了\n';
+  }
   function fdPromptHead(pid, task, people, ctx, cmOnly) {
     var a = FEED_APPS[pid], w = fdWay(pid);
     return task + '\n\n' +
-      '【' + a.name + '】' + w.scene + '\n' +
+      (a.idol ? fdIdolLine() : '') +
+      '【' + a.name + '】' + (a.base || '') + w.scene + '\n' +
       (cmOnly ? '' : '【' + a.postWord + '怎么写】' + w.post + '\n') +
       '【' + a.cmWord + '怎么写】' + w.comment + '\n' +
       fdMeLine(pid) +                                    // 12-03：她起了网名才有这一行
@@ -6658,6 +6719,7 @@
       L.push('文：正文（可以写好几行）');
       if (fdHas(pid, '图')) L.push('图：照片里拍了什么，一句话' + (a.img === 'some' ? '（这条不配图就不写这一行）' : ''));
       if (fdHas(pid, '签')) L.push('签：#标签 #标签');
+      if (pid !== 'forum') L.push('赞：这条大概多少赞（看发帖人在这个世界里有多出名：明星、冠军、大网红几万到几十万，普通人几个到几百）');
       L.push('评：评论人｜' + a.cmWord + '内容', '评：评论人｜' + a.cmWord + '内容');
     } else {
       L.push('评：名字｜' + a.cmWord + '内容');
@@ -6672,8 +6734,9 @@
       (seen.length ? '【之前刷到过的（这次写新的话题、新的人）】\n' + seen.join('\n') + '\n\n' : '') +
       '【这次要写】\n' +
       (a.hot ? '- ' + a.hotHint + '\n' : '') +
-      '- ' + a.n + ' 条新' + a.postWord + '，熟人和路人混着来，大约一半是熟人\n' +
-      '- 每条下面 2～3 条' + a.cmWord + '，可以是熟人也可以是路人\n' +
+      '- ' + a.n + ' 条新' + a.postWord + '，' + (a.mix || '熟人和路人混着来，大约一半是熟人') + '\n' +
+      (a.idol ? fdIdolCameo() : '') +
+      '- 每条下面 2～3 条' + a.cmWord + '，' + (a.cmMix || '可以是熟人也可以是路人') + '\n' +
       '- {{user}}自己的' + a.postWord + '和' + a.cmWord + '由{{user}}自己发，这里写别人的\n\n' +
       fdFormat(pid, true);
   }
@@ -6696,7 +6759,7 @@
       '【{{user}}的' + a.postWord + '】\n' + fdPostText(post, pid) + '\n\n' +
       (post.cm.length ? '【已有的' + a.cmWord + '】\n' + fdCmText(post.cm, pid) + '\n\n' : '') +
       '【这次要写】\n' +
-      '- 3～6 条' + a.cmWord + '：熟人和路人都可以来，各有各的口吻，接住' + a.postWord + '里说的事\n\n' +
+      '- 3～6 条' + a.cmWord + '：' + (a.cmMix || '熟人和路人都可以来') + '，各有各的口吻，接住' + a.postWord + '里说的事\n\n' +
       fdFormat(pid, false);
   }
 
@@ -6865,7 +6928,9 @@
     weibo: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFD08F"/><stop offset="1" stop-color="#F2622F"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="28" cy="48" rx="12" ry="2.4" fill="#7a2a0c" opacity=".22"/><path d="M18.6 34.3l2.6 8.4a1.8 1.8 0 0 0 1.7 1.3h2.7a1.1 1.1 0 0 0 1-1.4l-2.2-8.3z" fill="#FFE6D6"/><path d="M15.2 24.6h5.6l14.6-8.4c.8-.5 1.8.1 1.8 1v25.6c0 .9-1 1.5-1.8 1l-14.6-8.4h-5.6a2.4 2.4 0 0 1-2.4-2.4v-6a2.4 2.4 0 0 1 2.4-2.4z" fill="url(#@p)"/><ellipse cx="37" cy="30" rx="2.6" ry="12.4" fill="#FFC2D3"/><ellipse cx="17" cy="27" rx="2.2" ry="1.1" fill="#fff"/><path d="M42.2 24.4a8.2 8.2 0 0 1 0 11.2" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path class="d" d="M46.4 20.4a14 14 0 0 1 0 19.2" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="2.4" stroke-linecap="round"/><path class="d" d="M47.6 15.6c-2.6-1.6-2.4-4.6-.2-6.8.2 1.4 1 2 1.8 2.2.4-1 .2-2-.3-2.8 2.8 1.2 3.9 4.6 1.9 6.9-.9 1-2.2 1.2-3.2.5z" fill="#FFF0A8"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
     xhs: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FF9DAA"/><stop offset="1" stop-color="#EC2347"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="29" cy="49" rx="11" ry="2.4" fill="#6e0a1e" opacity=".22"/><path d="M36 43v8.6l2.5-2 2.5 2V43z" fill="#FFD36B"/><rect x="17" y="11.5" width="26" height="34" rx="4.5" fill="url(#@p)"/><path d="M21.5 11.5h-0a4.5 4.5 0 0 0-4.5 4.5v25a4.5 4.5 0 0 0 4.5 4.5z" fill="#FBD2DA"/><rect class="d" x="41" y="15" width="1.4" height="27" rx=".7" fill="#F4DCE2"/><rect x="25.5" y="22.5" width="12" height="2.6" rx="1.3" fill="#F2A7B8"/><rect x="25.5" y="28.2" width="12" height="2.6" rx="1.3" fill="#F7CAD5"/><rect x="25.5" y="33.9" width="8" height="2.6" rx="1.3" fill="#F7CAD5"/><ellipse cx="25" cy="15.6" rx="3" ry="1.3" fill="#fff" opacity=".9"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
     ins: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFC27A"/><stop offset="1" stop-color="#B74ACB"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient><radialGradient id="@l" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#FFB38A"/><stop offset=".55" stop-color="#E0559C"/><stop offset="1" stop-color="#6E3FB8"/></radialGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="30" cy="48" rx="13" ry="2.4" fill="#4a1050" opacity=".22"/><rect x="17" y="15" width="9.5" height="6" rx="2.2" fill="#F4E6F0"/><rect x="12.5" y="18.5" width="35" height="26" rx="8" fill="url(#@p)"/><circle cx="30" cy="32" r="9.6" fill="#F7D9EA"/><circle cx="30" cy="32" r="7.2" fill="url(#@l)"/><circle cx="27.4" cy="29.4" r="2.1" fill="#fff" opacity=".9"/><circle class="d" cx="32.4" cy="34.6" r=".9" fill="#fff" opacity=".7"/><circle cx="41.6" cy="24.4" r="2" fill="#FFD36B"/><ellipse cx="17.6" cy="22.4" rx="2.6" ry="1.2" fill="#fff"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
-    forum: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#A9CFF0"/><stop offset="1" stop-color="#4677A8"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="30" cy="48" rx="13" ry="2.4" fill="#173a5c" opacity=".22"/><rect x="13" y="16" width="25" height="24" rx="4" fill="#D9E9F8" transform="rotate(-8 25 28)"/><rect x="20" y="19" width="27" height="25.5" rx="4.5" fill="url(#@p)"/><rect x="24.5" y="27" width="15" height="2.6" rx="1.3" fill="#9DBADB"/><rect x="24.5" y="32.2" width="18" height="2.6" rx="1.3" fill="#C2D6EB"/><rect class="d" x="24.5" y="37.4" width="11" height="2.6" rx="1.3" fill="#C2D6EB"/><circle cx="33.5" cy="20.6" r="3.1" fill="#F2794F"/><circle cx="32.6" cy="19.7" r=".9" fill="#fff" opacity=".85"/><ellipse cx="23.6" cy="21.8" rx="2.4" ry="1" fill="#fff"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>'
+    forum: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#A9CFF0"/><stop offset="1" stop-color="#4677A8"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="30" cy="48" rx="13" ry="2.4" fill="#173a5c" opacity=".22"/><rect x="13" y="16" width="25" height="24" rx="4" fill="#D9E9F8" transform="rotate(-8 25 28)"/><rect x="20" y="19" width="27" height="25.5" rx="4.5" fill="url(#@p)"/><rect x="24.5" y="27" width="15" height="2.6" rx="1.3" fill="#9DBADB"/><rect x="24.5" y="32.2" width="18" height="2.6" rx="1.3" fill="#C2D6EB"/><rect class="d" x="24.5" y="37.4" width="11" height="2.6" rx="1.3" fill="#C2D6EB"/><circle cx="33.5" cy="20.6" r="3.1" fill="#F2794F"/><circle cx="32.6" cy="19.7" r=".9" fill="#fff" opacity=".85"/><ellipse cx="23.6" cy="21.8" rx="2.4" ry="1" fill="#fff"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>',
+    // 超话（12-05）：星光紫底，一根应援棒（灯头里一颗心）+ 两三点星光
+    fan: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#D9C9FF"/><stop offset="1" stop-color="#7650E6"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#EDE6FB"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="31" cy="50" rx="12" ry="2.4" fill="#2e1470" opacity=".22"/><g transform="rotate(-16 30 32)"><rect x="27" y="31" width="6.5" height="18" rx="3.2" fill="url(#@p)"/><rect x="25.4" y="29.6" width="9.7" height="4.2" rx="2.1" fill="#CDBDF6"/><circle cx="30.25" cy="19.5" r="11.2" fill="url(#@p)"/><path d="M30.25 26.2s-7.2-4.4-7.2-9.4a4 4 0 0 1 7.2-2.4 4 4 0 0 1 7.2 2.4c0 5-7.2 9.4-7.2 9.4z" fill="url(#@h)"/><ellipse cx="26.6" cy="15.4" rx="2" ry="1" fill="#fff" opacity=".9"/></g><path d="M46.5 10l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z" fill="#FFE27A"/><path class="d" d="M13 36.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="#fff" opacity=".9"/><circle class="d" cx="47" cy="38" r="1.4" fill="#fff" opacity=".8"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>'
   };
   function fdAv(name, me, cls, pid) {
     if (me && pid) { var m = fdMe(pid); return fdMeAv(m.nm, m.av, cls); }   // 12-03：她自己的：现在的网名的第一个字 + 头像
@@ -6919,7 +6984,7 @@
   }
   function fdEmpty(pid) {
     var a = FEED_APPS[pid];
-    return '<div class="fd-card fd-empty"><i style="background:' + a.color + '">' + FD_ICONS[pid] + '</i><b>' + esc(a.name) + '还空着</b><p>' + esc(a.empty) + '</p>' +
+    return '<div class="fd-card fd-empty"><i style="background:' + a.color + '">' + FD_ICONS[pid] + '</i><b>' + esc(a.name) + '还空着</b><p>' + esc(a.idol ? String(a.empty).replace('TA', fdIdol().label) : a.empty) + '</p>' +
       '<button class="fd-btn" data-fd="refresh">刷新看看</button></div>';
   }
   function fdHotHtml(hot) {
@@ -6935,7 +7000,7 @@
   function fdCmList(pid, p) {
     var a = FEED_APPS[pid];
     if (!p.cm.length) return '';
-    return '<div class="fd-card fd-cms"><div class="fd-ch">' + a.cmWord + ' ' + p.cm.length + '</div>' + p.cm.map(function (c) {
+    return '<div class="fd-card fd-cms"><div class="fd-ch">' + a.cmWord + ' ' + fdNum(fdCmN(p)) + (p.cn ? '<span>按热度</span>' : '') + '</div>' + p.cm.map(function (c) {
       var op = c.me ? p.me : (!p.me && c.au === p.au);
       return '<div class="fd-cm">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn">' + esc(fdAu(pid, c)) + (op ? '<span class="fd-op">作者</span>' : '') + '</div>' +
         '<div class="fd-ct">' + fdRich(pid, c.tx) + '</div><div class="fd-tm">' + esc(fdWhen(c)) + (c.wait ? ' · 等回复' : '') + '</div></div></div>';
@@ -6951,7 +7016,7 @@
     return '<div class="fd-card fd-wb"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' + fdHead(p, '', pid) +
       (p.tx ? '<div class="fd-tx' + (full ? '' : ' clamp') + '">' + fdRich(pid, p.tx) + '</div>' : '') +
       (p.img ? fdImg(p.id, p.img, '') : '') +
-      '<div class="fd-ft"><span>' + FD_IC.rp + '<em>' + fdNum(rp) + '</em></span><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + p.cm.length + '</em></span>' + fdLikeBtn(p) + '</div></div>';
+      '<div class="fd-ft"><span>' + FD_IC.rp + '<em>' + fdNum(rp) + '</em></span><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
   }
   // ─── 小红书：双列卡片（左右交替排，像瀑布流） ───
   function fdXhsCover(p, cls) { return p.img ? fdImg(p.id, p.img, cls) : fdImg(p.id, '', cls, p.ti || p.tx); }
@@ -6969,12 +7034,12 @@
     return '<div class="fd-xcover">' + fdXhsCover(p, 'cv r1') + '</div>' +
       '<div class="fd-card fd-xd">' + fdHead(p, '', pid) + (p.ti ? '<div class="fd-xh">' + esc(p.ti) + '</div>' : '') +
       (p.tx ? '<div class="fd-tx">' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p) +
-      '<div class="fd-ft">' + fdLikeBtn(p) + '<span>' + FD_IC.star + '<em>' + fdNum(fav) + '</em></span><span data-fd="focus">' + FD_IC.cm + '<em>' + p.cm.length + '</em></span></div></div>' +
+      '<div class="fd-ft">' + fdLikeBtn(p) + '<span>' + FD_IC.star + '<em>' + fdNum(fav) + '</em></span><span data-fd="focus">' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span></div></div>' +
       fdCmList(pid, p);
   }
   // ─── Instagram：单列大方图 ───
   function fdInsCard(pid, p, full) {
-    var n = p.cm.length;
+    var n = fdCmN(p);
     var h = '<div class="fd-ig"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' +
       '<div class="fd-hd"><span class="fd-ring">' + fdAv(p.au, p.me, '', pid) + '</span><div class="fd-nm">' + esc(fdAu(pid, p)) + '</div><span class="fd-dots">···</span></div>' +
       '<div class="fd-sqw"' + (full ? ' data-dbl="' + esc(p.id) + '"' : '') + '>' + (p.img ? fdImg(p.id, p.img, 'sq') : fdImg(p.id, '', 'sq', p.tx || fdAu(pid, p))) + '</div>' +
@@ -6982,7 +7047,7 @@
       '<div class="fd-lks"><em data-lkn="' + esc(p.id) + '" data-base="' + p.lk + '">' + fdNum(p.lk + (p.liked ? 1 : 0)) + '</em> 赞</div>' +
       (p.tx ? '<div class="fd-cap' + (full ? '' : ' clamp') + '"><b>' + esc(fdAu(pid, p)) + '</b> ' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p);
     if (!full) {
-      if (n) h += '<div class="fd-more">查看全部 ' + n + ' 条评论</div>';
+      if (n) h += '<div class="fd-more">查看全部 ' + fdNum(n) + ' 条评论</div>';
       h += p.cm.slice(-2).map(function (c) { return '<div class="fd-pc"><b>' + esc(fdAu(pid, c)) + '</b> ' + fdRich(pid, c.tx) + '</div>'; }).join('');
     }
     return h + '<div class="fd-tm fd-igt">' + esc(fdWhen(p)) + '</div></div>';
@@ -7012,17 +7077,102 @@
     });
     return h;
   }
+  // ─── 超话：顶上一块被粉的人的头图（名字、帖子数、粉丝数、签到）+ 分区 + 单列帖子 ───
+  //   网名后面挂粉丝等级牌（按网名定，不用 AI 写）；本尊发的帖子金边、牌子写「本尊」；配图卡角上一行「@网名 · 禁二改」（站姐出图的样子）。4a 给的界面意见：粉丝App-起名和界面-4a的回答.md
+  var FD_FANTAB = '';           // 分区：'' ＝全部
+  var FD_IDOLPICK = false;      // 「被粉的人」那一排开着没有
+  function fdFanSelf(o) {       // 这一条是不是被粉的人本人发的
+    var d = fdIdol();
+    if (o.me) return d.mode === 'me';
+    if (d.mode === 'me') return false;
+    var c = contactByName(o.au); if (!c) return false;
+    return d.mode === 'auto' || c.name === d.name;
+  }
+  function fdFanBadge(name, self) {
+    if (self) return '<span class="fd-fb self">本尊</span>';
+    var h = fdHash('lv' + name), lv = 1 + h % 7 + (h >>> 5) % 7 + (h >>> 11) % 7;       // 1～19，中间多两头少
+    var t = lv >= 16 ? ['骨灰粉', 'l4'] : lv >= 11 ? ['元老', 'l3'] : lv >= 6 ? ['铁粉', 'l2'] : ['新粉', 'l1'];
+    return '<span class="fd-fb ' + t[1] + '"><i>Lv.' + lv + '</i>' + t[0] + '</span>';
+  }
+  function fdFanImg(p, nm) {
+    var h = fdImg(p.id, p.img, 'fan');
+    return h.slice(0, -6) + '<em class="fd-wm">@' + esc(fdOneLine(nm, 10)) + ' · 禁二改</em></div>';
+  }
+  function fdFanTop(pid) {
+    var a = FEED_APPS[pid], d = fdIdol(), f = phoneData().feed_fan || {}, sg = f.sign && typeof f.sign === 'object' ? f.sign : null;
+    var seed = d.mode + ':' + d.label, signed = !!(sg && sg.d === fdToday()), n = fdData(pid).posts.length;
+    var pic = '';
+    var cu = typeof catUrl === 'function' ? catUrl : function () { return ''; };
+    if (d.mode === 'me') { var me = fdMe(pid); pic = me.av ? cu(me.av) : ''; }
+    else if (d.c) pic = cu(d.c.avatar);
+    else if (d.mode === 'auto') pic = safeUrl(coverPath());
+    var av = '<i class="fd-fav"' + (pic ? ' style="background-image:url(\'' + esc(pic) + '\')"' : '') + '>' + (pic ? '' : esc((String(d.label).match(/[A-Za-z0-9一-龥]/) || ['★'])[0])) + '</i>';
+    var who = d.mode === 'me' ? '我' : d.mode === 'auto' ? '卡的主角' : d.name;
+    var h = '<div class="fd-ftop2"><div class="fd-fbg"></div>' + av +
+      '<div class="fd-fid"><b>' + esc(fdOneLine(d.label, 12)) + '<span>超话</span></b>' +
+      '<div class="fd-fst">帖子 ' + fdNum(fdLog(seed, 'tz', 800, 600000) + n) + '<i></i>粉丝 ' + fdNum(fdLog(seed, 'fs', 3000, 2600000)) + '</div>' +
+      '<span class="fd-fwho" data-fd="idol">被粉的人：' + esc(who) + ' ▾</span></div>' +
+      '<span class="fd-sign' + (signed ? ' on' : '') + '" data-fd="sign">' + (signed ? '已签到 · ' + (+sg.n || 1) + '天' : '签到') + '</span></div>';
+    if (FD_IDOLPICK) {
+      var opts = [['', '卡的主角'], ['@me', '我']].concat(allContacts().slice(0, 14).map(function (c) { return [c.name, c.name]; })), cur = fdIdolRaw();
+      h += '<div class="fd-card fd-fpick"><p>这个超话粉的是谁（只管这个聊天）</p><div class="tk-pills">' + opts.map(function (o) {
+        return '<span class="tk-pill' + (o[0] === cur || (!cur && !o[0]) ? ' on' : '') + '" data-fd="idolset" data-id="' + esc(o[0]) + '">' + esc(o[1]) + '</span>';
+      }).join('') + '</div></div>';
+    }
+    h += '<div class="fd-ftabs">' + [''].concat(a.boards).map(function (b) {
+      return '<span class="' + (b === FD_FANTAB ? 'on' : '') + '" data-fd="tab" data-id="' + esc(b) + '">' + esc(b || '全部') + '</span>';
+    }).join('') + '</div>';
+    return h;
+  }
+  function fdFanSign(pid) {
+    var today = fdToday(), d = fdIdol(), base = 3 + fdHash('sg' + d.label) % 60;
+    Promise.resolve(fdSave(pid, function (f) {
+      var s = f.sign && typeof f.sign === 'object' ? f.sign : null; if (s && s.d === today) return;
+      f.sign = { d: today, n: (s ? (+s.n || base) : base) + 1 };
+    })).then(fdRedraw, fdRedraw);
+  }
+  function fdFanSetIdol(pid, v) {
+    v = String(v || '');
+    if (v && v !== '@me' && !contactByName(v)) return;
+    FD_IDOLPICK = false;
+    Promise.resolve(fdSave(pid, function (f) { f.idol = v; })).then(fdRedraw, fdRedraw);
+  }
+  function fdFanCard(pid, p, full) {
+    var self = fdFanSelf(p), nm = fdAu(pid, p);
+    var h = '<div class="fd-card fd-fp' + (self ? ' self' : '') + '"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' +
+      '<div class="fd-hd">' + fdAv(p.au, p.me, '', pid) + '<div class="fd-who"><div class="fd-nm">' + esc(nm) + (p.me ? '<span class="fd-me">我</span>' : '') + fdFanBadge(nm, self) + '</div>' +
+      '<div class="fd-tm">' + esc(fdWhen(p)) + '</div></div>' + (p.bd ? '<span class="fd-fz">' + esc(p.bd) + '</span>' : '') + '</div>' +
+      (p.ti ? '<div class="fd-ftt">' + esc(p.ti) + '</div>' : '') +
+      (p.tx ? '<div class="fd-tx' + (full ? '' : ' clamp') + '">' + fdRich(pid, p.tx) + '</div>' : '') +
+      (p.img ? fdFanImg(p, nm) : '') + fdTags(pid, p);
+    if (!full && p.cm.length) {
+      h += '<div class="fd-fcm">' + p.cm.slice(0, 2).map(function (c) { return '<p><b>' + esc(fdAu(pid, c)) + '</b>' + esc(fdOneLine(c.tx, 60)) + '</p>'; }).join('') +
+        (fdCmN(p) > 2 ? '<p class="more">共 ' + fdNum(fdCmN(p)) + ' 条评论 ›</p>' : '') + '</div>';
+    }
+    return h + '<div class="fd-ft"><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
+  }
+  function fdFanCms(pid, p) {
+    if (!p.cm.length) return '';
+    return '<div class="fd-card fd-cms"><div class="fd-ch">评论 ' + fdNum(fdCmN(p)) + (p.cn ? '<span>按热度</span>' : '') + '</div>' + p.cm.map(function (c) {
+      var op = c.me ? p.me : (!p.me && c.au === p.au), nm = fdAu(pid, c), self = fdFanSelf(c);
+      return '<div class="fd-cm' + (self ? ' self' : '') + '">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn">' + esc(nm) +
+        (op ? '<span class="fd-op">楼主</span>' : '') + fdFanBadge(nm, self) + '</div>' +
+        '<div class="fd-ct">' + fdRich(pid, c.tx) + '</div><div class="fd-tm">' + esc(fdWhen(c)) + (c.wait ? ' · 等回复' : '') + '</div></div></div>';
+    }).join('') + '</div>';
+  }
   var FD_LIST = {
     weibo: function (pid, ps) { return ps.map(function (p) { return fdWeiboCard(pid, p, false); }).join(''); },
     xhs: fdXhsList,
     ins: function (pid, ps) { return ps.map(function (p) { return fdInsCard(pid, p, false); }).join(''); },
-    forum: fdForumList
+    forum: fdForumList,
+    fan: function (pid, ps) { return ps.map(function (p) { return fdFanCard(pid, p, false); }).join(''); }
   };
   var FD_VIEW = {
     weibo: function (pid, p) { return fdWeiboCard(pid, p, true) + fdCmList(pid, p); },
     xhs: fdXhsView,
     ins: function (pid, p) { return fdInsCard(pid, p, true) + fdCmList(pid, p); },
-    forum: fdForumView
+    forum: fdForumView,
+    fan: function (pid, p) { return fdFanCard(pid, p, true) + fdFanCms(pid, p); }
   };
 
   // ─── 点击：整屏一个监听，看 data-fd ───
@@ -7034,6 +7184,10 @@
     else if (act === 'me-av') fdMeMode(pid, el);
     else if (act === 'me-save') fdMeSave(pid);
     else if (act === 'refresh') fdRefresh(pid);
+    else if (act === 'sign') fdFanSign(pid);                            // 12-05 超话：签到 / 分区 / 被粉的人
+    else if (act === 'tab') { FD_FANTAB = id; fdRedraw(); }
+    else if (act === 'idol') { FD_IDOLPICK = !FD_IDOLPICK; fdRedraw(); }
+    else if (act === 'idolset') fdFanSetIdol(pid, id);
     else if (act === 'open') { var w = $('fd-wrap'); if (w) FD_SCROLL[pid] = w.scrollTop; showScreen('feedpost', pid + ':' + id); }
     else if (act === 'like') fdLike(pid, id);
     else if (act === 'retry') fdRetry(pid, postId);
@@ -7079,10 +7233,13 @@
       fdNav(a.name, 'desk', fdMeBtn(pid) + '<div class="tk-gear fd-nb" data-fd="new" title="发' + a.postWord + '">✎</div>' +
         '<div class="tk-gear fd-nb' + (busy ? ' on' : '') + '" data-fd="refresh" title="刷新">↻</div>') +
       '<div class="fd-wrap" id="' + NS + '-fd-wrap">';
+    if (pid === 'fan') h += fdFanTop(pid);
     if (busy) h += fdState('正在刷新' + a.name + '…', 'busy');
     else if (fail) h += fdState(fail, 'bad', 'retry', '再试一次');
     if (a.hot && f.hot.length) h += fdHotHtml(f.hot);
-    if (f.posts.length) h += FD_LIST[pid](pid, f.posts);
+    var ps = pid === 'fan' && FD_FANTAB ? f.posts.filter(function (p) { return p.bd === FD_FANTAB; }) : f.posts;
+    if (ps.length) h += FD_LIST[pid](pid, ps);
+    else if (f.posts.length) h += fdState('「' + FD_FANTAB + '」里还没有帖子。', 'wait');
     else if (!busy && !fail) h += fdEmpty(pid);
     h += '</div></div>';
     body().innerHTML = h;
@@ -7312,9 +7469,51 @@
     P + ' .fd-meta span{white-space:nowrap}', P + ' .fd-mau{min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:110px}',
     P + ' .fd-fn{flex:none;font-size:10.5px;color:var(--ink3)}',
     P + ' .fd-fft{justify-content:flex-end}',
+    // 超话（12-05）：星空头图 + 签到 + 分区 + 白卡片；粉丝等级牌、本尊金边、配图角上的「@网名 · 禁二改」
+    P + ' .fd-ftop2{position:relative;isolation:isolate;overflow:hidden;border-radius:16px;padding:14px 12px 13px;display:flex;align-items:center;gap:11px;color:#fff;min-height:84px;box-shadow:0 4px 14px rgba(70,40,160,.28)}',
+    P + ' .fd-fbg{position:absolute;inset:0;z-index:-1;background:',
+    'radial-gradient(1.3px 1.3px at 12% 22%,#fff 50%,transparent 52%),radial-gradient(1px 1px at 31% 70%,#fff 50%,transparent 52%),radial-gradient(1.5px 1.5px at 58% 18%,#fff 50%,transparent 52%),',
+    'radial-gradient(1px 1px at 72% 62%,rgba(255,255,255,.8) 50%,transparent 52%),radial-gradient(1.2px 1.2px at 90% 34%,#fff 50%,transparent 52%),radial-gradient(1px 1px at 46% 88%,rgba(255,255,255,.7) 50%,transparent 52%),',
+    'radial-gradient(circle at 88% -10%,rgba(255,170,225,.55),transparent 55%),radial-gradient(circle at 0% 120%,rgba(120,200,255,.35),transparent 50%),linear-gradient(135deg,#2A1A5E 0%,#4E33B5 52%,#8F63EE 100%)}',
+    P + ' .fd-fav{flex:none;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;font-style:normal;color:#fff;',
+    'background:#B39BFF center/cover no-repeat;border:2.5px solid rgba(255,255,255,.92);box-shadow:0 0 0 2px rgba(200,170,255,.55),0 0 16px rgba(210,180,255,.75)}',
+    P + ' .fd-fid{flex:1;min-width:0}',
+    P + ' .fd-fid b{display:block;font-size:16.5px;font-weight:800;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 6px rgba(40,10,90,.35)}',
+    P + ' .fd-fid b span{margin-left:4px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.22);font-size:10.5px;font-weight:600;vertical-align:2px}',
+    P + ' .fd-fst{font-size:10.5px;opacity:.88;margin-top:3px;white-space:nowrap}',
+    P + ' .fd-fst i{display:inline-block;width:1px;height:9px;margin:0 7px;background:rgba(255,255,255,.5);vertical-align:-1px}',
+    P + ' .fd-fwho{display:inline-block;margin-top:6px;max-width:100%;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.16);font-size:10.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:top}',
+    P + ' .fd-sign{flex:none;align-self:flex-start;height:27px;padding:0 12px;border-radius:14px;display:flex;align-items:center;font-size:11.5px;font-weight:700;cursor:pointer;color:#4A2600;',
+    'background:linear-gradient(135deg,#FFE07A,#FF9EC6);box-shadow:0 2px 8px rgba(255,160,200,.5);-webkit-tap-highlight-color:transparent}',
+    P + ' .fd-sign.on{background:rgba(255,255,255,.18);color:#fff;font-weight:600;box-shadow:none}',
+    P + ' .fd-sign:active{transform:scale(.95)}',
+    P + ' .fd-fpick p{margin:0 0 7px;font-size:11.5px;color:var(--ink2)}',
+    P + ' .fd-fpick .tk-pill{cursor:pointer}', P + ' .fd-fpick .tk-pill.on{background:var(--fd-acc);border-color:var(--fd-acc);color:#fff}',
+    P + ' .fd-ftabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}', P + ' .fd-ftabs::-webkit-scrollbar{display:none}',
+    P + ' .fd-ftabs span{flex:none;padding:5px 13px;border-radius:14px;font-size:12px;background:rgba(255,255,255,.78);color:var(--ink2);border:1px solid rgba(124,92,240,.14);cursor:pointer}',
+    P + ' .fd-ftabs span.on{background:var(--fd-acc);border-color:var(--fd-acc);color:#fff;font-weight:600;box-shadow:0 2px 7px rgba(124,92,240,.35)}',
+    P + ' .fd-fp{background:#fff;border-radius:14px;border-color:rgba(124,92,240,.10);box-shadow:0 2px 10px rgba(91,59,196,.07);cursor:pointer}',
+    P + ' .fd-fp.self{border:1.5px solid #EBC35C;background:linear-gradient(180deg,#FFF9E8,#fff 45%);box-shadow:0 0 0 3px rgba(255,214,107,.22),0 4px 16px rgba(233,180,60,.22)}',
+    P + ' .fd-fb{display:inline-flex;align-items:stretch;margin-left:5px;height:15px;border-radius:8px;overflow:hidden;font-size:9.5px;font-weight:700;line-height:15px;vertical-align:-2px;color:#fff;padding-right:6px}',
+    P + ' .fd-fb i{font-style:normal;padding:0 4px 0 5px;margin-right:4px;background:rgba(0,0,0,.14)}',
+    P + ' .fd-fb.l1{background:#B3A9DE}', P + ' .fd-fb.l2{background:#8E78EE}',
+    P + ' .fd-fb.l3{background:linear-gradient(90deg,#9768F0,#EE6AB4)}', P + ' .fd-fb.l4{background:linear-gradient(90deg,#FF8A5B,#EE4F8A)}',
+    P + ' .fd-fb.self{background:linear-gradient(90deg,#F3BE45,#EF9137);padding:0 7px;box-shadow:0 0 6px rgba(243,190,69,.6)}',
+    P + ' .fd-fz{flex:none;align-self:flex-start;font-size:10.5px;padding:2px 8px;border-radius:9px;background:rgba(124,92,240,.10);color:var(--fd-acc);font-weight:600}',
+    P + ' .fd-ftt{font-size:14.5px;font-weight:700;line-height:1.45;margin-top:8px;color:var(--ink);word-break:break-word}',
+    P + ' .fd-ftt+.fd-tx{margin-top:4px}',
+    P + ' .fd-img.fan{aspect-ratio:4/3}',
+    P + ' .fd-wm{position:absolute;right:8px;top:7px;font-size:9.5px;font-style:normal;letter-spacing:.02em;color:rgba(255,255,255,.95);text-shadow:0 1px 3px rgba(0,0,0,.4)}',
+    P + ' .fd-fan .fd-tags .fd-tg{display:inline-block;padding:1px 8px;margin:0 4px 4px 0;border-radius:10px;background:rgba(124,92,240,.09)}',
+    P + ' .fd-fcm{margin-top:8px;padding:7px 10px;border-radius:10px;background:#F5F1FF;font-size:12px;line-height:1.6;color:var(--ink)}',
+    P + ' .fd-fcm p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .fd-fcm b{color:var(--fd-acc);font-weight:600}', P + ' .fd-fcm b::after{content:"："}',
+    P + ' .fd-fcm p.more{color:var(--ink3);font-size:11px}',
+    P + ' .fd-cm.self{background:linear-gradient(90deg,rgba(255,214,107,.18),rgba(255,214,107,0));border-radius:8px}',
     // 评论区
     P + ' .fd-cms{padding:8px 12px 4px}',
     P + ' .fd-ch{font-size:12px;font-weight:600;color:var(--ink2);padding-bottom:4px}',
+    P + ' .fd-ch span{margin-left:6px;font-weight:400;font-size:10.5px;color:var(--ink3)}',
     P + ' .fd-cm{display:flex;gap:8px;padding:8px 0;border-top:1px solid var(--line)}',
     P + ' .fd-cb{flex:1;min-width:0}',
     P + ' .fd-cn{font-size:11.5px;font-weight:600;color:var(--ink2)}',
@@ -25050,7 +25249,7 @@
   var EXT_HUB = '__tanukiPhoneExt', EXT_Q = 'TanukiPhoneApps', EXT_PUB = 'TanukiPhone';
   var EXT_ID_RE = /^[a-z][a-z0-9_-]{1,19}$/;
   // 不给作者用的 id：现在自带的 app 和手机自己的几个名字。定死在 v1：以后再加自带的 app 也不会把已经有的卡里的 app 顶掉（手机里本来就隔着 'x_'）
-  var EXT_RESERVED = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'luxury',
+  var EXT_RESERVED = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'luxury',
     'settings', 'ball', 'desk', 'home', 'wallet', 'phone', 'tanuki', 'system', 'app', 'apps', 'wechat', 'whatsapp', 'line', 'icons', 'wizard', 'xapp'];
   var EXT_NAME_MAX = 12, EXT_NOTE_MAX = 60, EXT_TITLE_MAX = 24, EXT_ICON_MAX = 60000, EXT_CSS_MAX = 60000;
   var EXT_DATA_MAX = 65536, EXT_LOCAL_MAX = 200000, EXT_TEXT_MAX = 500, EXT_HAPPEN_MAX = 600, EXT_TOAST_MAX = 140, EXT_CONFIRM_MAX = 200;
