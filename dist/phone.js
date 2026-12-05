@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.16.5';
+  var VERSION = '1.16.6';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -724,22 +724,22 @@
 
   // ─── 设置：存浏览器本地（跟卡/聊天无关） ───
   var CFG_KEY = 'tanuki_phone_cfg';
-  // ball：悬浮球显示不显示（不显示就只用输入栏上的「📱手机」按钮）；fold：写进正文的聊天记录折不折叠（true＝玩家选了折叠；默认展开）。这两项对所有卡都一样
-  // foldV：fold 的新说法（正文同步那一轮 Fan 定：「默认不折叠，放末尾，设置里面可以改成折叠」）。以前 saveCfg 存的是整份 cfg，旧默认 fold:true 跟着任何一次改设置
-  //   一起存了下来，分不出是玩家点的还是默认值——所以没有 foldV 的旧设置一律按新默认展开（fold:false），带着 foldV:2 存过以后 fold:true 才当成玩家选了折叠
-  // inline：正文里的来信让写正文的 AI 怎么写（§8b）：false＝末尾附一段数据（默认）；true＝写在正文里。读正文里的消息行一直开着，和这一项无关
+  // ball：悬浮球显示不显示（不显示就只用输入栏上的「📱手机」按钮）；fold：已经不用了（12-05 起手机聊天记录插进正文一律默认折叠，点开是气泡）。这两项对所有卡都一样
+  // inline：剧情里来的消息让写正文的 AI 怎么写（§8b）：true＝正文穿插气泡；false＝末尾附一段数据（收下剪掉，只剩测试在用）
+  // 12-05 Fan：「正文气泡，只在手机聊天的时候在文末可折叠的挂上去算是插入正文」「有必要这个设置吗，真的会有人关掉吗」「这个留着干嘛」
+  //   → 正文穿插气泡一直开（inline 永远 true），手机聊天记录插进正文一律默认折叠、点开是气泡；设置里这两项拿掉了，旧设置里存的值读进来不算
   // cardAuto：人物小卡跟着剧情阶段自动更新（§8d；关了只亮小点，玩家自己点「更新小卡」）
   // plotN：最近几楼读原文（§8s）；plotOld：更早的剧情也读摘要 / 记忆表格 / 酒馆总结（默认开）
   // plotV：12-02 起默认从 8 楼改成 12 楼（Fan：「手机读多少主线太少了，多一点」）。老设置里存着 8（旧默认）的读进来当 12，4 当 8，别的照旧
   var PLOTN_CHOICES = [8, 12, 20, 30], PLOTN_DEFAULT = 12;
-  var DEFAULT_CFG = { apiurl: '', key: '', model: '', source: 'openai', temperature: 1.1, inject: true, floor: true, sync: true, preset: false, plotN: PLOTN_DEFAULT, plotV: 2, plotOld: true, ball: true, fold: false, foldV: 2, inline: false, cardAuto: true };
+  var DEFAULT_CFG = { apiurl: '', key: '', model: '', source: 'openai', temperature: 1.1, inject: true, floor: true, sync: true, preset: false, plotN: PLOTN_DEFAULT, plotV: 2, plotOld: true, ball: true, fold: false, inline: true, cardAuto: true };
   function loadCfg() {
     try {
       var raw = VIEW.localStorage.getItem(CFG_KEY);
       if (raw) {
         var o = JSON.parse(raw) || {};
         if (o.plotV !== 2) { var pn = parseInt(o.plotN, 10); o.plotN = !(pn > 0) || pn === 8 ? PLOTN_DEFAULT : Math.max(8, pn); o.plotV = 2; }
-        if (o.foldV !== 2) { o.fold = false; o.foldV = 2; }          // 旧设置里的 fold:true 多半是旧默认值，按新默认展开（见上面 foldV）
+        o.fold = false; o.inline = true;                            // 这两项不再能选（见上面 12-05）
         return Object.assign({}, DEFAULT_CFG, o);
       }
     } catch (e) {}
@@ -4491,7 +4491,7 @@
   function rptApps() {
     var on = function (v) { return v !== false; }, o = {};
     o.apps = enabledApps(); o.chat = chatAppName();
-    o.switches = { '悬浮球': on(cfg.ball), '写入正文': on(cfg.floor), '正文里折叠': cfg.fold === true, '让正文知道': on(cfg.inject), '正文消息写入手机': on(cfg.sync), '来信写在正文里': cfg.inline === true,
+    o.switches = { '悬浮球': on(cfg.ball), '写入正文': on(cfg.floor), '让正文知道': on(cfg.inject), '正文消息写入手机': on(cfg.sync), 
       '人物小卡自动更新': on(cfg.cardAuto), '更早的剧情读摘要': on(cfg.plotOld) };
     o.plotN = plotN(); o.prompt = cfg.preset === true ? '跟着预设' : '手机自带';
     try { o.wallet = walletOn(); } catch (e) {}
@@ -4737,7 +4737,6 @@
   var FAQ = [
     ['为什么第一次给 TA 发消息慢一点？', ['第一次和一个人聊，手机先用酒馆现在接的 AI 把卡里关于 TA 的设定读一遍，记成这个聊天里的「人物小卡」，然后才回，所以多消耗 1 次回复。', '之后就不用再读了；剧情走到新阶段时，下次给 TA 发消息会顺便重读。']],
     ['手机上的时间为什么和剧情对不上？', ['手机的钟跟着剧情走：先看最后一楼正文里写的时间（没写就往前找，最多 12 楼），再看剧情数值里叫「时间 / 日期」的那几项，都没有才用你电脑上的时间。', '卡没在正文里写时间、剧情数值里也没有时间，手机就显示现实时间。']],
-    ['正文里多出一小段数据怎么办？', ['那是 AI 写给手机的消息：回复末尾的一小段 <phone_inbox>，手机收下消息后会把它剪掉；剪不了的时候，手机在屏幕上把它藏起来，原文还在。', '想让消息直接写在剧情里：设置 → 正文联动 →「正文里的消息怎么写」选「写在正文里」。都不想要：把「正文消息写入手机」关掉。手机只剪它自己那一小段，正文别的字一个不动。']],
     ['AI 不肯写怎么办？', ['AI 不肯写时，手机会用你现在的预设再问一次；还是不肯，就弹出 AI 的原话，点「把这个报给作者」或者「复制」发给作者，能帮我们修。最近 10 条在 设置 → 关于 →「AI 拒绝记录」。', '也可以换个 AI，或者在设置里给手机填一套专用 API。']],
     ['换了开场白 / 新开聊天，联系人还在吗？', ['在。通讯录、群、手机的样子是整张卡的；聊天记录、钱包、人物小卡跟着每一个聊天，各是各的。']],
     ['我是作者，想给自己的卡配手机', ['先把狸猫机放进你这张卡的角色脚本（导入在线版，再打开开关），然后照设置最上面的「作者向导」一步一步配，写进卡里，导出卡。玩家导入就有手机，什么都不用另外装。'], 'wiz'],
@@ -20489,7 +20488,7 @@
         wizEntryHtml() +
         authorCardHtml() +
         '<div class="tk-card"><h3>悬浮球</h3>' +
-          '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机；剧情里来的消息也跟着改成写在正文里（下面「正文联动」那一项），不开手机也看得见。这一项对所有卡都一样。</p>' +
+          '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机；剧情里来的消息一直画成正文里的气泡，不开手机也看得见。这一项对所有卡都一样。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.ball !== false ? ' on' : '') + '" id="' + NS + '-ball-on">显示</span><span class="tk-pill' + (c.ball === false ? ' on' : '') + '" id="' + NS + '-ball-off">不显示，只用「' + esc(BTN) + '」按钮</span></div>' +
         '</div>' +
         phoneCardHtml() +
@@ -20520,16 +20519,12 @@
           '<div class="tk-pills"><span class="tk-pill' + (c.plotOld !== false ? ' on' : '') + '" id="' + NS + '-po-on">开</span><span class="tk-pill' + (c.plotOld === false ? ' on' : '') + '" id="' + NS + '-po-off">关，只读最近几楼</span></div>' +
         '</div>' +
         '<div class="tk-card' + foldCls('link') + '">' + foldHead('link', '正文联动', '手机里的聊天怎么进正文、正文里的消息怎么进手机。默认就是最稳的搭配，一般不用动。') +
-          '<p><b>写入正文</b>：对方回完，这段聊天记录以气泡形式写入上一楼正文，你和 AI 都看得见（UWU 老师的方案）。</p>' +
-          '<div class="tk-pills"><span class="tk-pill' + (c.floor !== false ? ' on' : '') + '" id="' + NS + '-fl-on">写入正文</span><span class="tk-pill' + (c.floor === false ? ' on' : '') + '" id="' + NS + '-fl-off">不写</span></div>' +
-          '<p><b>正文里的聊天记录</b>：默认展开成气泡，放在那一楼的末尾。嫌占地方可以改成折叠，收成一行，点开才是气泡。正文里的原文不变。</p>' +
-          '<div class="tk-pills"><span class="tk-pill' + (c.fold !== true ? ' on' : '') + '" id="' + NS + '-fo-off">展开</span><span class="tk-pill' + (c.fold === true ? ' on' : '') + '" id="' + NS + '-fo-on">折叠</span></div>' +
+          '<p><b>插入正文</b>：你在手机里和人聊完，这段聊天挂在上一楼末尾，默认折成一行，点开是气泡，你和 AI 都看得见（UWU 老师的方案）。剧情里别人发来的消息一直是穿插在正文里的气泡，和这一项无关。</p>' +
+          '<div class="tk-pills"><span class="tk-pill' + (c.floor !== false ? ' on' : '') + '" id="' + NS + '-fl-on">插入正文</span><span class="tk-pill' + (c.floor === false ? ' on' : '') + '" id="' + NS + '-fl-off">不插入</span></div>' +
           '<p><b>悄悄告诉正文</b>：另外再把最近几条静默塞进上下文（带「仅当事人知晓」框），玩家看不见、AI 记得住。两个都开最稳。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.inject !== false ? ' on' : '') + '" id="' + NS + '-inj-on">让正文知道</span><span class="tk-pill' + (c.inject === false ? ' on' : '') + '" id="' + NS + '-inj-off">不告诉</span></div>' +
           '<p><b>正文消息写入手机</b>：剧情里有人给你发消息，手机里也收得到。正文里写成一行一条的手机消息（作者写在开场白里的、卡自己带手机格式的）也一样收进来，正文里的字不动。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.sync !== false ? ' on' : '') + '" id="' + NS + '-sy-on">收进手机</span><span class="tk-pill' + (c.sync === false ? ' on' : '') + '" id="' + NS + '-sy-off">不收</span></div>' +
-          '<p><b>正文里的消息怎么写</b>：手机让写正文的 AI 怎么写这些消息。末尾附一段数据：写在回复最后，手机收下以后剪掉。写在正文里：一条一行，写在剧情里收到它的地方，手机在正文里把它画成气泡，一直看得见。</p>' +
-          '<div class="tk-pills"><span class="tk-pill' + (c.inline !== true ? ' on' : '') + '" id="' + NS + '-il-off">末尾附一段数据</span><span class="tk-pill' + (c.inline === true ? ' on' : '') + '" id="' + NS + '-il-on">写在正文里</span></div>' +
           '<p><b>人物小卡跟着剧情阶段自动更新</b>：第一次给一个人发消息时，手机用酒馆现在接的 AI 把 TA 的设定读一遍、记成小卡。剧情数值走到下一个阶段、或者世界书里关于 TA 的设定变了，下次给 TA 发消息时顺便重读。关了就只在 TA 旁边亮个小点，你自己去小卡里点「更新」。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.cardAuto !== false ? ' on' : '') + '" id="' + NS + '-ca-on">开</span><span class="tk-pill' + (c.cardAuto === false ? ' on' : '') + '" id="' + NS + '-ca-off">关</span></div>' +
         '</div>' +
@@ -20592,13 +20587,7 @@
       });
     });
     $('ball-on').addEventListener('click', function () { var f = readForm(); f.ball = true; saveCfg(f); $('ball-on').classList.add('on'); $('ball-off').classList.remove('on'); applyOff(); });
-    // 关悬浮球时「正文里的消息怎么写」跟着换成「写在正文里」（Fan 12-04）：不开手机也看得见剧情里来的消息。再打开球不换回去
-    $('ball-off').addEventListener('click', function () {
-      var f = readForm(), il = f.inline !== true; f.ball = false; f.inline = true; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff();
-      if (il) { $('il-on').classList.add('on'); $('il-off').classList.remove('on'); refreshSyncRule(); }
-    });
-    $('fo-on').addEventListener('click', function () { var f = readForm(); f.fold = true; saveCfg(f); $('fo-on').classList.add('on'); $('fo-off').classList.remove('on'); setFloorFold(true); });
-    $('fo-off').addEventListener('click', function () { var f = readForm(); f.fold = false; saveCfg(f); $('fo-off').classList.add('on'); $('fo-on').classList.remove('on'); setFloorFold(false); });
+    $('ball-off').addEventListener('click', function () { var f = readForm(); f.ball = false; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff(); });
     $('fl-on').addEventListener('click', function () { var f = readForm(); f.floor = true; saveCfg(f); $('fl-on').classList.add('on'); $('fl-off').classList.remove('on'); });
     $('fl-off').addEventListener('click', function () { var f = readForm(); f.floor = false; saveCfg(f); $('fl-off').classList.add('on'); $('fl-on').classList.remove('on'); });
     $('inj-on').addEventListener('click', function () { var f = readForm(); f.inject = true; saveCfg(f); $('inj-on').classList.add('on'); $('inj-off').classList.remove('on'); refreshInjection(); });
@@ -20613,8 +20602,6 @@
     $('pr-on').addEventListener('click', function () { var f = readForm(); f.preset = true; saveCfg(f); $('pr-on').classList.add('on'); $('pr-off').classList.remove('on'); });
     $('pr-off').addEventListener('click', function () { var f = readForm(); f.preset = false; saveCfg(f); $('pr-off').classList.add('on'); $('pr-on').classList.remove('on'); });
     $('sy-on').addEventListener('click', function () { var f = readForm(); f.sync = true; saveCfg(f); $('sy-on').classList.add('on'); $('sy-off').classList.remove('on'); refreshSyncRule(); });
-    $('il-off').addEventListener('click', function () { var f = readForm(); f.inline = false; saveCfg(f); $('il-off').classList.add('on'); $('il-on').classList.remove('on'); refreshSyncRule(); });
-    $('il-on').addEventListener('click', function () { var f = readForm(); f.inline = true; saveCfg(f); $('il-on').classList.add('on'); $('il-off').classList.remove('on'); refreshSyncRule(); });
     $('sy-off').addEventListener('click', function () { var f = readForm(); f.sync = false; saveCfg(f); $('sy-off').classList.add('on'); $('sy-on').classList.remove('on'); refreshSyncRule(); });
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
@@ -23774,11 +23761,11 @@
     });
     return wrap;
   }
-  // 正文里的气泡默认展开；设置里改成折叠后折成一行「📱 与 X 的私聊 · 6 条 ⌄」，点开是气泡。
+  // 手机聊天插进正文的记录折成一行「📱 与 X 的私聊 · 6 条 ⌄」，点开是气泡（剧情里的穿插气泡不折，不走这里）。
   // 已经换成气泡的块不会再被观察器碰（它只认 <pre><code>），所以玩家点开的那块不会被收回去；楼层重新渲染才回到默认
   function foldBubs(groups, inner) {
     var det = DOC.createElement('details'); det.className = 'tk-bubs-fold'; var fsk = floorSkin(); if (fsk) det.className += ' tk-fl-' + fsk;
-    if (cfg.fold !== true) det.open = true;                // 默认展开；玩家在设置里选了折叠（fold === true）才收成一行
+    // 默认折叠成一行「📱 与 X 的私聊 · 6 条」，点开是气泡（12-05 Fan：「手机的聊天插入正文文末默认折叠」）；设置里没有这一项
     var titles = [], n = 0;
     groups.forEach(function (g) {
       var t = String(g.title || '').replace(/^\s*\d{1,2}:\d{2}\s*·\s*/, '').trim();
@@ -23795,7 +23782,6 @@
     return det;
   }
   // 设置里切「折叠 / 展开」：已经在正文里的块也一起跟着变
-  function setFloorFold(fold) { try { DOC.querySelectorAll('details.tk-bubs-fold').forEach(function (d) { d.open = !fold; }); } catch (e) {} }
   function renderFloorBubbles() {
     try {
       var codes = DOC.querySelectorAll('pre > code');
