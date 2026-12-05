@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.17.1';
+  var VERSION = '1.17.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -20459,6 +20459,12 @@
   }
   function alSaved() { try { var o = JSON.parse(alLs(AL_LS) || 'null'); return o && typeof o === 'object' ? alClean(o) : null; } catch (e) { return null; } }
   function alCfg() { var c = alSaved(); return c && c.key ? c : null; }
+  function alAppOn() { try { return enabledApps().indexOf('album') !== -1 && !phoneOff(); } catch (e) { return false; } }
+  // 没填画图设置的人点了「冲洗」/「📷 拍下来」：打开手机的画图设置，告诉他填好再点一次（12-05 Fan：「没填画图设置的人会提示他去填api 不是吗」）
+  function alNeedCfg(again) {
+    try { if (!isOpen()) setOpen(true); showScreen('albumset'); } catch (e) {}
+    alNote('先填一下画图服务的地址和密钥（只填一次），填好再' + again, 'warning');
+  }
   function alSave(c) { try { VIEW.localStorage.setItem(AL_LS, JSON.stringify(alClean(c))); return true; } catch (e) { return false; } }
 
   // ─── 存档（聊天变量）───
@@ -20622,9 +20628,10 @@
     var a = Math.max(0, i - Math.floor((n - Math.min(sel.length, n)) / 2)), b = Math.min(text.length, a + n);
     return (a > 0 ? '…' : '') + text.slice(a, b) + (b < text.length ? '…' : '');
   }
-  async function alPrompt(sel, fl) {
-    var around = alAround(alFloorText(fl), sel, 2400), me = userName(), looks = alLooks(), ppl = [], seen = {};
-    var hay = sel + '\n' + around;
+  // recv：别人发来的照片（冲洗）{ from: 发照片的人 }；不传 = 正文里选中的一段
+  async function alPrompt(sel, fl, recv) {
+    var around = fl != null && fl !== '' && !isNaN(Number(fl)) ? alAround(alFloorText(fl), sel, 2400) : '', me = userName(), looks = alLooks(), ppl = [], seen = {};
+    var hay = sel + '\n' + around + (recv ? '\n' + recv.from : '');
     (allContacts() || []).forEach(function (c) {
       if (ppl.length >= 5 || !c || seen[c.name]) return;
       var hit = personNames(c).some(function (n) { return n && hay.indexOf(n) !== -1; });
@@ -20641,17 +20648,23 @@
     var mp = ''; try { mp = String(substitudeMacros('{{persona}}') || ''); if (mp.indexOf('{{') !== -1) mp = ''; } catch (e) {}
     lines.push('- ' + me + '（手机的主人）：' + (looks[me] ? '长相已经定好（' + looks[me] + '）' : '长相还没定。设定：' + (mp.replace(/\s+/g, ' ').slice(0, 500) || '（没写，照正文里写的）')));
     Object.keys(looks).forEach(function (n) { if (n !== me && !seen[n] && hay.indexOf(n) !== -1) lines.push('- ' + n + '：长相已经定好（' + looks[n] + '）'); });
-    return me + '在正文里选中了一段，想把这一刻画成一张照片，放进手机相册。\n\n' +
-      '〈选中的这一段〉\n' + sel + '\n\n' +
-      '〈这一段前后的正文〉\n' + around + '\n\n' +
+    return (recv
+      ? recv.from + '用手机给' + me + '发来一张照片，消息里写着照片上的画面。把这张照片画出来，放进' + me + '的手机相册。\n\n〈照片上的画面〉\n' + sel + '\n\n' +
+        (around ? '〈收到照片前后的正文〉\n' + around + '\n\n' : '')
+      : me + '在正文里选中了一段，想把这一刻画成一张照片，放进手机相册。\n\n〈选中的这一段〉\n' + sel + '\n\n' +
+        (around ? '〈这一段前后的正文〉\n' + around + '\n\n' : '')) +
       '〈人物〉\n' + lines.join('\n') + '\n\n' +
       '照下面的样子写五行，每行一样，别的都不用写：\n' +
       '画幅：竖 / 横 / 方，挑一个最合适的\n' +
       '人物：照片里看得见的人的名字，用「、」隔开；画面里没有人就写「无」\n' +
-      '画面：英文 danbooru 风格标签，逗号隔开。先写人数（1girl、1boy、2boys、1girl 1boy、no humans…），再写这一刻的动作、表情、姿势、衣着、地点、光线、镜头远近，最后写一个分级（safe / sensitive / nsfw）。长相不用写，照片里的人都是成年人\n' +
+      '画面：英文 danbooru 风格标签，逗号隔开。先写人数（1girl、1boy、2boys、1girl 1boy、no humans…），再写这一刻的动作、表情、姿势、衣着、地点、光线、镜头远近，最后写一个分级（safe / sensitive / nsfw）。只写照片里拍下来的东西：拍照用的手机、相机界面不在画里。长相不用写，照片里的人都是成年人\n' +
       '长相：名字｜英文标签（发型发色、眼睛、身材、年龄感、常穿的衣服）。只给〈人物〉里写着「长相还没定」、又出现在照片里的人写，一人一行；都定好了就整行不写\n' +
-      '那天：两三句中文，用' + me + '的口气写那天发生了什么，像相册背面手写的一行字';
+      '那天：两三句中文，用' + me + '的口气写' + (recv ? '收到这张照片那天的事' : '那天发生了什么') + '，像相册背面手写的一行字';
   }
+  // 「smartphone photo」这类标签会让模型把相机界面（快门、模式栏、乱码字）画进图里（12-05 真酒馆两次实测）：认出来就剔掉；
+  // 「holding smartphone」这种照片里拍到的东西留着
+  var AL_CAM_RE = /^(?:(?:smart)?phone|cell ?phone|mobile(?: phone)?|iphone|camera|instant|polaroid)\s+(?:photo(?:graph(?:y)?)?|picture|pic|shot|snapshot|camera|screen|ui|interface|view(?:finder)?)$|^(?:viewfinder|screenshot|camera (?:ui|interface|app|overlay|view)|phone (?:ui|screen|frame|interface)|pov photo|photo \(medium\))$/i;
+  function alCamTags(t) { return String(t || '').split(/\s*,\s*/).filter(function (x) { return x && !AL_CAM_RE.test(x.replace(/[()]/g, function (c) { return c; }).trim()); }).join(', '); }
   function alParse(raw) {
     var t = String(raw || '').replace(/```[\w-]*/g, '\n').replace(/\*\*/g, ''), o = { fmt: '竖', who: [], tags: '', looks: {}, note: '' };
     t.split(/\r?\n/).forEach(function (l0) {
@@ -20659,7 +20672,7 @@
       var k = m[1], v = m[2].trim();
       if (k === '画幅') { var f = (v.match(/[竖横方]/) || [])[0]; if (f) o.fmt = f; }
       else if (k === '人物') o.who = /^(无|没有|none)$/i.test(v) ? [] : v.split(/[、,，\/]/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 6);
-      else if (k === '画面') o.tags = v.replace(/[，、]/g, ', ').replace(/\s+/g, ' ').slice(0, 1200);
+      else if (k === '画面') o.tags = alCamTags(v.replace(/[，、]/g, ', ').replace(/\s+/g, ' ')).slice(0, 1200);
       else if (k === '长相') { var p = v.split(/[|｜]/); if (p.length >= 2 && p[0].trim() && p[1].trim()) o.looks[p[0].trim().slice(0, 20)] = p.slice(1).join(', ').replace(/[，、]/g, ', ').trim().slice(0, 400); }
       else if (k === '那天') o.note = (o.note ? o.note + ' ' : '') + v.slice(0, 300);
     });
@@ -20672,18 +20685,19 @@
 
   // ─── 拍一张 ───
   function alNote(msg, kind) { phoneToast(kind || 'info', msg, AL_APP); }
-  function alRerender() { if (isOpen() && /^album/.test(currentScreen)) showScreen(currentScreen, currentChatId); }
-  async function alShoot(sel, fl) {
+  function alRerender() { if (isOpen() && /^album/.test(currentScreen)) showScreen(currentScreen, currentChatId); alRefreshPics(); }
+  async function alShoot(sel, fl, recv) {
     var c = alCfg();
-    if (!c) { alNote('先在 手机 → 设置 → 画图 里填好画图的地址和密钥', 'warning'); return; }
+    if (!c) { alNeedCfg(recv ? '点一次「冲洗」' : '选中那段字点一次「📷 拍下来」'); return; }
     if (_al.busy) { alNote('上一张还在画，等它好了再拍', 'warning'); return; }
     if (generating) { alNote('手机正忙（有人在回消息），等它回完再拍', 'warning'); return; }
     sel = String(sel || '').trim().slice(0, AL_SEL_MAX); if (!sel) return;
     var gen = _al.gen, raw = '';
-    _al.busy = { fl: fl, sel: sel, step: '构图' }; _al.err = ''; generating = true; alRerender();
-    alNote('📷 在构图：先让 AI 把这一段写成画面…');
+    if (recv && alByKey(recv.key)) { alRefreshPics(); return; }   // 已经冲过了（别的地方点过）
+    _al.busy = { fl: fl, sel: sel, step: '构图', key: recv ? recv.key : '' }; _al.err = ''; generating = true; alRerender();
+    alNote(recv ? '📷 在冲洗' + recv.from + '发来的照片…' : '📷 在构图：先让 AI 把这一段写成画面…');
     try {
-      raw = await phoneGenerate(await alPrompt(sel, fl), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + ' · 拍下这一段' });
+      raw = await phoneGenerate(await alPrompt(sel, fl, recv), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + (recv ? ' · 冲洗照片' : ' · 拍下这一段') });
     } catch (e) { raw = ''; _al.err = (e && e.message) || String(e); }
     generating = false;
     if (gen !== _al.gen) return;
@@ -20691,19 +20705,21 @@
     if (!o) {
       _al.busy = null; alRerender();
       if (raw) console.log('[手机·' + AL_APP + '] 没认出画面，AI 原话：\n' + raw);
-      alNote(raw ? 'AI 没照样子写画面，这张没画（没花画图额度）。再选一次试试' : 'AI 没回（' + (_al.err || '接口出错或回来是空的') + '），这张没画', 'error');
+      alNote(raw ? 'AI 没照样子写画面，这张没画（没花画图额度）。' + (recv ? '再点一次「冲洗」试试' : '再选一次试试') : 'AI 没回（' + (_al.err || '接口出错或回来是空的') + '），这张没画', 'error');
       return;
     }
     var looks = Object.assign({}, alLooks(), o.looks);
     var prompt = alFullPrompt(c, o.tags, o.who, looks), neg = c.neg || AL_NEG;
-    var rec = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), at: Date.now(), fl: Number(fl), sel: sel, note: o.note, who: o.who, fmt: o.fmt,
+    var hasFl = fl != null && fl !== '' && !isNaN(Number(fl));
+    var rec = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), at: Date.now(), fl: hasFl ? Number(fl) : null, sel: sel, note: o.note, who: o.who, fmt: o.fmt,
       tags: o.tags, prompt: prompt, d: '', t: '' };
-    try { var ck = clockFromText(alFloorText(fl)); rec.d = ck.m && ck.d ? ck.m + '月' + ck.d + '日' : (stampD() || ''); rec.t = ck.time || ''; } catch (e) {}
+    if (recv) { rec.key = recv.key; rec.from = recv.from; }
+    try { var ck = hasFl ? clockFromText(alFloorText(fl)) : {}; rec.d = ck.m && ck.d ? ck.m + '月' + ck.d + '日' : (stampD() || ''); rec.t = ck.time || ''; } catch (e) {}
     await alRender(rec, c, neg, gen, o.looks);
   }
   // 画 + 存（拍新的、重画都走这里）；newLooks：这一次 AI 新写的长相，画成了才存
   async function alRender(rec, c, neg, gen, newLooks) {
-    _al.busy = { fl: rec.fl, sel: rec.sel, step: '画图', id: rec.id }; alRerender();
+    _al.busy = { fl: rec.fl, sel: rec.sel, step: '画图', id: rec.id, key: rec.key || '' }; alRerender();
     alNote('📷 在画…（公益站一般十来秒，官方 NovelAI 也差不多）');
     var got = null, err = '';
     try { got = await alDraw(c, rec.prompt, neg, AL_SIZE[rec.fmt] || AL_SIZE['竖']); } catch (e) { err = (e && e.message) || String(e); }
@@ -20725,7 +20741,7 @@
     });
     if (old && old.src && old.src !== src) alUnfile(old.src);
     _al.busy = null; alRerender();
-    alNote('进相册了' + (rec.who && rec.who.length ? '：' + rec.who.join('、') : '') + (rec.d ? ' · ' + rec.d : ''), 'success');
+    alNote((rec.key ? '冲好了，也放进相册了' : '进相册了') + (rec.who && rec.who.length ? '：' + rec.who.join('、') : '') + (rec.d ? ' · ' + rec.d : ''), 'success');
   }
   async function alRedraw(id) {
     var p = alFind(id), c = alCfg(); if (!p) return;
@@ -20740,7 +20756,7 @@
     await updatePhone(function (d) { d.album = (Array.isArray(d.album) ? d.album : []).filter(function (x) { return x && x.id !== id; }); });
     if (p.src) alUnfile(p.src);
     if (p.idb) alDbDo('readwrite', function (s) { return s['delete'](p.idb); });
-    showScreen('album');
+    showScreen('album'); alRefreshPics();
   }
   // 回到那一楼：滚到那一楼、闪一下；窄屏先把手机收起来
   function alGoFloor(fl) {
@@ -20795,7 +20811,7 @@
     if (_al.timer) clearTimeout(_al.timer);
     _al.timer = setTimeout(function () {
       _al.timer = 0;
-      if (!_live || !alCfg()) { alCamHide(); return; }
+      if (!_live || !alAppOn()) { alCamHide(); return; }
       var info = alSelInfo(); if (info) alCamShow(info); else alCamHide();
     }, 260);
   }
@@ -20803,14 +20819,80 @@
   function albumArm() {
     if (_al.armed) return; _al.armed = true;
     DOC.addEventListener('selectionchange', alOnSel);
+    DOC.addEventListener('click', alOnPicClick, true);
     var ch = DOC.getElementById('chat'); if (ch) { ch.addEventListener('scroll', alOnScroll, { passive: true }); _al.chatEl = ch; }
   }
   function albumDisarm() {
     if (!_al.armed) return; _al.armed = false;
     DOC.removeEventListener('selectionchange', alOnSel);
+    DOC.removeEventListener('click', alOnPicClick, true);
     if (_al.chatEl) { try { _al.chatEl.removeEventListener('scroll', alOnScroll); } catch (e) {} _al.chatEl = null; }
     if (_al.timer) { clearTimeout(_al.timer); _al.timer = 0; }
     alCamHide();
+  }
+
+  // ─── 冲洗：别人发来的照片（手机聊天里的照片卡片、正文里穿插的「[图片] …」气泡）───
+  //  12-05 Fan：「要冲洗按钮但是不突兀的」。卡片 / 气泡末尾一个很淡的小字「冲洗」，没填画图设置就不出现；
+  //  同一张照片（发照片的人 + 画面那句话）在正文和手机里只冲一次，冲好的在两边都换成照片，点照片打开相册里那一张。
+  function alKey(from, desc) { return 'pic|' + String(from || '').trim() + '|' + strHash(String(desc || '').replace(/\s+/g, '').slice(0, 200)).split('.')[0]; }
+  function alByKey(key) { if (!key) return null; var a = alList(); for (var i = a.length - 1; i >= 0; i--) if (a[i] && a[i].key === key) return a[i]; return null; }
+  function alFillImgs() {   // 只存在 IndexedDB 里的照片：地址要读出来
+    try { DOC.querySelectorAll('img[data-al-fill]').forEach(function (im) { var p = alFind(im.getAttribute('data-al-fill')); im.removeAttribute('data-al-fill'); alSrcOf(p).then(function (s) { if (s) im.src = s; }); }); } catch (e) {}
+  }
+  function alImgTag(p, cls) { return '<img class="' + cls + '" alt="" data-al-open="' + esc(p.id) + '"' + (p.src ? ' src="' + esc(p.src) + '"' : ' data-al-fill="' + esc(p.id) + '"') + '>'; }
+  function alDevBtn(key, from, desc, fl) {
+    var busy = _al.busy && _al.busy.key === key;
+    return '<button type="button" class="al-dev' + (busy ? ' busy' : '') + '" data-al-dev="' + esc(key) + '" data-al-from="' + esc(from) + '" data-al-desc="' + esc(desc) + '"' + (fl != null && fl !== '' ? ' data-al-fl="' + esc(String(fl)) + '"' : '') + ' title="把这张照片画出来">' + (busy ? '冲洗中…' : '冲洗') + '</button>';
+  }
+  // 宿主 msgHtml 的照片气泡（kind 'pic'）：sk = 宿主算好的皮肤 class
+  function albumPicHtml(m, me, sk) {
+    var desc = String(m.text || ''), base = '<div class="tk-bub gm-photo' + sk + '"><i>\u{1F4F7}</i><span>' + esc(desc) + '</span>';
+    if (me) return base + '</div>';
+    var ct = m.sender ? findContact(m.sender) : null, from = String(m.senderName || (ct && ct.name) || m.sender || '').trim();
+    var p = alByKey(alKey(from, desc));
+    if (p) { if (!p.src) setTimeout(alFillImgs, 0); return '<div class="tk-bub gm-photo al-devd' + sk + '">' + alImgTag(p, 'al-pimg') + '<span>' + esc(desc) + '</span></div>'; }
+    if (!from || !alAppOn()) return base + '</div>';
+    return base.replace(/<\/span>$/, '') + alDevBtn(alKey(from, desc), from, desc, m.fl) + '</span></div>';   // 跟在那行字后面，卡片原来的排版不动
+  }
+  // 宿主 buildBubs 的每个正文气泡：「[图片] 画面」那种挂上冲洗 / 换成照片
+  function albumFloorBub(bb, row) {
+    var t = String((row && row.text) || ''); if (t.indexOf('[图片] ') !== 0) return;
+    var who = String(row.who || '').trim(), me = userName();
+    if (!who || who.indexOf(' → ') !== -1 || who === me || who === 'User' || who === '我') return;
+    var ct = contactLoose(who), from = ct ? ct.name : who, desc = t.slice(5).trim(); if (!desc) return;
+    bb.setAttribute('data-al-key', alKey(from, desc)); bb.setAttribute('data-al-from', from); bb.setAttribute('data-al-desc', desc);
+    alDecoBub(bb);
+  }
+  function alDecoBub(bb) {
+    var key = bb.getAttribute('data-al-key'), p = alByKey(key);
+    bb.querySelectorAll('.al-fimg, .al-dev').forEach(function (x) { x.parentNode.removeChild(x); });
+    bb.classList.toggle('al-devd', !!p);
+    if (p) { var w = DOC.createElement('span'); w.innerHTML = alImgTag(p, 'al-fimg'); bb.insertBefore(w.firstChild, bb.firstChild); if (!p.src) alFillImgs(); return; }
+    if (!alAppOn()) return;
+    var w2 = DOC.createElement('span'); w2.innerHTML = alDevBtn(key, bb.getAttribute('data-al-from'), bb.getAttribute('data-al-desc'), null); bb.appendChild(w2.firstChild);
+  }
+  // 冲好 / 开始冲 / 删掉以后：正文里的气泡重挂，手机里开着的聊天重画
+  function alRefreshPics() {
+    try { DOC.querySelectorAll('#chat .bb[data-al-key]').forEach(alDecoBub); } catch (e) {}
+    try { if (isOpen() && (currentScreen === 'chat' || currentScreen === 'group') && DOC.querySelector('#' + NS + '-panel .gm-photo')) showScreen(currentScreen, currentChatId); } catch (e) {}
+  }
+  function alOnPicClick(e) {
+    if (!_live) return;
+    var t = e.target; if (!t || !t.closest) return;
+    var d = t.closest('[data-al-dev]');
+    if (d) {
+      e.preventDefault(); e.stopPropagation();
+      if (d.classList.contains('busy')) return;
+      var mes = d.closest('#chat .mes'), fl = d.getAttribute('data-al-fl') || (mes ? mes.getAttribute('mesid') : '');
+      alShoot(d.getAttribute('data-al-desc'), fl, { from: d.getAttribute('data-al-from'), key: d.getAttribute('data-al-dev') });
+      return;
+    }
+    var o = t.closest('img[data-al-open]');
+    if (o && (o.closest('#chat') || o.closest('#' + NS + '-panel'))) {
+      e.preventDefault(); e.stopPropagation();
+      if (!isOpen()) setOpen(true);
+      showScreen('albumpic', o.getAttribute('data-al-open'));
+    }
   }
 
   // ─── 界面：相册 / 一张 / 画图设置 ───
@@ -20857,10 +20939,10 @@
     var busy = _al.busy && _al.busy.id === id;
     var h = '<div class="al-big' + (busy ? ' busy' : '') + '" data-al="zoom"><img alt="" data-al-src="' + esc(p.id) + '">' + (busy ? '<div class="al-bigwait"><i class="al-spin"></i>在重画…</div>' : '') + '</div>' +
       '<div class="al-card"><div class="al-ch">那天</div>' +
-      '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + ' · 第 ' + esc(String(p.fl)) + ' 楼' + (p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
+      '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + (p.fl != null ? ' · 第 ' + esc(String(p.fl)) + ' 楼' : '') + (p.from ? ' · ' + esc(p.from) + '发来的' : p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
       '<textarea class="al-note" id="' + NS + '-al-note" rows="3" maxlength="600" placeholder="那天发生了什么（可以自己改）">' + esc(p.note || '') + '</textarea>' +
-      '<details class="al-src"><summary>拍的是正文里这一段</summary><p>' + esc(p.sel || '') + '</p></details>' +
-      '<div class="al-acts"><button class="al-btn" data-al="floor" data-fl="' + esc(String(p.fl)) + '">回到那一楼</button>' +
+      '<details class="al-src"><summary>' + (p.from ? '消息里写的画面' : '拍的是正文里这一段') + '</summary><p>' + esc(p.sel || '') + '</p></details>' +
+      '<div class="al-acts">' + (p.fl != null ? '<button class="al-btn" data-al="floor" data-fl="' + esc(String(p.fl)) + '">回到那一楼</button>' : '') +
       '<button class="al-btn ghost" data-al="redraw" data-id="' + esc(p.id) + '">重画</button>' +
       '<button class="al-btn ghost bad" data-al="del" data-id="' + esc(p.id) + '">删掉</button></div></div>';
     var root = alMount(alNav(p.d || AL_APP, p.t || ''), h, function () { showScreen('album'); });
@@ -20872,7 +20954,7 @@
     var c = alSaved() || alClean({});
     var hint = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
     var mh = { nai: '留空＝nai-diffusion-4-5-full（公益站一般只有一个模型，填什么都行）', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
-    return '<p>正文里选中一段字，旁边会浮出「📷 拍下来」：AI 先把这一段写成画面，再交给这里填的画图服务画成照片，放进「相册」。点了才画，一次一张；不填就不出现 📷。地址和密钥只存在这台设备的浏览器里。</p>' +
+    return '<p>正文里选中一段字，旁边会浮出「📷 拍下来」：AI 先把这一段写成画面，再交给这里填的画图服务画成照片，放进「相册」。点了才画，一次一张。地址和密钥只存在这台设备的浏览器里。</p>' +
       '<div class="tk-f"><label>接口</label><div class="tk-pills" id="' + NS + '-' + scope + '-bk">' + AL_BACKENDS.map(function (b) { return '<span class="tk-pill' + (c.backend === b ? ' on' : '') + '" data-v="' + b + '">' + esc(AL_BK_CN[b]) + '</span>'; }).join('') + '</div></div>' +
       '<div class="tk-f"><label>地址 <small class="al-h" data-h="url">' + esc(hint[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-img-url"></div>' +
       '<div class="tk-f"><label>密钥 <small>站上 / 后台生成的 API key</small></label><input id="' + NS + '-' + scope + '-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-img-key"></div>' +
@@ -20988,10 +21070,20 @@
     '#' + NS + '-albcam span{font-size:15px}',
     '@keyframes ' + NS + '-alpop{from{transform:scale(.7);opacity:0}to{transform:none;opacity:1}}',
     '#chat .mes.tk-al-flash{animation:' + NS + '-alflash 2.2s ease-out}',
+    // 冲洗：很淡的小字，指上去才清楚；冲好的照片卡片里放图（正文气泡里的那一份是页面级选择器）
+    P + ' .gm-photo .al-dev,#chat .bb .al-dev{display:inline-block;margin:0 0 0 6px;padding:0 7px;height:18px;line-height:16px;border:1px solid currentColor;border-radius:9px;background:transparent;color:inherit;font:inherit;font-size:10.5px;opacity:.38;cursor:pointer;transition:opacity .15s;vertical-align:middle}',
+    P + ' .gm-photo .al-dev:hover,#chat .bb .al-dev:hover,' + P + ' .gm-photo .al-dev:focus-visible,#chat .bb .al-dev:focus-visible{opacity:.85}',
+    P + ' .gm-photo .al-dev.busy,#chat .bb .al-dev.busy{opacity:.7;cursor:default;animation:' + NS + '-alpulse 1.2s ease-in-out infinite}',
+    '@keyframes ' + NS + '-alpulse{50%{opacity:.35}}',
+    P + ' .tk-bub.gm-photo.al-devd{flex-direction:column;gap:5px;padding:5px 5px 7px;max-width:200px}',
+    P + ' .gm-photo.al-devd > i{display:none}',
+    P + ' .gm-photo.al-devd span{font-size:11.5px;opacity:.7;padding:0 4px;line-height:1.45}',
+    P + ' .al-pimg{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:9px;cursor:zoom-in;background:rgba(0,0,0,.06);min-height:80px}',
+    '#chat .bb .al-fimg{display:block;max-width:180px;max-height:240px;width:100%;object-fit:cover;border-radius:9px;margin:2px 0 6px;cursor:zoom-in;background:rgba(0,0,0,.06);min-height:70px}',
     '@keyframes ' + NS + '-alflash{0%,35%{box-shadow:inset 0 0 0 2px rgba(217,102,122,.75);background-color:rgba(247,160,140,.12)}100%{box-shadow:inset 0 0 0 2px transparent}}'
   );
   // 测试台用
-  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al }); } catch (e) {}
+  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey }); } catch (e) {}
   // <<< fragment:album
 
   // ══════════════════════════════════════
@@ -21563,7 +21655,7 @@
       var w = Math.min(180, 70 + (m.secs || 1) * 4);
       inner = '<div class="tk-bub vc' + bubbleSkin(me, m.sender, 1) + '" style="width:' + w + 'px" data-vc="1"><span class="vc-play">▶</span><span class="vc-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="vc-sec">' + (m.secs || 1) + '″</span></div>' +
         '<div class="vc-text">' + esc(m.text || '') + '</div>';
-    } else if (m.kind === 'pic') inner = '<div class="tk-bub gm-photo' + bubbleSkin(me, m.sender, 1) + '"><i>\u{1F4F7}</i><span>' + esc(m.text || '') + '</span></div>';   // 用文字描述的「照片」（小游戏）
+    } else if (m.kind === 'pic') inner = typeof albumPicHtml === 'function' ? albumPicHtml(m, me, bubbleSkin(me, m.sender, 1)) : '<div class="tk-bub gm-photo' + bubbleSkin(me, m.sender, 1) + '"><i>\u{1F4F7}</i><span>' + esc(m.text || '') + '</span></div>';   // 用文字描述的「照片」（小游戏）
     else if (m.tarot && typeof tarotBubbleHtml === 'function') inner = tarotBubbleHtml(m);   // 塔罗（§4t）
     else if (m.kind === 'quote' && m.read && typeof readBubbleHtml === 'function') inner = readBubbleHtml(m);   // 阅读（§4o）：分享给 TA 的那段书
     else if (bqb && STICKERS[bqb[1]]) inner = '<div class="tk-bub stk">' + stickerImg(bqb[1]) + '</div>';
@@ -24544,6 +24636,7 @@
         var bw = DOC.createElement('div'); bw.className = 'bw';
         if (!isMe && row.who !== lastWho) { var nm = DOC.createElement('div'); nm.className = 'bn'; nm.textContent = row.who; if (ct && !fsk) nm.style.color = ct.theme; bw.appendChild(nm); }
         var bb = DOC.createElement('div'); bb.className = 'bb'; bb.textContent = row.text; if (typeof readFloorBub === 'function') { try { readFloorBub(bb, row.text); } catch (eR) {} }   // 阅读（§4o）：分享的那段书画成小卡
+        if (typeof albumFloorBub === 'function') { try { albumFloorBub(bb, row); } catch (eA) {} }   // 相册（§4a）：别人发来的照片能冲洗
         bw.appendChild(bb); line.appendChild(av); line.appendChild(bw); wrap.appendChild(line);
         lastWho = row.who;
       });
