@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.16.7';
+  var VERSION = '1.16.8';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -23721,6 +23721,7 @@
   function phWake(why) {
     if (INST.live || INST.retired) return;
     INST.live = _live = true;
+    phBtnShow(true);
     _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh();   // 歇着的时候设置 / 卡都可能变了：按现在的重来
     applyPeople(); currentScreen = homeScreen(); currentChatId = null;
     mount(); applySkin(); applyOff(); startFloorObserver(); refreshInjection(); refreshSyncRule();
@@ -23731,7 +23732,14 @@
     try { extWake(); } catch (e) { console.log('[狸猫机] 卡里的 app 没接上', e); }   // 卡里的 app（§11）：挂上对外的入口、收下队列里的、按存档重挂挂着的那件
     console.log('[狸猫机] ' + phLabel(INST) + ' 在跑' + (why ? '（' + why + '）' : '') + '，这张卡：' + cardKey() + '，' + CONTACTS.length + ' 个人 / ' + GROUPS.length + ' 个群');
   }
-  function phSleep(why) {
+  // 输入栏上只留一个「📱手机」（12-05 Fan：「怎么QR栏里面两个手机」）：全局那份歇着时把自己的按钮藏起来，醒了再亮。
+  // 卡里那份不动——酒馆助手改角色脚本的按钮会马上写回角色卡文件；全局那份的按钮存在酒馆设置里。
+  function phBtnShow(on) {
+    if (INST.mode !== 'global' || typeof updateScriptButtonsWith !== 'function') return;
+    try { updateScriptButtonsWith(function (bs) { return bs.map(function (b) { return b.name === BTN ? { name: b.name, visible: !!on } : b; }); }); } catch (e) {}
+  }
+  function phSleep(why, quiet) {
+    if (!quiet) phBtnShow(false);
     if (!INST.live) return;
     INST.live = _live = false;
     teardown();
@@ -23741,7 +23749,7 @@
   function retire() {
     if (INST.retired) return;
     var wasLive = INST.live;
-    phSleep('这份脚本收摊了');
+    phSleep('这份脚本收摊了', true);   // 收摊不动按钮：关掉的脚本本来就没按钮；重载 / 下次打开时新的那份自己挑
     INST.retired = true;
     var reg = phReg(), i = reg.indexOf(INST); if (i >= 0) reg.splice(i, 1);
     if (wasLive) { try { phElect('上一份收摊了'); } catch (e) {} }
@@ -25569,7 +25577,7 @@
 
   INST.mode = scriptMode();
   phReg().push(INST);
-  if (phElect('刚加载') !== INST) { var _w = phLive(); console.log('[狸猫机] ' + phLabel(INST) + ' 先歇着：' + (_w ? phLabel(_w) + ' 已经在跑了' : '另一份在跑')); }
+  if (phElect('刚加载') !== INST) { phBtnShow(false); var _w = phLive(); console.log('[狸猫机] ' + phLabel(INST) + ' 先歇着：' + (_w ? phLabel(_w) + ' 已经在跑了' : '另一份在跑')); }
   // 测试台用：页面上事先放了 __phoneTestHook 才把几个内部函数递出去；真酒馆里没有这个钩子，这一行什么都不做
   try {
     if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
