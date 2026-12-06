@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.19.1';
+  var VERSION = '1.20.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -998,21 +998,23 @@
     // mode：这一次怎么收（从这一页学到的开始）；resent：照旧的那一次重发（空了 / 出错）用过没有；
     // swTool / swStream：改带工具、换流式 / 非流式，各最多一次；viaPreset：被拒后用预设重发的那一次（总共最多三个请求）
     var mode = { tool: _genMode.tool, stream: _genMode.stream }, resent = false, swTool = false, swStream = false, toolFallback = false, viaPreset = false;
-    var MAX = opt.once ? 1 : 3;
+    var imgs = opt.images && opt.images.length ? opt.images.slice(0, 3) : null;   // 这一次给 AI 看的图（data URL）；模型 / 接口不收图就去掉再发一次
+    var MAX = (opt.once ? 1 : 3) + (imgs ? 1 : 0);
     var rep = opt.report && typeof opt.report === 'object' ? opt.report : null; if (rep) { rep.attempts = []; rep.text = ''; rep.path = ''; }
     for (var attempt = 0; attempt < MAX; attempt++) {
       var useTool = !viaPreset && mode.tool, pp = viaPreset ? ppR : pp0;
       var rec = null, parts = null, at = { askStream: mode.stream, askTool: useTool, viaPreset: viaPreset, ms: 0 }, t0 = Date.now();
       if (rep) rep.attempts.push(at);
       try {
-        var tail = { role: 'user', content: '请按要求输出。' };
+        var tail = { role: 'user', content: '请按要求输出。' }, last = imgs ? 'user_input' : tail;   // 带图：最后那句用酒馆助手的 user_input，图跟着它走
         var req = {
-          ordered_prompts: pp ? pp.pre.concat([{ role: 'system', content: TASK_HEAD + prompt }, tail], pp.post)
-            : [{ role: 'system', content: PHONE_FICTION }, { role: 'system', content: prompt }, tail],
+          ordered_prompts: pp ? pp.pre.concat([{ role: 'system', content: TASK_HEAD + prompt }, last], pp.post)
+            : [{ role: 'system', content: PHONE_FICTION }, { role: 'system', content: prompt }, last],
           should_silence: true,
           should_stream: mode.stream,     // 默认流式收：有的预设 / 脚本会把请求强制改成流式，按非流式收就解析不了；流式两种情况都接得住
           max_chat_history: 0
         };
+        if (imgs) { req.user_input = tail.content; req.image = imgs; at.img = imgs.length; }
         if (useTool) { req.tools = PHONE_TOOL; req.tool_choice = 'auto'; }
         else if (viaPreset && _foreignDefs.length) { req.tools = JSON.parse(JSON.stringify(_foreignDefs)); req.tool_choice = 'auto'; }   // 别人的工具原样带上（见上面）
         var api = opt.mainApi ? null : customApi(); if (api) req.custom_api = api;
@@ -1053,6 +1055,7 @@
           return txt;
         }
         if (viaPreset) { if (!rf.outcome) rf.outcome = 'empty'; break; }   // 用预设重发回来是空的：不再试
+        if (imgs) { imgs = null; console.log('[狸猫机] 带着图片回来是空的：去掉图片、只带那段字再要一次'); continue; }
         // 空了：先看是不是收法的问题（②③），再照旧原样重发一次
         if (!swTool && !useTool && rec.foreign.length) {
           swTool = true; toolFallback = true; mode.tool = true;
@@ -1067,6 +1070,7 @@
       } catch (e) {
         console.log('[狸猫机] 生成失败', e, '｜' + genDiag(rec, parts));
         at.err = String((e && e.message) || e).slice(0, 300); if (!at.ms) at.ms = Date.now() - t0;
+        if (imgs) { imgs = null; console.log('[狸猫机] 带着图片出错了（多半是模型或接口不收图）：去掉图片、只带那段字再发一次'); continue; }
         if (viaPreset) { if (!rf.outcome) { rf.outcome = 'error'; rf.err = String((e && e.message) || e); } break; }
         if (!mode.stream && looksParseErr(e)) {                // 非流式收不了（多半是请求被别的脚本改成了流式）：这一页以后都流式收
           _genMode.stream = true;
@@ -1450,12 +1454,16 @@
   function isOpen() { var p = $('panel'); return !!p && p.style.display === 'flex'; }
   function reflow() {
     if (!mounted) return;
+    var typing = false;
     try {
       var a = DOC.activeElement, inP = !!(a && a.closest && a.closest('#' + NS + '-panel'));
       while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;   // 卡里的 app（§11）的页面在 Shadow DOM 里：看里面真正有焦点的那个
-      if (inP && a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.tagName === 'SELECT')) return;
+      typing = inP && !!a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.tagName === 'SELECT');
     } catch (e) {}
     if (keyboardUp()) return;                       // 安卓键盘弹着：球和面板都别动，收了键盘再排
+    // 在手机里打字时窗口变矮了：TT（TauriTavern）这类 App 弹键盘是把整个窗口缩矮（看不出「可见区域比窗口小」，keyboardUp 认不出），
+    //   手机还按原来的高度摆，输入框就压在键盘底下（12-06 玩家报「打字输入法会遮住输入框」）→ 只把手机的高度对上，球不动、页面不重画
+    if (typing) { if (isOpen() && isNarrow()) setOpen(true, true); return; }
     placeBall(); if (isOpen()) setOpen(true, true);
   }
 
@@ -1618,7 +1626,7 @@
     P + ' .tk-ib{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;font-size:19px;transition:background .15s}',
     P + ' .tk-ib:hover{background:rgba(0,0,0,.06)}', P + ' .tk-ib.on{background:var(--sky-soft)}',
     P + ' textarea.tk-in{flex:1;min-height:34px;max-height:96px;padding:7px 12px;border:1px solid var(--line);border-radius:17px;background:#fff;color:var(--ink);',
-    'font-size:13.5px;line-height:1.4;resize:none;outline:none;font-family:inherit;-webkit-text-fill-color:var(--ink);color-scheme:light}',
+    'font-size:13.5px;line-height:1.4;resize:none;outline:none;font-family:inherit;-webkit-text-fill-color:var(--ink);color-scheme:only light}',
     P + ' textarea.tk-in:focus{border-color:var(--sky)}',
     P + ' .tk-send{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#7BAFD4,#5B93D6);color:#fff;display:flex;align-items:center;justify-content:center;',
     'cursor:pointer;flex:none;font-size:15px;box-shadow:0 2px 6px rgba(91,147,214,.35);transition:transform .15s,opacity .15s}',
@@ -1661,10 +1669,11 @@
     P + ' .tk-more{flex:none;display:none;padding:10px 12px;background:rgba(250,246,238,.96);border-top:1px solid var(--line)}',
     P + ' .tk-more.open{display:block}',
     P + ' .tk-more .tk-tabs{display:flex;gap:8px;margin-bottom:8px}',
-    P + ' .tk-more .tk-tab{flex:1;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:13px;background:#fff;border:1px solid var(--line);color:var(--ink)}',
+    P + ' .tk-more .tk-tab{flex:1;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:13px;background:#fff;border:1px solid var(--line);color:var(--ink);white-space:nowrap;min-width:0}',
+    P + '.narrow .tk-more .tk-tabs{gap:5px}', P + '.narrow .tk-more .tk-tab{font-size:12px;gap:3px;padding:0 2px}',   // 五个标签（红包 / 语音 / 照片 / 玩游戏 / 通话）竖屏一行放下
     P + ' .tk-more .tk-tab.on{border-color:var(--sky);background:var(--sky-soft)}',
     P + ' .tk-more .tk-form{display:none;flex-direction:column;gap:6px}', P + ' .tk-more .tk-form.on{display:flex}',
-    P + ' .tk-more input,' + P + ' .tk-more textarea{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;-webkit-text-fill-color:var(--ink);color-scheme:light;width:100%}',
+    P + ' .tk-more input,' + P + ' .tk-more textarea{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;-webkit-text-fill-color:var(--ink);color-scheme:only light;width:100%}',
     P + ' .tk-more textarea{height:56px;padding:7px 10px;resize:none}',
     P + ' .tk-more .tk-go{height:36px;border-radius:10px;border:0;cursor:pointer;font-size:13px;font-family:inherit;color:#fff;background:linear-gradient(135deg,#F7734F,#E2432E)}',
     P + ' .tk-more .tk-go.vc{background:linear-gradient(135deg,#7BAFD4,#5B93D6)}',
@@ -1680,7 +1689,7 @@
     P + ' .tk-f{display:flex;flex-direction:column;gap:3px}',
     P + ' .tk-f label{font-size:11px;color:var(--ink2)}',
     P + ' .tk-f input{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:light;width:100%}',
+    '-webkit-text-fill-color:var(--ink);color-scheme:only light;width:100%}',
     P + ' .tk-f input:focus{border-color:var(--sky)}',
     P + ' .tk-pills{display:flex;flex-wrap:wrap;gap:6px}',
     P + ' .tk-pill{padding:5px 11px;border-radius:999px;font-size:12px;cursor:pointer;background:#fff;border:1px solid var(--line);color:var(--ink2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -3998,7 +4007,7 @@
     P + ' .tk-av.ini{font-size:17px}', P + ' .tk-ma.ini{font-size:13px}',
     P + ' .tk-sw{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;box-shadow:0 0 0 1px rgba(0,0,0,.15)}',
     P + ' .tk-f textarea{min-height:64px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;line-height:1.45;outline:none;resize:vertical;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:light;width:100%}',
+    '-webkit-text-fill-color:var(--ink);color-scheme:only light;width:100%}',
     P + ' .tk-f textarea:focus{border-color:var(--sky)}',
     P + ' .tk-f input::placeholder,' + P + ' .tk-f textarea::placeholder{color:var(--ink3);-webkit-text-fill-color:var(--ink3);opacity:1}',
     P + ' .tk-hint,' + P + ' .tk-card p.tk-hint{font-size:10.5px;color:var(--ink3);margin:0;line-height:1.5}',
@@ -7609,7 +7618,7 @@
     // 评论输入栏
     P + ' .fd-bar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--paper);border-top:1px solid var(--line);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
     P + ' .fd-bar input{flex:1;min-width:0;height:34px;padding:0 13px;border:1px solid var(--line);border-radius:17px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:light}',
+    '-webkit-text-fill-color:var(--ink);color-scheme:only light}',
     P + ' .fd-bar input:focus{border-color:var(--fd-acc)}',
     P + ' .fd-go{flex:none;height:34px;padding:0 15px;border-radius:17px;border:0;background:var(--fd-acc);color:#fff;font-size:13px;font-family:inherit;cursor:pointer}',
     P + ' .fd-go:disabled{opacity:.45;cursor:default}',
@@ -7617,7 +7626,7 @@
     P + ' .fd-form{display:flex;flex-direction:column;gap:8px}',
     P + ' .fd-form label{font-size:11px;color:var(--ink2);margin-bottom:-4px}',
     P + ' .fd-form input,' + P + ' .fd-form textarea{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:light}',
+    '-webkit-text-fill-color:var(--ink);color-scheme:only light}',
     P + ' .fd-form textarea{height:120px;padding:8px 10px;line-height:1.55;resize:none}',
     P + ' .fd-form input:focus,' + P + ' .fd-form textarea:focus{border-color:var(--fd-acc)}',
     P + ' .fd-form .fd-tip{margin:0;font-size:11px;line-height:1.55;color:var(--ink3)}',
@@ -21808,7 +21817,7 @@
     P + ' .tk-rd-chips{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;margin-bottom:7px}', P + ' .tk-rd-chips::-webkit-scrollbar{display:none}',
     P + ' .tk-rd-chips button{flex:none;height:25px;padding:0 10px;border-radius:999px;border:1px solid rgba(64,87,201,.18);background:#fff;color:#4057C9;font:inherit;font-size:11.5px;cursor:pointer}',
     P + ' .tk-rd-ain{display:flex;align-items:flex-end;gap:7px}',
-    P + ' .tk-rd-ain textarea{flex:1;min-width:0;min-height:34px;max-height:88px;padding:7px 12px;border:1px solid rgba(64,87,201,.18);border-radius:17px;background:#fff;color:#2a221a;font:inherit;font-size:13px;line-height:1.4;resize:none;outline:none;-webkit-text-fill-color:#2a221a;color-scheme:light}',
+    P + ' .tk-rd-ain textarea{flex:1;min-width:0;min-height:34px;max-height:88px;padding:7px 12px;border:1px solid rgba(64,87,201,.18);border-radius:17px;background:#fff;color:#2a221a;font:inherit;font-size:13px;line-height:1.4;resize:none;outline:none;-webkit-text-fill-color:#2a221a;color-scheme:only light}',
     P + ' .tk-rd-ain textarea:focus{border-color:#7C93F0}',
     P + ' .tk-rd-asend{flex:none;width:34px;height:34px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer;background:linear-gradient(135deg,#7C93F0,#4057C9);box-shadow:0 2px 6px rgba(64,87,201,.35)}',
     P + ' .tk-rd-asend svg{margin-left:2px}', P + ' .tk-rd-asend.busy{opacity:.45;pointer-events:none}',
@@ -22365,12 +22374,103 @@
   // 宿主 msgHtml 的照片气泡（kind 'pic'）：sk = 宿主算好的皮肤 class
   function albumPicHtml(m, me, sk) {
     var desc = String(m.text || ''), base = '<div class="tk-bub gm-photo' + sk + '"><i>\u{1F4F7}</i><span>' + esc(desc) + '</span>';
-    if (me) return base + '</div>';
+    if (me) {   // 自己发的：带着相册里那张（m.al）就显示那张图，只写了字的照旧
+      var mp = m.al ? alFind(m.al) : null;
+      if (mp && (mp.src || mp.idb)) { if (!mp.src) setTimeout(alFillImgs, 0); return '<div class="tk-bub gm-photo al-devd' + sk + '">' + alImgTag(mp, 'al-pimg') + '<span>' + esc(desc) + '</span></div>'; }
+      return base + '</div>';
+    }
     var ct = m.sender ? findContact(m.sender) : null, from = String(m.senderName || (ct && ct.name) || m.sender || '').trim();
     var p = alByKey(alKey(from, desc));
     if (p) { if (!p.src) setTimeout(alFillImgs, 0); return '<div class="tk-bub gm-photo al-devd' + sk + '">' + alImgTag(p, 'al-pimg') + '<span>' + esc(desc) + '</span></div>'; }
     if (!from || !alAppOn()) return base + '</div>';
     return base.replace(/<\/span>$/, '') + alDevBtn(alKey(from, desc), from, desc, m.fl) + '</span></div>';   // 跟在那行字后面，卡片原来的排版不动
+  }
+  // 宿主聊天页 ➕ →「📷 照片」那一页上面的一排相册缩略图（12-06 玩家：「微信可以给对方发图吗」）：
+  //   点一张＝这条照片带上那张图（聊天里显示图，对方读的还是下面那段字）；再点一下取消。相册关着 / 还没照片就不出这一排。
+  //   最前面一个「＋」：从手机里选一张图（12-06 Fan：「不能真的发照片吗因为酒馆可以真的发照片给llm」），存进相册（up:1＝自己传的）、在这一排里选中
+  function albumPickHtml() {
+    if (!alAppOn()) return '';
+    var a = alList().filter(function (p) { return p && (p.src || p.idb); }).slice(-12).reverse();
+    return '<div class="al-pick"><button type="button" class="al-padd" title="从手机里选一张图">＋</button><input type="file" accept="image/*" class="al-pfile" hidden>' + a.map(alPickImg).join('') + '</div>';
+  }
+  function alPickImg(p) { return '<img alt="" title="' + esc(alPickDesc(p).slice(0, 40)) + '" data-al-pick="' + esc(p.id) + '"' + (p.src ? ' src="' + esc(p.src) + '"' : ' data-al-fill="' + esc(p.id) + '"') + '>'; }
+  function alPickDesc(p) { return String((p && (p.sel || p.note)) || '').replace(/\s+/g, ' ').trim().slice(0, 120); }
+  // onPick(id, 画面那句话)：取消时 id 是空的；reset：发完了把选中的框去掉
+  function albumPickBind(root, onPick, reset) {
+    var box = root && root.querySelector('.al-pick'); if (!box) return;
+    if (reset) { box.querySelectorAll('img.on').forEach(function (x) { x.classList.remove('on'); }); return; }
+    if (box.querySelector('img[data-al-fill]')) alFillImgs();
+    var add = box.querySelector('.al-padd'), fi = box.querySelector('.al-pfile');
+    if (add && fi) {
+      add.addEventListener('click', function () { if (!add.classList.contains('busy')) fi.click(); });
+      fi.addEventListener('change', async function () {
+        var f = fi.files && fi.files[0]; fi.value = ''; if (!f) return;
+        add.classList.add('busy');
+        var rec = null; try { rec = await alAddOwn(f); } catch (e) { rec = null; }
+        add.classList.remove('busy');
+        if (!rec) { alNote('这张图读不出来，换一张试试', 'error'); return; }
+        box.querySelectorAll('img.on').forEach(function (x) { x.classList.remove('on'); });
+        fi.insertAdjacentHTML('afterend', alPickImg(rec));
+        var im = box.querySelector('img[data-al-pick="' + rec.id + '"]'); if (im) im.classList.add('on');
+        if (!rec.src) alFillImgs();
+        onPick(rec.id, '');
+      });
+    }
+    box.addEventListener('click', function (e) {
+      var im = e.target.closest('img[data-al-pick]'); if (!im) return;
+      var was = im.classList.contains('on');
+      box.querySelectorAll('img.on').forEach(function (x) { x.classList.remove('on'); });
+      if (was) { onPick('', ''); return; }
+      im.classList.add('on');
+      var p = alFind(im.getAttribute('data-al-pick'));
+      onPick(p ? p.id : '', alPickDesc(p));
+    });
+  }
+  // 缩图：长边不超过 max；type 不给就是 webp。读不了 = ''
+  function alShrink(dataUrl, max, q, type) {
+    return new Promise(function (res) {
+      try {
+        var im = new VIEW.Image();
+        im.onload = function () {
+          try {
+            var w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h, 1));
+            var cv = DOC.createElement('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+            var g = cv.getContext('2d'); if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); }   // 透明的 PNG 转 jpeg 不发黑
+            g.drawImage(im, 0, 0, cv.width, cv.height);
+            var out = cv.toDataURL(type || 'image/webp', q || 0.85);
+            res(/^data:image\//.test(out) && out.length > 40 ? out : '');
+          } catch (e) { res(''); }
+        };
+        im.onerror = function () { res(''); };
+        im.src = dataUrl;
+      } catch (e) { res(''); }
+    });
+  }
+  function alReadFile(f) { return new Promise(function (res) { try { var r = new FileReader(); r.onload = function () { res(String(r.result || '')); }; r.onerror = function () { res(''); }; r.readAsDataURL(f); } catch (e) { res(''); } }); }
+  // 手机里选的图 → 长边 1280 的 webp → 存酒馆文件（存不上放 IndexedDB，和画出来的照片一样）→ 相册里一条
+  async function alAddOwn(file) {
+    if (!file || !/^image\//.test(file.type || 'image/')) return null;
+    var raw = await alReadFile(file); if (!raw) return null;
+    var data = await alShrink(raw, 1280, 0.85); if (!data) return null;
+    var id = 'u' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    var src = await alUpload(data, id), idb = '';
+    if (!src) { idb = id + '-' + Date.now().toString(36); await alDbDo('readwrite', function (s) { return s.put(data, idb); }); _alSrc[idb] = data; }
+    var rec = { id: id, at: Date.now(), fl: null, sel: '', note: '', who: [], fmt: '', tags: '', prompt: '', d: '', t: '', src: src, idb: idb, up: 1 };
+    try { rec.d = stampD() || ''; rec.t = hhmm(); } catch (e) {}
+    await updatePhone(function (p) { var a = Array.isArray(p.album) ? p.album : []; a.push(rec); if (a.length > AL_MAX) a.splice(0, a.length - AL_MAX); p.album = a; });
+    return rec;
+  }
+  // 宿主回消息前问：这一轮自己发的照片（相册 id）→ 给 AI 看的图（长边 1024 的 jpeg，各家接口都收）；读不到的跳过
+  async function albumPicData(ids) {
+    var out = [];
+    for (var i = 0; i < (ids || []).length; i++) {
+      try {
+        var s = await alSrcOf(alFind(ids[i])); if (!s) continue;
+        if (!/^data:/.test(s)) { var r = await VIEW.fetch(s); if (!r || !r.ok) continue; s = await alReadFile(await r.blob()); }
+        var d = s ? await alShrink(s, 1024, 0.85, 'image/jpeg') : ''; if (d) out.push(d);
+      } catch (e) {}
+    }
+    return out;
   }
   // 宿主 buildBubs 的每个正文气泡：「[图片] 画面」那种挂上冲洗 / 换成照片
   function albumFloorBub(bb, row) {
@@ -22460,11 +22560,11 @@
     var busy = _al.busy && _al.busy.id === id;
     var h = '<div class="al-big' + (busy ? ' busy' : '') + '" data-al="zoom"><img alt="" data-al-src="' + esc(p.id) + '">' + (busy ? '<div class="al-bigwait"><i class="al-spin"></i>在重画…</div>' : '') + '</div>' +
       '<div class="al-card"><div class="al-ch">那天</div>' +
-      '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + (p.fl != null ? ' · 第 ' + esc(String(p.fl)) + ' 楼' : '') + (p.from ? ' · ' + esc(p.from) + (p.app ? '发在' + esc(p.app) + '的' : '发来的') : p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
+      '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + (p.fl != null ? ' · 第 ' + esc(String(p.fl)) + ' 楼' : '') + (p.up ? ' · 从手机里传的' : p.from ? ' · ' + esc(p.from) + (p.app ? '发在' + esc(p.app) + '的' : '发来的') : p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
       '<textarea class="al-note" id="' + NS + '-al-note" rows="3" maxlength="600" placeholder="那天发生了什么（可以自己改）">' + esc(p.note || '') + '</textarea>' +
-      '<details class="al-src"><summary>' + (p.from ? (p.app ? '帖子里写的画面' : '消息里写的画面') : '拍的是正文里这一段') + '</summary><p>' + esc(p.sel || '') + '</p></details>' +
+      (p.up ? '' : '<details class="al-src"><summary>' + (p.from ? (p.app ? '帖子里写的画面' : '消息里写的画面') : '拍的是正文里这一段') + '</summary><p>' + esc(p.sel || '') + '</p></details>') +
       '<div class="al-acts">' + (p.fl != null ? '<button class="al-btn" data-al="floor" data-fl="' + esc(String(p.fl)) + '">回到那一楼</button>' : '') +
-      '<button class="al-btn ghost" data-al="redraw" data-id="' + esc(p.id) + '">重画</button>' +
+      (p.up ? '' : '<button class="al-btn ghost" data-al="redraw" data-id="' + esc(p.id) + '">重画</button>') +   // 自己传的照片没有画面可重画
       '<button class="al-btn ghost bad" data-al="del" data-id="' + esc(p.id) + '">删掉</button></div></div>';
     var root = alMount(alNav(p.d || AL_APP, p.t || ''), h, function () { showScreen('album'); });
     var ta = $('al-note');
@@ -22850,6 +22950,11 @@
     P + ' .tk-bub.gm-photo.al-devd{flex-direction:column;gap:5px;padding:5px 5px 7px;max-width:200px}',
     P + ' .gm-photo.al-devd > i{display:none}',
     P + ' .gm-photo.al-devd span{font-size:11.5px;opacity:.7;padding:0 4px;line-height:1.45}',
+    P + ' .al-pick{display:flex;gap:6px;overflow-x:auto;padding:1px 0 3px;scrollbar-width:none}', P + ' .al-pick::-webkit-scrollbar{display:none}',
+    P + ' .al-pick img{flex:none;width:54px;height:54px;object-fit:cover;border-radius:8px;cursor:pointer;background:rgba(0,0,0,.06);border:2px solid transparent;opacity:.8}',
+    P + ' .al-pick img.on{border-color:var(--sky);opacity:1}',
+    P + ' .al-padd{flex:none;width:54px;height:54px;border-radius:8px;border:1.5px dashed var(--line);background:#fff;color:var(--ink2);font-size:24px;line-height:1;cursor:pointer;padding:0}',
+    P + ' .al-padd.busy{opacity:.5;cursor:default;animation:' + NS + '-alpulse 1.2s ease-in-out infinite}',
     P + ' .al-pimg{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:9px;cursor:zoom-in;background:rgba(0,0,0,.06);min-height:80px}',
     '#chat .bb .al-fimg{display:block;max-width:180px;max-height:240px;width:100%;object-fit:cover;border-radius:9px;margin:2px 0 6px;cursor:zoom-in;background:rgba(0,0,0,.06);min-height:70px}',
     '@keyframes ' + NS + '-alflash{0%,35%{box-shadow:inset 0 0 0 2px rgba(217,102,122,.75);background-color:rgba(247,160,140,.12)}100%{box-shadow:inset 0 0 0 2px transparent}}'
@@ -23248,16 +23353,20 @@
       '<div class="tk-chat tk-skz" id="' + NS + '-chat"></div>' +
       '<div class="tk-stk" id="' + NS + '-stk"><div class="tk-grid" id="' + NS + '-grid"></div></div>' +
       '<div class="tk-more" id="' + NS + '-more">' +
-        '<div class="tk-tabs"><div class="tk-tab on" data-t="rp">\u{1F9E7} 红包</div><div class="tk-tab" data-t="vc">\u{1F3A4} 语音</div>' + (gmOn ? '<div class="tk-tab" data-t="gm">\u{1F3B2} 玩游戏</div>' : '') + '</div>' +
+        '<div class="tk-tabs"><div class="tk-tab on" data-t="rp">\u{1F9E7} 红包</div><div class="tk-tab" data-t="vc">\u{1F3A4} 语音</div><div class="tk-tab" data-t="ph">\u{1F4F7} 照片</div>' + (gmOn ? '<div class="tk-tab" data-t="gm">\u{1F3B2} 玩游戏</div>' : '') + '</div>' +
         '<div class="tk-form on" data-f="rp"><input id="' + NS + '-rp-amt" inputmode="numeric" placeholder="金额（元）" autocomplete="off" name="tk-rp-amt">' +
           '<input id="' + NS + '-rp-note" placeholder="留言（可不填）" maxlength="20" autocomplete="off" name="tk-rp-note">' +
           '<button class="tk-go" id="' + NS + '-rp-go">塞钱进红包</button>' +
           (walletOn() ? '<div class="tk-tip" id="' + NS + '-rp-bal">零钱 ' + fmtCNY(walletBalance()) + '</div>' : '') + '</div>' +
         '<div class="tk-form" data-f="vc"><textarea id="' + NS + '-vc-text" placeholder="想说的话打在这里，会变成一条语音" autocomplete="off" name="tk-vc-text"></textarea>' +
           '<button class="tk-go vc" id="' + NS + '-vc-go">发送语音</button><div class="tk-tip">对方看到的是语音条，时长按字数算；点语音条能展开文字</div></div>' +
+        // 📷 照片（12-06 玩家：「微信可以给对方发图吗」）：写下照片上拍的是什么，对方读的是这段字；相册里有照片的，可以挑一张一起发（聊天里显示那张图）
+        '<div class="tk-form" data-f="ph">' + (typeof albumPickHtml === 'function' ? albumPickHtml() : '') +
+          '<textarea id="' + NS + '-ph-text" placeholder="照片上拍的是什么（挑了图可以不写）" maxlength="200" autocomplete="off" name="tk-ph-text"></textarea>' +
+          '<button class="tk-go" id="' + NS + '-ph-go">发送照片</button><div class="tk-tip">挑了图的：能看图的模型（Claude、GPT、Gemini 这类）真的看得到；看不了图的读这段字</div></div>' +
         (gmOn ? '<div class="tk-form" data-f="gm" id="' + NS + '-gmpick"></div>' : '') +
       '</div>' +
-      '<div class="tk-inbar"><div class="tk-plus" id="' + NS + '-plus" title="' + (gmOn ? '红包 / 语音 / 玩游戏' : '红包 / 语音') + '">' + TKI.plus + TKI.plusc + '</div>' +
+      '<div class="tk-inbar"><div class="tk-plus" id="' + NS + '-plus" title="' + (gmOn ? '红包 / 语音 / 照片 / 玩游戏' : '红包 / 语音 / 照片') + '">' + TKI.plus + TKI.plusc + '</div>' +
         '<div class="tk-field"><textarea class="tk-in" id="' + NS + '-in" rows="1" placeholder="发消息…" autocomplete="off" name="tk-msg"></textarea>' +
         '<div class="tk-ib tk-stkb" id="' + NS + '-stkbtn" title="表情包" aria-label="表情包">' + TKI.smile + TKI.stk + '</div></div>' +
         '<div class="tk-send' + (generating ? ' busy' : '') + '" id="' + NS + '-send" title="发送" aria-label="发送">' + TKI.send + '</div></div>';
@@ -23299,6 +23408,17 @@
       var t = $('vc-text').value.trim(); if (!t) { $('vc-text').focus(); return; }
       queueRich(chatId, { kind: 'voice', text: t.slice(0, 200), secs: voiceSecs(t) });
       $('vc-text').value = ''; closeMore();
+    });
+    var phPick = '', phAuto = '';   // 相册里挑中的那张（id）；phAuto：替玩家填进去的那句（玩家没改过就跟着换）
+    if (typeof albumPickBind === 'function') albumPickBind($('more'), function (id, desc) {
+      var ta = $('ph-text'), cur = ta.value.trim(); phPick = id;
+      if (!cur || cur === phAuto) { ta.value = id ? desc : ''; phAuto = id ? desc : ''; }
+    });
+    $('ph-go').addEventListener('click', function () {
+      var t = $('ph-text').value.trim(); if (!t && !phPick) { $('ph-text').focus(); return; }
+      var pm = { kind: 'pic', text: (t || '一张照片').slice(0, 200) }; if (phPick) pm.al = phPick;
+      queueRich(chatId, pm);
+      $('ph-text').value = ''; phPick = ''; phAuto = ''; if (typeof albumPickBind === 'function') albumPickBind($('more'), null, true); closeMore();
     });
     _redoChat = chatId;
     var goPf = function () { openProfile(isG ? chatId.slice(2) : chatId, isG); };
@@ -23826,6 +23946,7 @@
   var RICH_RULES =
     '- 可以发红包：单独一行写 (红包+金额|留言)，例如 (红包+52|拿去买奶茶)，金额 1～200 的整数；符合人设和情境才发，别滥发\n' +
     '- 可以发语音：单独一行写 (语音|要说的话)，语音里的话要像嘴上说的，可以更随意\n' +
+    '- 可以发照片：单独一行写 (照片|照片上的画面)，用文字把拍到的东西写出来；{{user}}要照片、或者想给{{user}}看点什么时就发\n' +
     '- {{user}}发了红包而你想收：单独一行写 (领取红包)\n';
   // 对方输出的一行 → 消息对象（识别红包/语音/领取，其余当文字）
   function parseNpcLine(line, c) {
@@ -23835,6 +23956,10 @@
     }
     if ((m = line.match(/^\(?\s*语音\s*[|｜:：+]\s*(.+?)\s*\)?$/))) {
       return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'voice', text: m[1].slice(0, 120), secs: voiceSecs(m[1]), time: hhmm(), d: stampD() };
+    }
+    // 照片（12-06）：(照片|画面)；聊天记录里照片写成 [发送了照片：…]，模型照着学的那种也认
+    if ((m = line.match(/^\(?\s*(?:照片|图片|相片)\s*[|｜:：]\s*(.+?)\s*\)?$/)) || (m = line.match(/^[\[【［]\s*(?:发送了|发了)?(?:一张)?(?:照片|图片|相片)\s*[：:|｜]\s*(.+?)\s*[\]】］]$/))) {
+      return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'pic', text: m[1].slice(0, 200), time: hhmm(), d: stampD() };
     }
     if (/^\(?\s*(领取|收下|拆)红包\s*\)?$/.test(line)) {
       return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'claim', text: '', time: hhmm(), d: stampD() };
@@ -24184,6 +24309,14 @@
   }
   function stickerHint(n) { return STICKER_NAMES.slice(0, n).join('、') + '……（还有更多，名字要一字不差）'; }
 
+  // 真照片（12-06 Fan：「不能真的发照片吗因为酒馆可以真的发照片给llm」）：对方上次说话之后自己发的、带着相册里那张图的照片，
+  //   把图交给这一次请求（最多 3 张）；更早发的只给那段字，不每轮重发（读图要钱）。图是相册片段缩好的 jpeg
+  async function freshPics(hist) {
+    if (typeof albumPicData !== 'function') return [];
+    var ids = [];
+    for (var i = (hist || []).length - 1; i >= 0; i--) { var m = hist[i]; if (!m || m.sender !== 'user') break; if (m.kind === 'pic' && m.al) ids.unshift(m.al); }
+    try { return ids.length ? await albumPicData(ids.slice(-3)) : []; } catch (e) { return []; }
+  }
   async function generatePrivate(c, hist) {
     var ctx = mainContext(); _lv.v = null;
     var cd = cardOf(c.id), persona = await personaOf(c), online = cd ? '' : await onlineStyleOf(c), rules = await phoneRulesOf('private');
@@ -24209,7 +24342,7 @@
       RICH_RULES +
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
-    return await phoneGenerate(p, { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id });
+    return await phoneGenerate(p, { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) });
   }
   async function generateGroup(g, hist) {
     var ctx = mainContext(); _lv.v = null;
@@ -24239,10 +24372,10 @@
       '- 不必人人都说话，谁会接这句谁说；可以互相接梗、互相拆台' + (g.open ? '；名单外的人用「昵称：消息」也行' : '') + '\n' +
       '- 每条不超过 35 字，像真人在群里打字\n' +
       '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20) + '\n' +
-      '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
+      '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，照片写「角色名：(照片|照片上的画面)」，领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
       '- 不要生成{{user}}的消息，不要旁白，不要时间戳\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
-    return await phoneGenerate(p, { watch: true, watchFrom: '群「' + g.name + '」', feature: '群聊（' + g.name + '）', chat: 'g_' + g.id });
+    return await phoneGenerate(p, { watch: true, watchFrom: '群「' + g.name + '」', feature: '群聊（' + g.name + '）', chat: 'g_' + g.id, images: await freshPics(hist) });
   }
 
   // ══════════════════════════════════════
@@ -26095,7 +26228,7 @@
     // 人物小卡
     P + ' .tk-cdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#e2536a;margin-left:5px;vertical-align:2px;box-shadow:0 0 0 2px rgba(255,255,255,.8)}',
     P + ' .tk-cardbtn{position:relative}', P + ' .tk-cardbtn .tk-cdot{position:absolute;top:2px;right:0;margin:0}',
-    P + ' .tk-ctext{width:100%;box-sizing:border-box;min-height:220px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:13px/1.6 inherit;font-family:inherit;resize:vertical;outline:none;-webkit-text-fill-color:var(--ink);color-scheme:light}',
+    P + ' .tk-ctext{width:100%;box-sizing:border-box;min-height:220px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:13px/1.6 inherit;font-family:inherit;resize:vertical;outline:none;-webkit-text-fill-color:var(--ink);color-scheme:only light}',
     P + ' .tk-ctext:focus{border-color:var(--sky)}',
     P + ' .tk-calarm{display:flex;flex-wrap:wrap;gap:5px}', P + ' .tk-calarm span{padding:2px 8px;border-radius:999px;background:var(--sky-soft);font-size:11px;color:var(--ink);overflow-wrap:anywhere}',
     P + ' .tk-cstale{display:flex;gap:8px;align-items:flex-start;padding:9px 11px;border-radius:12px;background:#fff4f0;border:1px solid rgba(226,83,106,.25);font-size:12px;color:var(--ink)}',
@@ -27444,7 +27577,7 @@
     'h1,h2,h3,h4,p{margin:0 0 .5em}', 'h1{font-size:18px}', 'h2{font-size:16px}', 'h3{font-size:14px}',
     'a{color:var(--tp-accent)}', 'img,video{max-width:100%}',
     'button{font:inherit;color:inherit}',
-    'input,textarea,select{font:inherit;font-size:13.5px;color:var(--tp-ink);-webkit-text-fill-color:var(--tp-ink);background:#fff;border:1px solid rgba(42,34,26,.18);border-radius:10px;padding:7px 10px;max-width:100%;outline:none;color-scheme:light}',
+    'input,textarea,select{font:inherit;font-size:13.5px;color:var(--tp-ink);-webkit-text-fill-color:var(--tp-ink);background:#fff;border:1px solid rgba(42,34,26,.18);border-radius:10px;padding:7px 10px;max-width:100%;outline:none;color-scheme:only light}',
     'input:focus,textarea:focus,select:focus{border-color:var(--tp-accent)}', 'textarea{resize:vertical;min-height:60px}',
     '.tp-card{background:#fff;border:1px solid var(--tp-line);border-radius:14px;padding:12px;margin:0 0 10px;box-shadow:0 2px 8px rgba(70,40,15,.06)}',
     '.tp-title{font-size:15px;font-weight:600;margin:0 0 6px}',
