@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.0';
+  var VERSION = '1.20.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -4439,7 +4439,10 @@
   function checkView(x) {
     var a = x.a || {}, foreign = a.foreign || [], calls = a.calls || [], conn = !x.err, got = !!x.text, inTool = a.from === 'phone_content' || a.from === 'tool';
     var parseFail = !conn && looksParseErr(x.err);
-    var head = parseFail ? '连上了，但回复没收下来' : !conn ? '没连上' : got ? '连上了，手机能用' : a.refused ? '连上了，但 AI 不肯回' : '连上了，但 AI 没说话';
+    // 答非所问（12-06 玩家报论坛一直「格式不对」：检查这一问一个字剧情都没有，回来的却是接着写的剧情，检查还说一切正常）：
+    //   没有「收到」、又是一大段 → 它答的是别的对话，手机的哪个功能都会「格式不对」
+    var off = conn && got && !/收到/.test(x.text) && String(x.text).length > 12;
+    var head = parseFail ? '连上了，但回复没收下来' : !conn ? '没连上' : off ? '连上了，但 AI 答的不是这一问' : got ? '连上了，手机能用' : a.refused ? '连上了，但 AI 不肯回' : '连上了，但 AI 没说话';
     var rows = [['线路', (x.route === 'indep' ? '手机专用 API' : '酒馆现在接的 AI') + (x.model ? ' · ' + x.model : '')]];
     rows.push(['流式', a.seen ? (a.stream ? '是' : '不是') : '看不到']);
     rows.push(['工具', !a.seen ? '看不到'
@@ -4456,13 +4459,15 @@
     if (!conn) tip = parseFail ? '回复被改成了流式，手机这次没收下来。手机下次会自动换成流式收；再点一次检查，还是不行就把这段复制给作者。'
       : x.route === 'indep' ? '没连上手机专用 API：检查地址、密钥和模型名；把地址清空，手机就改用酒馆现在接的 AI。'
       : '没连上酒馆现在接的 AI：先在酒馆里正常发一句话试试，酒馆能回，手机才能用。';
+    else if (off) tip = '检查只让 AI 回「收到」，这一问里一个字剧情都没有，回来的却是别的内容（比如接着写剧情）。说明 AI 看到的不是手机发的这一条：多半是这条线路把同一个密钥的别的对话接了进来（有的中转会这样），或者有插件改了发出去的请求。手机里每个功能都会因此「格式不对」。' +
+      (x.route === 'indep' ? '先把手机专用 API 的地址清空、用酒馆现在接的 AI 再检查一次；那边能回「收到」，就是这条线路的问题，换一条线路或换个模型。' : '换一条线路或换个模型再检查一次；还是这样，把这段复制给作者。');
     else if (got && inTool) tip = '当前预设会让 AI 把回复放进工具里，手机已经能读。如果聊天里仍然空白，把这段复制给作者。';
     else if (got && foreign.length) tip = '当前预设会给请求挂工具（让 AI 把回复放进工具里），手机发出前已经拿掉，能正常用。如果聊天里仍然空白，把这段复制给作者。';
     else if (got) { tip = '一切正常，不用改设置。'; tipOk = true; }
     else if (a.refused) tip = 'AI 连「收到」都不肯回，多半是这个 AI 或接口在拦。平时 AI 不肯写时，手机会用你的预设再问一次；还是这样，换个 AI 试试，或者把这段复制给作者。';
     else if (calls.length || foreign.length) tip = '当前预设会让 AI 把回复放进工具里，这一次手机没读到。平时手机会自动带上自己的工具再要一次；如果聊天里仍然空白，把这段复制给作者。';
     else tip = 'AI 回了空白：可能是这个 AI 把内容拦下了，或者接口一时没回。过一会儿再点一次；还是空白，就换个 AI，或者把这段复制给作者。';
-    return { ok: conn && got, head: head, rows: rows, tip: tip, tipOk: tipOk };
+    return { ok: conn && got && !off, head: head, rows: rows, tip: tip, tipOk: tipOk };
   }
   function checkCopyText(x) {
     var v = checkView(x);
