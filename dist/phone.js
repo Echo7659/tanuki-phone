@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.2';
+  var VERSION = '1.20.3';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -16547,14 +16547,18 @@
     var p = skPlayGet(_skx.id), box = $('sk-exprev'), btn = $('sk-exsave'); if (!p || !box) return;
     var cvs = [];
     try { cvs = skExRender(p, _skx.o); } catch (e) { console.log('[狸猫机·' + SK_APP + '] 排图出错', e); }
-    _skx.cvs = cvs;
+    _skx.cvs = cvs; _skx.urls = []; _skx.step = 0;
     if (!cvs.length) { box.innerHTML = '<p class="tk-sk-exerr">没排出来，换个样子试试</p>'; return; }
+    var urls = [];
     box.innerHTML = cvs.map(function (cv, i) {
       var u = ''; try { u = cv.toDataURL('image/png'); } catch (e) {}
-      return /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(u) ? '<img class="tk-sk-eximg" alt="第 ' + (i + 1) + ' 张" src="' + u + '">' : '';
+      if (!/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(u)) return '';
+      urls.push(u);
+      return '<img class="tk-sk-eximg" alt="第 ' + (i + 1) + ' 张" src="' + u + '">';
     }).join('');
+    _skx.urls = urls; _skx.step = 0;                       // 保存用的就是这几张（换了样子重排，一张张存的进度从头算）
     box.scrollTop = 0;
-    var sp = btn && btn.querySelector('span'); if (sp) sp.textContent = cvs.length > 1 ? '保存图片（共 ' + cvs.length + ' 张）' : '保存图片';
+    skExBtn();
   }
   function skExClick(e) {
     var t = e.target; if (!t || !t.closest || !_skx) return;
@@ -16578,28 +16582,71 @@
     }
     skExDraw();
   }
-  // 保存：一张一张下载（隔一小会儿，免得浏览器当成乱弹窗）；手机上下载不了的，长按预览图也能存
+  // 保存（12-06 玩家 wzqyyy：「我选的长文，8页，下载的时候会弹出提示要下载8张图片，但是只下1张就停了，后面的得手动点图片再保存」——
+  //   以前是隔 0.6 秒自己点一次下载，浏览器把连着的下载当成乱弹，「允许下载多个文件」那个框还没点，后面几张就丢了。Fan：压缩包别人解不开、还麻烦）
+  //   一张：照旧直接下载。好几张：手机 → 系统分享（一次交过去，选「保存图片」全进相册）；电脑 Chrome / Edge → 选一个文件夹，全存进去；
+  //   都用不了（TT 这类 App 里、局域网地址打开的酒馆没有这两样）→ 一张一张存：按钮变成「存第 2 张（共 8）」，每点一下存一张（亲手点的，浏览器不拦）。
+  //   图片数据是排图时就有的 data URL，点的那一下同步转成文件，系统分享还认得这一下点击
+  function skExName(i, n) {
+    var p = _skx && skPlayGet(_skx.id), name = (SK_APP + '-' + skSub((p && p.t) || '')).replace(/[\\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+    return name + (n > 1 ? '-' + (i + 1) : '') + '.png';
+  }
+  function skExBlob(u) {
+    var b = atob(u.slice(u.indexOf(',') + 1)), a = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return new (VIEW.Blob || Blob)([a], { type: 'image/png' });
+  }
+  function skExDl(u, fn) {
+    var U = (VIEW && VIEW.URL) || (typeof URL !== 'undefined' ? URL : null), url = u, blob = false;
+    try { if (U) { url = U.createObjectURL(skExBlob(u)); blob = true; } } catch (e) { url = u; blob = false; }
+    try {
+      var a = DOC.createElement('a'); a.href = url; a.download = fn; a.style.display = 'none';
+      DOC.body.appendChild(a); a.click();
+      setTimeout(function () { try { DOC.body.removeChild(a); } catch (e) {} if (blob && U) { try { U.revokeObjectURL(url); } catch (e2) {} } }, 4000);
+    } catch (e3) { console.log('[狸猫机·' + SK_APP + '] 存图没成', e3); }
+  }
+  function skExBtn() {
+    var btn = $('sk-exsave'), sp = btn && btn.querySelector('span'); if (!sp || !_skx) return;
+    var n = (_skx.urls || []).length, k = _skx.step || 0;
+    sp.textContent = k > 0 ? '存第 ' + (k + 1) + ' 张（共 ' + n + '）' : n > 1 ? '保存图片（共 ' + n + ' 张）' : '保存图片';
+  }
+  function skExStep() {
+    if (!_skx || !_skx.urls || !_skx.urls.length) return;
+    var urls = _skx.urls, n = urls.length, k = _skx.step || 0;
+    skExDl(urls[k], skExName(k, n)); k++;
+    _skx.step = k >= n ? 0 : k;
+    if (!_skx.step) phoneToast('success', n > 1 ? n + ' 张都存了' : '开始保存了', SK_APP);
+    else if (k === 1) phoneToast('info', '这台设备只能一张一张存：存好第 1 张了，再点按钮存下一张', SK_APP);
+    skExBtn();
+  }
   function skExFiles() {
-    if (!_skx || !_skx.cvs.length) return;
-    var p = skPlayGet(_skx.id), cvs = _skx.cvs.slice(), i = 0;
-    var name = (SK_APP + '-' + skSub((p && p.t) || '')).replace(/[\\\/:*?"<>|\s]+/g, '_').slice(0, 40);
-    var U = (VIEW && VIEW.URL) || (typeof URL !== 'undefined' ? URL : null);
-    function one() {
-      if (i >= cvs.length) return;
-      var cv = cvs[i], fn = name + (cvs.length > 1 ? '-' + (i + 1) : '') + '.png'; i++;
-      function go(url, blob) {
-        try {
-          var a = DOC.createElement('a'); a.href = url; a.download = fn; a.style.display = 'none';
-          DOC.body.appendChild(a); a.click();
-          setTimeout(function () { try { DOC.body.removeChild(a); } catch (e) {} if (blob && U) { try { U.revokeObjectURL(url); } catch (e2) {} } }, 4000);
-        } catch (e3) { console.log('[狸猫机·' + SK_APP + '] 存图没成', e3); }
-        setTimeout(one, 600);
-      }
-      try { cv.toBlob(function (b) { if (b && U) go(U.createObjectURL(b), true); else go(cv.toDataURL('image/png'), false); }, 'image/png'); }
-      catch (e) { go(cv.toDataURL('image/png'), false); }
+    if (!_skx || !_skx.urls || !_skx.urls.length) return;
+    var urls = _skx.urls.slice(), n = urls.length;
+    if (n === 1 || _skx.step > 0) { skExStep(); return; }   // 一张 / 一张张存的路上：存这一张
+    var nav = VIEW.navigator, touch = false;
+    try { touch = !!(VIEW.matchMedia && VIEW.matchMedia('(pointer: coarse)').matches); } catch (e) {}
+    var files = null;
+    if (touch && nav && typeof nav.share === 'function' && typeof nav.canShare === 'function' && VIEW.File) {
+      try { files = urls.map(function (u, i) { return new VIEW.File([skExBlob(u)], skExName(i, n), { type: 'image/png' }); }); if (!nav.canShare({ files: files })) files = null; } catch (e) { files = null; }
     }
-    one();
-    phoneToast('success', cvs.length > 1 ? '开始保存了，一共 ' + cvs.length + ' 张' : '开始保存了', SK_APP);
+    if (files) {
+      nav.share({ files: files }).then(function () { phoneToast('success', n + ' 张交给系统了', SK_APP); }, function (e) {
+        if (e && e.name === 'AbortError') return;          // 自己点了取消
+        console.log('[狸猫机·' + SK_APP + '] 系统分享没成，改成一张一张存', e); skExStep();
+      });
+      return;
+    }
+    if (!touch && typeof VIEW.showDirectoryPicker === 'function') {
+      VIEW.showDirectoryPicker({ mode: 'readwrite', startIn: 'downloads' }).then(async function (dir) {
+        for (var i = 0; i < n; i++) { var fh = await dir.getFileHandle(skExName(i, n), { create: true }), w = await fh.createWritable(); await w.write(skExBlob(urls[i])); await w.close(); }
+        phoneToast('success', n + ' 张都存进「' + dir.name + '」了', SK_APP);
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') return;          // 没选文件夹
+        console.log('[狸猫机·' + SK_APP + '] 存进文件夹没成，改成一张一张存', e); skExStep();
+      });
+      return;
+    }
+    skExStep();
   }
 
   // ══════ 我的剧目（12-06）══════
