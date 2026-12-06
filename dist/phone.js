@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.17.7';
+  var VERSION = '1.18.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -14913,8 +14913,9 @@
   // >>> fragment:skit（源文件 apps_skit.fragment.js，改那边再合进来）
   // ══════════════════════════════════════
   //  §4s  小剧场（id: skit）
-  //  一间小小的「剧目单」：社区作者写好的番外提示（和正文无关的小插曲），一组一组收在服务器上，玩家翻一翻、挑一个，
-  //  这段字就放进酒馆自己的输入框——她看过、改过，自己点发送才发出去。手机在这里不调 AI、不替她发、不消耗回复。
+  //  一间小小的「剧目单」：社区作者写好的番外提示（和正文无关的小插曲），一组一组收在服务器上，玩家翻一翻、挑一个，两条路：
+  //  ①「在手机里演」（12-06 起）：手机自己调 AI 写这一出，演好的留在手机里（「我演过的」），不进正文，还能存成图片（见下面「在手机里演」一节）；
+  //  ②「放进输入框」：这段字放进酒馆自己的输入框——她看过、改过，自己点发送才发出去，由正文的 AI 写进聊天。这条路手机不调 AI、不消耗回复。
   //  数据（服务器上，只读；RPT_KEY 是公开的只读钥匙）：
   //    ac_config 表 key = tanuki_skits_index → { v, packs:[{ id, name, author, n, rev, url }] }   目录：有哪几组
   //    ac_config 表 key = tanuki_skits_<组 id> → { v, id, name, author, n, url, items:[{ id, t, x, note?, after?, r? }] }   一组（两百来个，约 95 KB）
@@ -14925,7 +14926,8 @@
   //    tanuki_phone_skit_marks  = { fav:{ 小剧场id:1 }, used:{ 小剧场id:1 } }   收藏 / 用过，所有卡通用，各最多 SK_MARK_MAX 个
   //  服务器来的东西一律当生人：id 只认 /^[A-Za-z0-9_-]{1,60}$/，字都限长、去控制字符，链接只认 https://，进 HTML 一律 esc()。
   //  作者的作品是经作者同意收录的：凡是摆出一组内容的页面，都写着作者是谁。
-  //  不碰钱包、不碰剧情笔记、不碰手机聊天记录、不调 phoneGenerate；通讯录是空的也照样能用。
+  //  ③「我的剧目」（12-06 起）：玩家自己写的、在别处看到的小剧场提示，存在全局变量里，和一组合集一样用（见下面「我的剧目」一节）。
+  //  不碰钱包、不碰剧情笔记、不碰手机聊天记录；只有「在手机里演」调 phoneGenerate；演好的、我的剧目存全局变量；通讯录是空的也照样能用。
   // ══════════════════════════════════════
   var SK_APP = '小剧场';                   // app 叫什么只改这一行
   var SK_API = 'https://hieylivlsdmyznviumht.supabase.co/rest/v1/ac_config';
@@ -15010,9 +15012,14 @@
     return { v: 1, packs: out };
   }
   // 没写标题的：拿正文里第一句像样的话（跳过「暂停正文生成…」那一句开场白）
+  // 「暂停正文，写一段番外：XXX，……」这种一行写完的（我的剧目里自己写的常这样）：拿冒号后面到第一个逗号 / 句号为止
   function skTitleOf(x) {
     var ls = String(x || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-    for (var i = 0; i < ls.length; i++) if (!/^暂停正文/.test(ls[i])) return skTxt(ls[i], 30);
+    for (var i = 0; i < ls.length; i++) {
+      if (!/^暂停正文/.test(ls[i])) return skTxt(ls[i], 30);
+      var m = ls[i].match(/[：:]\s*(\S.{3,})$/);
+      if (m) { var head = m[1].split(/[，。！？,.!?]/)[0]; return skTxt(head.length >= 4 ? head : m[1], 30); }
+    }
     return '没有标题的一个';
   }
   function skPackOk(j, id) {
@@ -15090,6 +15097,7 @@
   function skPs(id) { return _sk.ps[id] || (_sk.ps[id] = { busy: false, err: '', tried: false, note: '' }); }
   function skUi(id) { return _sk.ui[id] || (_sk.ui[id] = { q: '', f: 'all', top: 0 }); }
   function skMeta(id) {
+    if (id === SK_MINE) return skMineMeta();
     var e = skEntry(id), h = _sk.packs[id], d = h ? h.data : null;
     return { id: id, name: (e && e.name) || (d && d.name) || '小剧场合集', author: (e && e.author) || (d && d.author) || '',
       url: (e && e.url) || (d && d.url) || '', n: d ? d.items.length : (e ? e.n : 0), tint: (e && e.tint) || null };
@@ -15237,6 +15245,7 @@
   }
   function skFind(id) {
     if (!id) return null;
+    if (id.indexOf('my-') === 0) { var mi = skMineGet(id); return mi ? { it: mi, pid: SK_MINE } : null; }   // 我的剧目
     var order = _sk.viewPack ? [_sk.viewPack] : [];
     Object.keys(_sk.packs).forEach(function (k) { if (k !== _sk.viewPack) order.push(k); });
     for (var i = 0; i < order.length; i++) {
@@ -15393,25 +15402,34 @@
   function skHomeRender() {
     skCacheLoad();
     if (!_sk.idxAt && !_sk.idxBusy && !_sk.idxErr && !_sk.idxNote) skEnsureIndex();   // 别的路进来的（宿主重画）：没拿过就拿
-    var old = $('sk-root'), keep = (old && _sk.rendered === 'home') ? old.scrollTop : 0;
-    var idx = _sk.index;
+    var tab = _skp.tab === 'mine' ? 'mine' : 'list';
+    var old = $('sk-root'), keep = (old && _sk.rendered === 'home:' + tab) ? old.scrollTop : 0;
+    var wOld = $('sk-wish'), refocus = !!(wOld && DOC.activeElement === wOld), caret = 0;   // 正在许愿时目录到了、重画：光标放回去
+    try { caret = refocus ? wOld.selectionStart : 0; } catch (e) {}
+    var idx = _sk.index, plays = skPlays();
     var h = '<div class="tk-sk-band home"><small class="tk-sk-kick">' + esc(SK_APP) + '</small>' +
       '<h3 class="tk-sk-bt">给你和 TA 的番外</h3>' +
-      '<p class="tk-sk-intro">一段现成的提示，让 AI 先停下正文，给你和 TA 写一段和正文无关的小插曲。挑一个，它会放进酒馆的输入框——你看过、改过，自己点发送才会发出去；手机这边不消耗回复。</p></div>';
-    if (_sk.idxBusy) h += skNoteHtml(idx ? '看看有没有新的合集…' : '获取中…', true);
-    else if (_sk.idxNote) h += skNoteHtml(_sk.idxNote);
-    if (!idx) {
-      if (!_sk.idxBusy) h += '<div class="tk-sk-empty"><b>' + esc(_sk.idxErr || '还没拿到小剧场的目录') + '</b><p>等网好一点再点一次就好。</p>' +
-        '<button type="button" class="tk-sk-btn" data-sk="retryidx">再试一次</button></div>';
-    } else if (!idx.packs.length) {
-      h += '<div class="tk-sk-empty"><b>这里还没有合集</b><p>过些天再来看看。</p></div>';
-    } else {
-      h += '<div class="tk-sk-sec"><span>合集 · ' + esc(String(idx.packs.length)) + '</span></div>' + idx.packs.map(skPackCard).join('') +
-        '<p class="tk-sk-foot">这些小剧场都是作者们写的，经作者同意收录在这里。</p>';
+      '<p class="tk-sk-intro">一段现成的提示，让 AI 给你和 TA 写一段和正文无关的小插曲。点「在手机里演」，手机自己写给你看，不进正文，演好的留在「我演过的」，想删就删；也可以放进酒馆的输入框，交给写正文的 AI。</p></div>' +
+      skTabsHtml(tab, plays.length);
+    if (tab === 'mine') h += skMineHtml(plays);
+    else {
+      h += skWishHtml() + skMineCard();
+      if (_sk.idxBusy) h += skNoteHtml(idx ? '看看有没有新的合集…' : '获取中…', true);
+      else if (_sk.idxNote) h += skNoteHtml(_sk.idxNote);
+      if (!idx) {
+        if (!_sk.idxBusy) h += '<div class="tk-sk-empty"><b>' + esc(_sk.idxErr || '还没拿到小剧场的目录') + '</b><p>等网好一点再点一次就好。</p>' +
+          '<button type="button" class="tk-sk-btn" data-sk="retryidx">再试一次</button></div>';
+      } else if (!idx.packs.length) {
+        h += '<div class="tk-sk-empty"><b>这里还没有合集</b><p>过些天再来看看。</p></div>';
+      } else {
+        h += '<div class="tk-sk-sec"><span>合集 · ' + esc(String(idx.packs.length)) + '</span></div>' + idx.packs.map(skPackCard).join('') +
+          '<p class="tk-sk-foot">这些小剧场都是作者们写的，经作者同意收录在这里。</p>';
+      }
     }
     skPage(navHtml(SK_APP, ''), h, '');
-    _sk.rendered = 'home'; _sk.rows = null;
+    _sk.rendered = 'home:' + tab; _sk.rows = null;
     skWire(skGoHome);
+    if (tab === 'list') skWishWire(refocus, caret);
     var root = $('sk-root'); if (root) root.scrollTop = keep;
   }
 
@@ -15452,18 +15470,20 @@
     var qOld = $('sk-q'), refocus = !!(same && qOld && DOC.activeElement === qOld), caret = 0;
     try { caret = refocus ? qOld.selectionStart : 0; } catch (e) {}
     _sk.viewPack = id;
-    var e = skEntry(id), have = _sk.packs[id], ps = skPs(id);
+    var mineP = id === SK_MINE, e = mineP ? null : skEntry(id), have = mineP ? { rev: '', data: { items: skMine() } } : _sk.packs[id], ps = skPs(id);
     var fresh = !!(have && (!e || have.rev === e.rev));
     if (!fresh && !ps.busy && !ps.tried) skStartPack(id);
     var data = have ? have.data : null, meta = skMeta(id), m = skMarks();
-    var h = skBandPack(meta);
+    var h = mineP ? skBandMine() : skBandPack(meta);
     if (ps.busy) h += skNoteHtml(data ? '这一组有更新，获取中…' : '获取中…第一次打开要等一下', true);
     else if (ps.note) h += skNoteHtml(ps.note);
     if (!data) {
       if (!ps.busy) h += '<div class="tk-sk-empty"><b>' + esc(ps.err || '这一组还没拿到') + '</b><p>等网好一点再点一次就好。</p>' +
         '<button type="button" class="tk-sk-btn" data-sk="retrypack">再试一次</button></div>';
     } else if (!data.items.length) {
-      h += '<div class="tk-sk-empty"><b>这一组还是空的</b><p>作者还没往里放东西，过些天再来看看。</p></div>';
+      h += mineP ? '<div class="tk-sk-empty"><b>这里还没有存过</b><p>自己写的、在别处看到的小剧场提示，点上面的「新建一个」贴进来，就能一直玩。</p>' +
+          '<button type="button" class="tk-sk-btn" data-sk="mnew">新建一个</button></div>'
+        : '<div class="tk-sk-empty"><b>这一组还是空的</b><p>作者还没往里放东西，过些天再来看看。</p></div>';
     } else {
       h += '<div class="tk-sk-tools"><label class="tk-sk-search">' + SK_SV.search +
         '<input type="search" id="' + NS + '-sk-q" maxlength="' + SK_LEN.q + '" placeholder="搜标题、说明、内容" autocomplete="off" value="' + esc(st.q) + '"></label>' +
@@ -15472,7 +15492,7 @@
         '<div class="tk-sk-cnt" id="' + NS + '-sk-cnt"></div>' +
         '<div class="tk-sk-list" id="' + NS + '-sk-list">' + data.items.map(function (it) { return skRowHtml(it, m); }).join('') + '</div>' +
         '<div class="tk-sk-none" id="' + NS + '-sk-none" hidden></div>' +
-        '<p class="tk-sk-foot">「' + esc(meta.name) + '」作者 ' + esc(meta.author || '没留名') + '，经作者同意收录。</p>';
+        (mineP ? '' : '<p class="tk-sk-foot">「' + esc(meta.name) + '」作者 ' + esc(meta.author || '没留名') + '，经作者同意收录。</p>');
     }
     skPage(navHtml(SK_APP, skPlain(meta.name)), h, '', meta.tint);
     _sk.rendered = 'pack:' + id; _sk.rows = null;
@@ -15529,8 +15549,9 @@
 
   // ─── 一个小剧场 ───
   function skFavBtn(id, on) {
-    return '<button type="button" class="tk-sk-fav' + (on ? ' on' : '') + '" data-sk="fav" data-id="' + esc(id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
-      (on ? SK_SV.starOn : SK_SV.star) + '<span>' + (on ? '已收藏' : '收藏') + '</span></button>';
+    var lb = on ? '已收藏' : '收藏';
+    return '<button type="button" class="tk-sk-fav' + (on ? ' on' : '') + '" data-sk="fav" data-id="' + esc(id) + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + lb + '" aria-label="' + lb + '">' +
+      (on ? SK_SV.starOn : SK_SV.star) + '</button>';
   }
   function skItemRender(id) {
     skCacheLoad();
@@ -15540,13 +15561,14 @@
     var old = $('sk-root'), keep = (old && _sk.rendered === 'item:' + id) ? old.scrollTop : 0;
     if (hit) _sk.viewPack = hit.pid;
     var meta = pid ? skMeta(pid) : null, h = '';
-    var src = meta ? '<div class="tk-sk-src"><span>《' + esc(meta.name) + '》</span><span>作者 <b>' + esc(meta.author || '没留名') + '</b></span>' + skLinkHtml(meta.url) + '</div>' : '';
+    var src = meta && meta.mine ? (hit ? skMineSrcHtml(hit.it.id) : '<div class="tk-sk-src"><span>《' + SK_MINE_NAME + '》</span></div>')
+      : meta ? '<div class="tk-sk-src"><span>《' + esc(meta.name) + '》</span><span>作者 <b>' + esc(meta.author || '没留名') + '</b></span>' + skLinkHtml(meta.url) + '</div>' : '';
     if (!hit) {
       var ps = pid ? skPs(pid) : null;
-      if (pid && !_sk.packs[pid] && ps && !ps.busy && !ps.tried) skStartPack(pid);
+      if (pid && pid !== SK_MINE && !_sk.packs[pid] && ps && !ps.busy && !ps.tried) skStartPack(pid);
       h += '<div class="tk-sk-item">' + src + '</div>';
       if (ps && ps.busy) h += skNoteHtml('获取中…', true);
-      else h += '<div class="tk-sk-empty"><b>这一个找不到了</b><p>可能作者把它收起来了。</p><button type="button" class="tk-sk-btn" data-sk="backlist">回到合集</button></div>';
+      else h += '<div class="tk-sk-empty"><b>这一个找不到了</b><p>' + (pid === SK_MINE ? '可能已经删掉了。' : '可能作者把它收起来了。') + '</p><button type="button" class="tk-sk-btn" data-sk="backlist">回到合集</button></div>';
     } else {
       var it = hit.it, m = skMarks(), used = !!m.used[it.id];
       h += '<div class="tk-sk-item">' + src +
@@ -15555,10 +15577,12 @@
         (it.note ? '<p class="tk-sk-inote">' + esc(skSub(it.note)) + '</p>' : '') +
         '<div class="tk-sk-text">' + esc(skSub(it.x)) + '</div>' +
         (it.after ? '<p class="tk-sk-after"><span>作者附言</span>' + esc(skSub(it.after)) + '</p>' : '') +
-        '<p class="tk-sk-tip">「放进输入框」只是把这段字填进酒馆的输入框：可以先改，你自己点发送才会发出去。输入框里名字的位置写的是 {{user}} / {{char}}，发送时酒馆会换成名字。</p></div>' +
+        skItemPlaysHtml(it.id) +
+        '<p class="tk-sk-tip">「在手机里演」：手机自己写这一出给你看，不进正文，演好的留在「我演过的」，想删就删。「放进输入框」：把这段提示填进酒馆的输入框，可以先改，你点发送后由正文的 AI 写进聊天；名字的位置写的是 {{user}} / {{char}}，发送时酒馆会换成名字。</p></div>' +
         '<div class="tk-sk-bar">' + skFavBtn(it.id, !!m.fav[it.id]) +
-        '<button type="button" class="tk-sk-copy" data-sk="copy" data-id="' + esc(it.id) + '">' + SK_SV.copy + '<span>复制</span></button>' +
-        '<button type="button" class="tk-sk-put" data-sk="put" data-id="' + esc(it.id) + '">' + SK_SV.put + '<span>放进输入框</span></button></div>';
+        '<button type="button" class="tk-sk-copy tk-sk-ib" data-sk="copy" data-id="' + esc(it.id) + '" title="复制" aria-label="复制">' + SK_SV.copy + '</button>' +
+        '<button type="button" class="tk-sk-put tk-sk-out" data-sk="put" data-id="' + esc(it.id) + '">' + SK_SV.put + '<span>放进输入框</span></button>' +
+        '<button type="button" class="tk-sk-gold" data-sk="playit" data-id="' + esc(it.id) + '">' + SK_SV.play + '<span>在手机里演</span></button></div>';
     }
     skPage(navHtml(SK_APP, meta ? skPlain(meta.name) : ''), h, 'item', meta ? meta.tint : null);
     _sk.rendered = 'item:' + id; _sk.rows = null;
@@ -15571,7 +15595,8 @@
     if (btn) {
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.innerHTML = (on ? SK_SV.starOn : SK_SV.star) + '<span>' + (on ? '已收藏' : '收藏') + '</span>';
+      btn.innerHTML = on ? SK_SV.starOn : SK_SV.star;
+      btn.setAttribute('title', on ? '已收藏' : '收藏'); btn.setAttribute('aria-label', on ? '已收藏' : '收藏');
     }
   }
 
@@ -15598,6 +15623,34 @@
     else if (act === 'fav') skToggleFav(id, b);
     else if (act === 'put') { hit = skFind(id); if (hit) skInsert(hit.it); }
     else if (act === 'copy') { hit = skFind(id); if (hit) skCopyToast(hit.it.x); }
+    // 在手机里演（下面「在手机里演」一节）
+    else if (act === 'tab') { _skp.tab = b.getAttribute('data-v') === 'mine' ? 'mine' : 'list'; skHomeRender(); }
+    else if (act === 'tolist') { _skp.tab = 'list'; skHomeRender(); }
+    else if (act === 'tomine') { _skp.tab = 'mine'; showScreen('skit'); }
+    else if (act === 'scope') { _skp.scope = b.getAttribute('data-v') === 'all' ? 'all' : 'card'; skHomeRender(); }
+    else if (act === 'wish') {
+      var w = skTxt(_skp.wish, SK_WISH_MAX, true);
+      if (!w) { phoneToast('info', '先写一句想看什么', SK_APP); var wt = $('sk-wish'); if (wt) { try { wt.focus(); } catch (eW) {} } return; }
+      _skp.from = 'list';
+      if (skPlayStart(skJobOfWish(w))) _skp.wish = '';
+    }
+    else if (act === 'playit') { hit = skFind(id); if (hit) { _skp.from = 'item:' + id; skPlayStart(skJobOfItem(hit.it, hit.pid)); } }
+    else if (act === 'play' || act === 'pbusy') {
+      var rd = _sk.rendered || '';
+      _skp.from = rd.indexOf('item:') === 0 ? rd : rd.indexOf('play:') === 0 ? _skp.from : (_skp.tab === 'mine' ? 'mine' : 'list');
+      skPlayShow(act === 'pbusy' ? 'busy' : id);
+    }
+    else if (act === 'replayerr') { if (_skp.err && _skp.err.job) skPlayStart(_skp.err.job); }
+    else if (act === 'pdel') skPlayAskDel(id);
+    else if (act === 'pcopy') { var pc = skPlayGet(id); if (pc) skCopyToast(skSub(pc.t || '') + '\n\n' + skSub(pc.x)); }
+    else if (act === 'pagain') skPlayAgain(id);
+    else if (act === 'pimg') skExOpen(id);
+    // 我的剧目（下面「我的剧目」一节）
+    else if (act === 'mnew') showScreen('skitedit', 'new');            // 上次新建写到一半的草稿还在就接着写
+    else if (act === 'medit') { if (!_skp.draft || _skp.draft.id !== id) _skp.draft = null; showScreen('skitedit', id); }
+    else if (act === 'mdel') skMineAskDel(id);
+    else if (act === 'esave') skEditSave();
+    else if (act === 'ecancel') skEditBack(true);
   }
   function skKey(e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -15641,6 +15694,964 @@
     '<ellipse cx="16.4" cy="17.3" rx="2.2" ry=".95" fill="#fff" opacity=".85"/>' +
     '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
 
+  // ══════ 在手机里演（12-06）══════
+  // Fan 转来玩家 wzqyyy 的话：「许愿小剧场可以外置生成且自由保存或删除，好好玩但是插入正文的话看完要删掉好可惜，不删掉又影响后面的正文」。
+  // 一出小剧场除了「放进输入框」，多一条「在手机里演」：手机自己调 AI（phoneGenerate）照题目写这一出，写好放在手机里看，
+  // 不进正文、不进手机聊天记录，后面的剧情不会顺着它走。剧目单最上面还能「许个愿」：写一句想看什么，一样在手机里演。
+  // 演好的自动留着，想删随时删（Fan 12-06：「还是要所有聊天都可以看到自己保存的小剧场」）：酒馆的全局变量 tanuki_phone_skit_saved
+  //   （存在酒馆自己的设置里：所有聊天、所有卡都在，同一个酒馆电脑和手机打开都看得到；不进卡、不进聊天，换聊天、删聊天都不丢）。
+  //   「我演过的」先给看这张卡的（这张卡所有聊天里演的），有别的卡演的就多一个「全部」。
+  //   = { v:1, list:[ 每一出 { id, t:戏名, x:正文, ts, d:{y,m,d}（演的时候的剧情日期，没有就是现实日期）,
+  //            ck:哪张卡（cardKey）, cn:卡名, un:那时她的名字（打码用）,
+  //            src:{ pid, pn:合集名, au:作者, iid, it:题目标题（名字已换好）} 和 q:题目原文（从剧目单演的；「再演一次」用 q）, wish:许的愿（许愿演的） } ] }
+  //   一共最多 SK_PLAY_MAX 出、SK_PLAY_CHARS 字（全局设置每次都整份存，不能无限长）；满了请她先删几出，不替她删。
+  // 「存成图片」：在本地用 canvas 排成长图（五种样子、三档字号、打码＝她自己的名字换成等长的色块），太长自动分成几张；不联网。
+  //   选过的样子 / 字号 / 打码记在这台设备上（tanuki_phone_skit_ex）。
+  // 同一时间只演一出；手机正在替别人回消息（generating）时先等。演的时候可以离开，演好了弹一句；中途换了聊天也照样存（记在开演时那张卡名下）。
+  // 图尾（Fan 12-06：「Char •魔丸小剧场 -特蕾莎」，不出现「作者」两个字）：卡名 • 合集名 - 作者；许愿演的：卡名 • 许愿。
+  var SK_SAVE_KEY = 'tanuki_phone_skit_saved';   // 全局变量：演好的那些
+  var SK_PLAY_MAX = 100;                    // 一共最多留多少出
+  var SK_PLAY_CHARS = 600000;               // 一共最多留多少字
+  var SK_PLAY_XMAX = 40000;                 // 一出最多留多少字
+  var SK_WISH_MAX = 300;                    // 许愿最多写多少字
+  var SK_CTX_MAX = 3200, SK_CHAR_MAX = 4000, SK_ME_MAX = 1200;   // 请求里带多少最近剧情 / 角色人设 / 她的人设
+  // busy＝正在演的那一出 { key, job }；err＝没演成的那一次 { key, msg, job }
+  // tab＝首页看哪一页（list 剧目单 / mine 我演过的）；scope＝「我演过的」看这张卡（card）还是全部（all）
+  // wish＝许愿框里还没演的字；view＝演出页看的是哪一出（'busy'＝正在演 / 没演成）；from＝从哪儿进的演出页
+  var _skp = { busy: null, err: null, tab: 'list', scope: 'card', wish: '', view: '', from: '' };
+
+  SK_SV.play = SK_SVH + '<path d="M8.5 5.8v12.4L18.5 12z" fill="currentColor"/></svg>';
+  SK_SV.pic = SK_SVH + '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17.5l5-4.5 4 3.5 2.5-2 4.5 3.5"/></svg>';
+  SK_SV.trash = SK_SVH + '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v6M13.5 10.5v6"/></svg>';
+  SK_SV.again = SK_SVH + '<path d="M19 12a7 7 0 1 1-2.05-4.95M19 5v4h-4"/></svg>';
+  SK_SV.wand = SK_SVH + '<path d="M5 19L15.5 8.5"/><path d="M15 3.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/><path d="M19.5 10.5l.5 1.1 1.1.5-1.1.5-.5 1.1-.5-1.1-1.1-.5 1.1-.5z"/></svg>';
+
+  // ─── 存着的 ───
+  function skPlayOk(p) { return !!(p && typeof p === 'object' && typeof p.id === 'string' && SK_ID_RE.test(p.id) && typeof p.x === 'string' && p.x); }
+  function skCk() { try { return typeof cardKey === 'function' ? String(cardKey() || '') : ''; } catch (e) { return ''; } }
+  function skPlaysAll() {
+    var o = null; try { o = (getVariables({ type: 'global' }) || {})[SK_SAVE_KEY]; } catch (e) {}
+    return o && typeof o === 'object' && Array.isArray(o.list) ? o.list.filter(skPlayOk) : [];
+  }
+  function skPlays(all) {                    // 不给 all：只要这张卡的
+    var L = skPlaysAll(); if (all) return L;
+    var k = skCk(); return L.filter(function (p) { return String(p.ck || '') === k; });
+  }
+  function skPlayGet(id) { var L = skPlaysAll(); for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  function skPlayMine(p) { return !!p && String(p.ck || '') === skCk(); }
+  // 写全局变量排队写（一次一笔，免得两笔同时拿旧的一份写回去）；写坏了这一笔报错，队伍接着走
+  var _skW = Promise.resolve();
+  function skSaveWith(fn) {
+    var job = _skW.then(function () {
+      return updateVariablesWith(function (v) {
+        var o = v[SK_SAVE_KEY];
+        if (!o || typeof o !== 'object' || Array.isArray(o)) o = v[SK_SAVE_KEY] = { v: 1, list: [] };
+        if (!Array.isArray(o.list)) o.list = [];
+        fn(o); return v;
+      }, { type: 'global' });
+    });
+    _skW = job.catch(function (e) { console.log('[狸猫机·' + SK_APP + '] 存小剧场没存上', e); });
+    return job;
+  }
+  function skPlayAdd(rec) { return skSaveWith(function (o) { o.list.push(rec); }); }
+  function skPlayDel(id) { return skSaveWith(function (o) { o.list = o.list.filter(function (x) { return !x || x.id !== id; }); }); }
+  function skPlaysFull() {
+    var L = skPlaysAll(), n = 0; L.forEach(function (p) { n += p.x.length; });
+    return L.length >= SK_PLAY_MAX || n >= SK_PLAY_CHARS;
+  }
+  function skNum(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function skDayCn(d) { return d && d.m && d.d ? d.m + '月' + d.d + '日' : ''; }
+  function skWeek(d) { try { return d && d.m ? '星期' + '日一二三四五六'.charAt(new Date(d.y, d.m - 1, d.d).getDay()) : ''; } catch (e) { return ''; } }
+  function skCut(s, n, tail) { s = String(s == null ? '' : s).trim(); return s.length <= n ? s : (tail ? '…' + s.slice(-n) : s.slice(0, n) + '…'); }
+  function skJobName(job) { return !job ? '' : job.wish ? skCut(job.wish, 14) : skCut(skSub(job.t || '小剧场'), 18); }
+
+  // ─── 要求：题目（或许的愿）+ 人设 + 最近的剧情 ───
+  function skPlayPrompt(job) {
+    var L = ['【这一次要写】一出小剧场：和正文主线分开的番外小插曲。写好放在{{user}}的手机里看，不接进正文，后面的剧情也不会顺着它走，可以放开写。'];
+    if (job.wish) {
+      L.push('', '{{user}}许了个愿，想看这样一出：', '〈愿望〉', job.wish, '〈/愿望〉',
+        '照这个愿望写。具体的情节、场景和对话按人设自己想，写得比愿望里说的更具体、更好看。');
+    } else {
+      L.push('', '下面是这出小剧场的题目，是作者写给 AI 的，原样给你：', '〈题目〉', job.x, '〈/题目〉',
+        '题目里「暂停正文」「接着正文写」「在某个标签里输出」这类话，是把小剧场写在正文里时的安排；这一次只要小剧场本身。题目里定了视角、文风、篇幅的，照题目来。');
+    }
+    var cd = ''; try { cd = typeof charDescription === 'function' ? charDescription() : ''; } catch (e) {}
+    if (cd) L.push('', '〈{{char}}〉', skCut(cd, SK_CHAR_MAX));
+    var me = ''; try { me = String(substitudeMacros('{{persona}}') || ''); if (me.indexOf('{{') !== -1) me = ''; } catch (e2) {}
+    if (me.trim()) L.push('', '〈{{user}}〉', skCut(me, SK_ME_MAX));
+    var ctx = ''; try { ctx = typeof mainContext === 'function' ? mainContext(SK_CTX_MAX) : ''; } catch (e3) {}
+    if (ctx) L.push('', '〈最近的剧情〉（人物之间的关系、称呼、说话的样子从这里看；小剧场自己的时间、地点、身份照题目来）', skCut(ctx, SK_CTX_MAX, true));
+    L.push('', '输出：第一行用《》写这出戏的名字，第二行起是正文。只写小剧场的正文，标签、注释和写给读者的话都留在稿子外面。');
+    return L.join('\n');
+  }
+  // 回来的字：去掉思考、代码框、标签壳（里面的字留着）、Markdown 记号；第一行是《戏名》就拿出来
+  function skPlayClean(raw) {
+    var s = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n');
+    s = s.replace(/<(think|thinking)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/^\s*```[^\n]*$/gm, '');
+    s = s.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|h\d|li)\s*>/gi, '\n').replace(/<\/?[A-Za-z一-龥][^<>\n]{0,80}>/g, '');
+    s = s.split('\n').map(function (l) {
+      return l.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s*>\s?/, '').replace(/\*\*|__/g, '').replace(/[ \t　]+$/, '');
+    }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    var t = '', ls = s.split('\n'), i = 0;
+    while (i < ls.length && !ls[i].trim()) i++;
+    if (i < ls.length) {
+      var f = ls[i].trim(), m = f.match(/^[《【「]([^》】」\n]{1,40})[》】」]$/) || f.match(/^(?:标题|题目|剧名|戏名)[:：]\s*[《「]?([^》」\n]{1,40}?)[》」]?$/);
+      if (m) { t = m[1].trim(); ls.splice(i, 1); s = ls.join('\n').trim(); }
+    }
+    if (s.length > SK_PLAY_XMAX) s = s.slice(0, SK_PLAY_XMAX) + '…';
+    return { t: t, x: s };
+  }
+
+  // ─── 演 ───
+  function skJobOfItem(it, pid) {
+    var m = pid ? skMeta(pid) : null;
+    return { key: 'i:' + it.id, x: it.x, t: it.t, src: { pid: pid || '', pn: m ? m.name : '', au: m ? m.author : '', iid: it.id, it: it.t } };
+  }
+  function skJobOfWish(w) { return { key: 'w:' + Date.now(), wish: w }; }
+  // 能演就开演、返回 true；在演别的 / 存满了 / 手机正忙：说一声，返回 false
+  function skPlayStart(job) {
+    if (_skp.busy) { phoneToast('info', '正在演「' + skJobName(_skp.busy.job) + '」，等这一出演完再点', SK_APP); return false; }
+    if (skPlaysFull()) {
+      skSheet('存下的小剧场满了', '一共能留 ' + SK_PLAY_MAX + ' 出。删几出不要的，再演新的。', [
+        { t: '去「我演过的」', cls: 'main', fn: function () { _skp.tab = 'mine'; _skp.scope = 'all'; showScreen('skit'); } }, { t: '算了', cls: 'quiet' }]);
+      return false;
+    }
+    if (generating) { _skp.err = { key: job.key, msg: '手机正忙（有人在回消息），等它回完再演。', job: job }; skPlayShow('busy'); return false; }
+    skPlayGo(job);
+    return true;
+  }
+  async function skPlayGo(job) {
+    var raw = '', rec = null, ck = skCk(), cn = skCardName(), un = '';
+    try { un = String(userName() || ''); } catch (eU) {}
+    _skp.busy = { key: job.key, job: job }; _skp.err = null; generating = true;
+    skPlayShow('busy');
+    try {
+      raw = await phoneGenerate(skPlayPrompt(job), { raw: true, noWatch: true, board: false, app: 'skit', feature: SK_APP + ' · ' + (job.wish ? '许愿' : '《' + skJobName(job) + '》') });
+      var c = skPlayClean(skSub(raw));
+      if (c.x.length < 30) {
+        _skp.err = { key: job.key, msg: raw ? 'AI 回来的字太少，没演成。' : 'AI 没回（可能卡住了，或者回来是空的）。', job: job };
+        if (raw) console.log('[狸猫机·' + SK_APP + '] 这一次回来的字太少，原话：\n' + raw);
+      } else {
+        var sc = null; try { sc = storyClock(); } catch (e) {}
+        var now = new Date();
+        rec = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+          t: skTxt(c.t || (job.wish ? skCut(job.wish, 16) : skSub(job.t)), 40) || SK_APP, x: c.x, ts: Date.now(),
+          d: (sc && sc.m && sc.d) ? { y: +sc.y || now.getFullYear(), m: +sc.m, d: +sc.d } : { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() },
+          ck: ck, cn: cn };
+        if (un && un !== 'User') rec.un = un;
+        if (job.src) { rec.src = { pid: job.src.pid || '', pn: job.src.pn || '', au: job.src.au || '', iid: job.src.iid || '', it: skSub(job.src.it || '') }; rec.q = job.x; }
+        if (job.wish) rec.wish = job.wish;
+        await skPlayAdd(rec);
+      }
+    } catch (e) {
+      rec = null;
+      _skp.err = { key: job.key, msg: '出错了：' + ((e && e.message) || e), job: job };
+    } finally {
+      generating = false;
+      _skp.busy = null;
+      var here = isOpen() && currentScreen === 'skitplay' && _skp.view === 'busy';
+      if (rec) { if (here) skPlayShow(rec.id); else phoneToast('success', '🎭「' + rec.t + '」演好了，在「我演过的」里', SK_APP); }
+      else if (!here && _skp.err) phoneToast('warning', SK_APP + '没演出来：' + _skp.err.msg, SK_APP);
+      if (isOpen()) {
+        if (currentScreen === 'skitplay' && _skp.view === 'busy') skPlayRender('busy');
+        else if (currentScreen === 'skititem') skItemRender(_sk.viewItem);
+        else if (currentScreen === 'skit') skHomeRender();
+      }
+    }
+  }
+  function skPlayAgain(id) {
+    var p = skPlayGet(id); if (!p) return;
+    if (!skPlayMine(p)) { phoneToast('info', '这一出是在「' + (p.cn || '别的卡') + '」里演的，回那张卡里再演', SK_APP); return; }
+    var job = null;
+    if (p.wish) job = skJobOfWish(p.wish);
+    else if (p.src && typeof p.src === 'object') {
+      var hit = p.src.iid ? skFind(p.src.iid) : null, x = hit ? hit.it.x : (typeof p.q === 'string' ? p.q : '');
+      if (x) job = { key: 'i:' + p.src.iid, x: x, t: hit ? hit.it.t : (p.src.it || p.t), src: p.src };
+    }
+    if (!job) { phoneToast('info', '找不到这一出的题目了', SK_APP); return; }
+    skPlayStart(job);
+  }
+  function skPlayAskDel(id) {
+    var p = skPlayGet(id); if (!p) return;
+    skSheet('删掉「' + skCut(skSub(p.t), 16) + '」？', '删了就找不回来了。', [
+      { t: '删掉', cls: 'main', fn: function () {
+        skPlayDel(id).then(function () {
+          phoneToast('success', '删掉了', SK_APP);
+          if (currentScreen === 'skitplay' && _skp.view === id) skPlayBack();
+        });
+      } },
+      { t: '留着', cls: 'quiet' }]);
+  }
+
+  // ─── 演出页 ───
+  function skPlayShow(id) {
+    _skp.view = String(id || '');
+    if (currentScreen === 'skitplay') skPlayRender(_skp.view); else showScreen('skitplay', _skp.view);
+  }
+  function skPlayBack() {
+    skExClose();
+    var f = _skp.from || '';
+    if (f.indexOf('item:') === 0) { showScreen('skititem', f.slice(5)); return; }
+    _skp.tab = f === 'list' ? 'list' : 'mine';
+    showScreen('skit');
+  }
+  function skBrk(l) { return /^([-*_=~·•—]\s*){3,}$/.test(l) || /^[※＊✦◆◇❖](\s*[※＊✦◆◇❖])*$/.test(l); }
+  function skPlayBody(x) {
+    return String(x || '').split('\n').map(function (l) {
+      l = l.replace(/^[ \t　]+/, '').replace(/\s+$/, '');
+      if (!l) return '';
+      return skBrk(l) ? '<div class="tk-sk-brk">· · ·</div>' : '<p>' + esc(l) + '</p>';
+    }).join('');
+  }
+  function skPlayRender(id) {
+    id = (id == null || id === '') ? _skp.view : String(id);
+    _skp.view = id;
+    var old = $('sk-root'), keep = (old && _sk.rendered === 'play:' + id) ? old.scrollTop : 0, h = '';
+    if (id === 'busy') {
+      var b = _skp.busy, er = _skp.err;
+      if (b) h = '<div class="tk-sk-busy"><div class="tk-sk-stage" aria-hidden="true"><i></i></div><b>正在演「' + esc(skJobName(b.job)) + '」</b>' +
+        '<p>写好了就在这一页打开。也可以先去别处看看，演好了会告诉你。</p></div>';
+      else if (er) h = '<div class="tk-sk-empty"><b>「' + esc(skJobName(er.job)) + '」没演出来</b><p>' + esc(er.msg) + '</p><button type="button" class="tk-sk-btn" data-sk="replayerr">再试一次</button></div>';
+      else h = '<div class="tk-sk-empty"><b>这一出演完了</b><p>在「我演过的」里。</p><button type="button" class="tk-sk-btn" data-sk="tomine">去看看</button></div>';
+    } else {
+      var p = skPlayGet(id);
+      if (!p) h = '<div class="tk-sk-empty"><b>这一出找不到了</b><p>可能已经删掉了，或者换了一段聊天。</p><button type="button" class="tk-sk-btn" data-sk="tomine">回到「我演过的」</button></div>';
+      else {
+        var src = p.src && typeof p.src === 'object' ? p.src : null;
+        h = '<article class="tk-sk-play"><div class="tk-sk-pmeta"><span>' + esc(skDayCn(p.d)) + '</span><span>' + esc(skNum(p.x.length)) + ' 字</span>' +
+          (!skPlayMine(p) && p.cn ? '<span>' + esc(skCut(p.cn, 12)) + '</span>' : '') + '</div>' +
+          '<h3 class="tk-sk-ptitle">' + esc(skSub(p.t || SK_APP)) + '</h3>' +
+          (src ? '<div class="tk-sk-psrc">题目《' + esc(skSub(src.it || '')) + '》' + (src.au ? ' · 作者 <b>' + esc(src.au) + '</b>' : '') + '</div>'
+            : p.wish ? '<div class="tk-sk-psrc">许的愿：' + esc(skCut(skSub(p.wish), 60)) + '</div>' : '') +
+          '<i class="tk-sk-pdiv"></i><div class="tk-sk-pbody">' + skPlayBody(skSub(p.x)) + '</div><div class="tk-sk-pend">— 完 —</div></article>' +
+          '<div class="tk-sk-bar">' +
+          '<button type="button" class="tk-sk-ib" data-sk="pdel" data-id="' + esc(p.id) + '" title="删掉" aria-label="删掉">' + SK_SV.trash + '</button>' +
+          '<button type="button" class="tk-sk-ib" data-sk="pcopy" data-id="' + esc(p.id) + '" title="复制全文" aria-label="复制全文">' + SK_SV.copy + '</button>' +
+          '<button type="button" class="tk-sk-out" data-sk="pagain" data-id="' + esc(p.id) + '">' + SK_SV.again + '<span>再演一次</span></button>' +
+          '<button type="button" class="tk-sk-gold" data-sk="pimg" data-id="' + esc(p.id) + '">' + SK_SV.pic + '<span>存成图片</span></button></div>';
+      }
+    }
+    skPage(navHtml(SK_APP, '我演过的'), h, 'play', null);
+    _sk.rendered = 'play:' + id; _sk.rows = null;
+    skWire(skPlayBack);
+    var root = $('sk-root'); if (root) root.scrollTop = keep;
+  }
+
+  // ─── 首页的两页：许个愿（剧目单最上面）/ 我演过的 ───
+  function skTabsHtml(tab, n) {
+    function one(k, label, cnt) {
+      return '<button type="button" class="tk-sk-tab' + (tab === k ? ' on' : '') + '" data-sk="tab" data-v="' + k + '" role="tab" aria-selected="' + (tab === k ? 'true' : 'false') + '">' +
+        label + (cnt ? '<i>' + esc(String(cnt)) + '</i>' : '') + '</button>';
+    }
+    return '<div class="tk-sk-tabs" role="tablist">' + one('list', '剧目单', 0) + one('mine', '我演过的', n) + '</div>';
+  }
+  function skWishHtml() {
+    return '<div class="tk-sk-wish"><div class="tk-sk-wh">' + SK_SV.wand + '<b>许个愿</b><small>写一句想看什么，手机给你演一出</small></div>' +
+      '<textarea id="' + NS + '-sk-wish" maxlength="' + SK_WISH_MAX + '" rows="2" placeholder="比如：下雨天被困在便利店，TA 把外套脱给了我">' + esc(_skp.wish) + '</textarea>' +
+      '<div class="tk-sk-wf"><span id="' + NS + '-sk-wcnt">' + _skp.wish.length + ' / ' + SK_WISH_MAX + '</span>' +
+      '<button type="button" class="tk-sk-gold sm" data-sk="wish">' + SK_SV.play + '<span>在手机里演</span></button></div></div>';
+  }
+  function skWishWire(refocus, caret) {
+    var ta = $('sk-wish'); if (!ta) return;
+    var cnt = $('sk-wcnt');
+    ta.addEventListener('input', function () { _skp.wish = String(ta.value || '').slice(0, SK_WISH_MAX); if (cnt) cnt.textContent = _skp.wish.length + ' / ' + SK_WISH_MAX; });
+    ta.addEventListener('keydown', function (ev) { ev.stopPropagation(); });   // 打字别被酒馆的快捷键接走
+    if (refocus) { try { ta.focus(); ta.setSelectionRange(caret, caret); } catch (e) {} }
+  }
+  function skMineHtml(here) {
+    var all = skPlays(true), scope = _skp.scope === 'all' && all.length > here.length ? 'all' : 'card', plays = scope === 'all' ? all : here, h = '';
+    if (_skp.busy) h += '<div class="tk-sk-pc busy" data-sk="pbusy" role="button" tabindex="0"><i class="tk-sk-spin"></i><div><b>正在演「' + esc(skJobName(_skp.busy.job)) + '」</b><small>演好了会出现在这里</small></div></div>';
+    else if (_skp.err) h += '<div class="tk-sk-pc err" data-sk="pbusy" role="button" tabindex="0"><div><b>「' + esc(skJobName(_skp.err.job)) + '」没演出来</b><small>' + esc(_skp.err.msg) + '点一下再试</small></div></div>';
+    if (all.length > here.length) {
+      h += '<div class="tk-sk-scope"><div class="tk-sk-seg">' +
+        '<button type="button" data-sk="scope" data-v="card" class="' + (scope === 'card' ? 'on' : '') + '">这张卡 · ' + here.length + '</button>' +
+        '<button type="button" data-sk="scope" data-v="all" class="' + (scope === 'all' ? 'on' : '') + '">全部 · ' + all.length + '</button></div></div>';
+    }
+    if (!plays.length) {
+      return h + (_skp.busy ? '' : '<div class="tk-sk-empty"><b>' + (all.length ? '这张卡还没在手机里演过' : '还没在手机里演过') + '</b><p>在剧目单里挑一出，点「在手机里演」；或者在剧目单最上面许个愿。演好的都留在这里，不进正文，换聊天也在。</p>' +
+        '<button type="button" class="tk-sk-btn" data-sk="tolist">去剧目单</button></div>');
+    }
+    if (!(all.length > here.length)) h += '<div class="tk-sk-sec"><span>演过的 · ' + plays.length + '</span></div>';
+    plays.slice().reverse().forEach(function (p) {
+      var src = p.src && typeof p.src === 'object' ? p.src : null;
+      var from = src ? (src.pn ? '《' + skCut(src.pn, 12) + '》' : '剧目单') : p.wish ? '许愿' : '';
+      var meta = [skDayCn(p.d), skNum(p.x.length) + ' 字', scope === 'all' && p.cn ? skCut(p.cn, 10) : '', from];
+      h += '<div class="tk-sk-pc" data-sk="play" data-id="' + esc(p.id) + '" role="button" tabindex="0"><b>' + esc(skSub(p.t || SK_APP)) + '</b>' +
+        '<small>' + esc(meta.filter(Boolean).join(' · ')) + '</small>' +
+        '<p>' + esc(skCut(skSub(p.x).replace(/\s+/g, ' '), 80)) + '</p></div>';
+    });
+    if (all.length >= SK_PLAY_MAX - 10) h += '<p class="tk-sk-foot">一共能留 ' + SK_PLAY_MAX + ' 出，现在 ' + all.length + ' 出。</p>';
+    return h;
+  }
+  // 一出的页面上：这一出在手机里演过的几次
+  function skItemPlaysHtml(iid) {
+    var L = skPlays().filter(function (p) { return p.src && p.src.iid === iid; }), busy = !!(_skp.busy && _skp.busy.key === 'i:' + iid);
+    if (!L.length && !busy) return '';
+    return '<div class="tk-sk-ips"><span class="tk-sk-ipsh">在手机里演过 · ' + L.length + '</span>' +
+      (busy ? '<button type="button" class="tk-sk-ip busy" data-sk="pbusy"><i class="tk-sk-spin"></i>正在演…</button>' : '') +
+      L.slice().reverse().map(function (p) { return '<button type="button" class="tk-sk-ip" data-sk="play" data-id="' + esc(p.id) + '"><span>' + esc(skSub(p.t || SK_APP)) + '</span><small>' + esc(skDayCn(p.d)) + '</small></button>'; }).join('') + '</div>';
+  }
+
+  // ─── 存成图片 ───
+  // 12-06 Fan 红笔：「墨绿抄袭别个了，删掉，参考我们自己手里的美化搞一下，我们不是有好多绝美的气泡（默认正文气泡就很美），独角兽手机气泡也很美，漫画气泡也美。
+  //   作者名字不写了，就char 和剧场名字就够了。存出来的图片好窄有点丑」
+  // → 第三轮（Fan：「2，3，5好看，再加上之前的夜空和白纸」「1的粉色有点不配」）定下五种：
+  //   独角兽（聊天气泡里人气最高那款：马卡龙三色、小心心和星星）/ 漫画（正文气泡「漫画对白」：粗黑描边、硬阴影、尖尾巴，打码是黑条）/
+  //   幕布（小剧场自己的酒红丝绒、金边垂幔）/ 夜空（深蓝、星星、弯月，正文在半透明的板子上）/ 白纸（书页：戏名靠左、一道细线、宋体正文）。
+  //   手账拿掉了。正文气泡先拿掉、又放回来（Fan：「正文气泡打码用模糊这样配什么都可以」）：它的打码不画色块，把名字那一小块糊掉，排第一、默认用它。
+  // → 版式默认「分页」：一张 1080×1440（3:4 卡片），字放大，长的一张张往后翻；也能选「长图」（一张最高 4800，再长分几张）。
+  // → 图尾一行「卡名 • 合集名」（许愿演的「卡名 • 许愿」，不写作者），落款 Tanuki Phone；不止一张时右下角写第几张。
+  var SK_EX_KEY = 'tanuki_phone_skit_ex';
+  var SK_EX_W = 1080, SK_EX_CH = 1440, SK_EX_HMAX = 4800;   // 宽；分页一张多高；长图一张最高多少
+  var SK_EX_OX = 64, SK_EX_PP = 56, SK_EX_GAP = 30;         // 板子离边多远 / 板子里留多宽的边 / 页头、板子、页尾之间空多少
+  var SK_EX_FS = { s: 34, m: 38, l: 44 };
+  var SK_F_SANS = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC",sans-serif';
+  var SK_F_SERIF = '"Songti SC","STSong","Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif';
+  var SK_F_SIGN = 'italic 400 28px Georgia,"Times New Roman",serif';
+  // sw：选样子那一排小方块的 [底, 戏名气泡, 字]（CSS 写法）
+  var SK_EX_STYLES = [
+    { id: 'bub', name: '正文气泡', ink: '#2a221a', sub: '#8a7d70', mask: 'blur', serif: false, sw: ['#F1EBE1', '#F3C7CD', '#2a221a'] },
+    { id: 'uni', name: '独角兽', ink: '#5c3c6e', sub: '#a585b8', mask: '#d4b5f2', serif: false, sw: ['linear-gradient(135deg,#ffe3ef,#ece3ff,#dff7f0)', 'linear-gradient(90deg,#ffc2dd,#d9c2ff,#b8f0e2)', '#5c3c6e'] },
+    { id: 'comic', name: '漫画', ink: '#1d1b1a', sub: '#57514b', mask: '#1d1b1a', serif: false, sw: ['#fff3c4', '#ffb3c6', '#1d1b1a'] },
+    { id: 'velvet', name: '幕布', ink: '#FBEFE0', sub: 'rgba(243,212,137,.78)', mask: '#F3D489', serif: true, acc: '#F3D489', flat: true, sw: ['linear-gradient(#8A223D,#4A0B1E)', '#F3D489', '#FBEFE0'] },
+    { id: 'night', name: '夜空', ink: '#E9EDF8', sub: 'rgba(233,237,248,.56)', mask: '#E9EDF8', serif: false, acc: '#F6E7B0', sw: ['linear-gradient(#18203B,#2F3F66)', '#F6E7B0', '#E9EDF8'] },
+    { id: 'page', name: '白纸', ink: '#242424', sub: '#9C9C9C', mask: '#2A2A2A', serif: true, flat: true, sw: ['#FFFFFF', '#3a3a3a', '#9C9C9C'] }
+  ];
+  var SK_NOSTART = '，。、；：？！）》」』】〉〕”’…—～·,.;:?!)]}%';   // 不放行首（放不下就挂在行尾外面一点）
+  var SK_NOEND = '（《「『【〈〔“‘([{';                              // 不放行尾（挪到下一行）
+  var _skx = null;     // 存图那一层开着时：{ id, o:{ st, fs, mask, lay }, cvs:[canvas…] }
+
+  function skExStyle(id) { for (var i = 0; i < SK_EX_STYLES.length; i++) if (SK_EX_STYLES[i].id === id) return SK_EX_STYLES[i]; return null; }
+  function skExOpts() {
+    var o = { st: 'bub', fs: 'm', mask: true, lay: 'card' };
+    try {
+      var ls = skLS(), j = ls ? JSON.parse(ls.getItem(SK_EX_KEY) || 'null') : null;
+      if (j && typeof j === 'object') {
+        if (skExStyle(j.st)) o.st = j.st; if (SK_EX_FS[j.fs]) o.fs = j.fs; if (typeof j.mask === 'boolean') o.mask = j.mask;
+        if (j.lay === 'card' || j.lay === 'long') o.lay = j.lay;
+      }
+    } catch (e) {}
+    return o;
+  }
+  function skExSaveOpts(o) { try { var ls = skLS(); if (ls) ls.setItem(SK_EX_KEY, JSON.stringify({ st: o.st, fs: o.fs, mask: !!o.mask, lay: o.lay })); } catch (e) {} }
+  // 打码遮哪些字：那一出存下的她的名字 + 现在的名字（{{user}}）
+  function skExMasks(on, p) {
+    if (!on) return [];
+    var out = [], n = ''; try { n = String(userName() || '').trim(); } catch (e) {}
+    [p && p.un ? String(p.un).trim() : '', n].forEach(function (x) { if (x && x !== 'User' && out.indexOf(x) === -1) out.push(x); });
+    return out;
+  }
+  // 图尾那一行：卡名 • 合集名（许愿演的：卡名 • 许愿）
+  function skExCredit(p) {
+    var src = p && p.src && typeof p.src === 'object' ? p.src : null, cn = skCut((p && p.cn) || skCardName(), 20);
+    var b = src ? skCut(src.pn || '', 24) : (p && p.wish ? '许愿' : '');
+    return [cn, b].filter(Boolean).join(' • ');
+  }
+  function skCardName() {
+    try { if (typeof cardName === 'function') { var n = cardName(); if (n) return skCut(n, 20); } } catch (e) {}
+    var c = skSub('{{char}}'); return c && c.indexOf('{{') === -1 ? skCut(c, 20) : '';
+  }
+  function skHash(s) { s = String(s || ''); var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function skRand(seed) { var a = seed || 1; return function () { a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function skF(st, px, bold, serif) { return (bold ? '700 ' : '400 ') + px + 'px ' + ((serif == null ? st.serif : serif) ? SK_F_SERIF : SK_F_SANS); }
+  function skMeasure(ctx) { var c = {}; return function (t) { var w = c[t]; if (w == null) w = c[t] = ctx.measureText(t).width; return w; }; }
+  // 一段字切成一个个排版单位：一个汉字 / 一个英文词 / 要打码的名字（整块，不拆开）
+  function skUnits(text, masks, mw) {
+    var out = [], s = String(text || ''), i = 0, ms = masks.slice().sort(function (a, b) { return b.length - a.length; });
+    while (i < s.length) {
+      var hit = '';
+      for (var k = 0; k < ms.length; k++) if (ms[k] && s.substr(i, ms[k].length) === ms[k]) { hit = ms[k]; break; }
+      if (hit) { out.push({ t: hit, w: mw(hit), m: 1 }); i += hit.length; continue; }
+      var ch = s.charAt(i), cc = s.charCodeAt(i);
+      if (cc >= 0xD800 && cc <= 0xDBFF) ch = s.substr(i, 2);
+      else if (/[A-Za-z0-9]/.test(ch)) { ch = s.slice(i).match(/^[A-Za-z0-9'’\-_.@#&]{1,24}/)[0]; }
+      out.push({ t: ch, w: mw(ch) }); i += ch.length;
+    }
+    return out;
+  }
+  // 折行：放不下就换行；标点不放行首（挂出去一点），开引号、开括号不放行尾
+  function skWrap(us, maxW, ind, fs) {
+    var lines = [], cur = [], x = ind || 0, first = true;
+    function width(a) { var w = 0; for (var i = 0; i < a.length; i++) w += a[i].w; return w; }
+    function flush(last) { lines.push({ u: cur, ind: first ? (ind || 0) : 0, last: last }); first = false; cur = []; x = 0; }
+    for (var i = 0; i < us.length; i++) {
+      var u = us[i];
+      if (u.t === ' ' && !cur.length && !first) continue;
+      if (x + u.w > maxW && cur.length) {
+        var ns = !u.m && SK_NOSTART.indexOf(u.t) !== -1;
+        if (ns && x + u.w <= maxW + fs * 1.1) { cur.push(u); x += u.w; continue; }
+        var carry = [];
+        while (cur.length > 1 && !cur[cur.length - 1].m && SK_NOEND.indexOf(cur[cur.length - 1].t) !== -1) carry.unshift(cur.pop());
+        if (ns && cur.length > 1) carry.unshift(cur.pop());
+        flush(false); cur = carry; x = width(carry);
+      }
+      cur.push(u); x += u.w;
+    }
+    if (cur.length || !lines.length) flush(true);
+    else lines[lines.length - 1].last = true;
+    return lines;
+  }
+  function skLineW(l) { var w = 0; for (var i = 0; i < l.u.length; i++) w += l.u[i].w; return w; }
+  // 圆角框：r 一个数，或者 [左上, 右上, 右下, 左下]
+  function skRR(c, x, y, w, h, r) {
+    var a = Array.isArray(r) ? r : [r, r, r, r], m = Math.min(w, h) / 2;
+    var tl = Math.min(a[0], m), tr = Math.min(a[1], m), br = Math.min(a[2], m), bl = Math.min(a[3], m);
+    c.beginPath(); c.moveTo(x + tl, y); c.lineTo(x + w - tr, y); c.quadraticCurveTo(x + w, y, x + w, y + tr); c.lineTo(x + w, y + h - br);
+    c.quadraticCurveTo(x + w, y + h, x + w - br, y + h); c.lineTo(x + bl, y + h); c.quadraticCurveTo(x, y + h, x, y + h - bl); c.lineTo(x, y + tl); c.quadraticCurveTo(x, y, x + tl, y); c.closePath();
+  }
+  // 小心心（cx 中心，y 顶，s 高）/ 四角星
+  function skHeart(c, cx, y, s, col) {
+    c.fillStyle = col; c.beginPath(); c.moveTo(cx, y + s * 0.3);
+    c.bezierCurveTo(cx, y, cx - s * 0.55, y, cx - s * 0.55, y + s * 0.32); c.bezierCurveTo(cx - s * 0.55, y + s * 0.62, cx, y + s * 0.8, cx, y + s);
+    c.bezierCurveTo(cx, y + s * 0.8, cx + s * 0.55, y + s * 0.62, cx + s * 0.55, y + s * 0.32); c.bezierCurveTo(cx + s * 0.55, y, cx, y, cx, y + s * 0.3); c.fill();
+  }
+  function skSpark(c, cx, cy, s, col) {
+    c.fillStyle = col; c.beginPath(); c.moveTo(cx, cy - s);
+    c.quadraticCurveTo(cx, cy, cx + s, cy); c.quadraticCurveTo(cx, cy, cx, cy + s); c.quadraticCurveTo(cx, cy, cx - s, cy); c.quadraticCurveTo(cx, cy, cx, cy - s); c.fill();
+  }
+  // 画一行：just＝两端对齐（段落最后一行不对齐）；打码的名字画成圆角色块（漫画是黑条）
+  function skExLine(c, l, x0, base, maxW, fs, maskC, just) {
+    var x = x0 + (l.ind || 0), us = l.u, gap = 0, i;
+    if (just && !l.last && us.length > 1) {
+      var extra = maxW - (l.ind || 0) - skLineW(l);
+      if (extra > 0 && extra < fs * 2.5) gap = extra / (us.length - 1);
+    }
+    for (i = 0; i < us.length; i++) {
+      var u = us[i];
+      if (u.m && maskC === 'blur') { c.fillText(u.t, x, base); (c.__skBlur || (c.__skBlur = [])).push([x, base - fs * 0.95, u.w, fs * 1.25]); }
+      else if (u.m) { var keep = c.fillStyle; c.fillStyle = maskC; skRR(c, x, base - fs * 0.86, u.w, fs * 1.06, fs * 0.22); c.fill(); c.fillStyle = keep; }
+      else if (u.t !== ' ') c.fillText(u.t, x, base);
+      x += u.w + gap;
+    }
+  }
+  function skExCenter(c, us, W, base, fs, maskC) {
+    var w = 0; for (var i = 0; i < us.length; i++) w += us[i].w;
+    skExLine(c, { u: us, ind: 0, last: true }, (W - w) / 2, base, w, fs, maskC, false);
+  }
+  // 一行居中的字（也打码）；spacing＝字距
+  function skExCtr(c, I, t, font, color, base, spacing) {
+    c.font = font; c.fillStyle = color; c.textAlign = 'left';
+    var us = skUnits(t, I.masks, skMeasure(c));
+    if (spacing) us.forEach(function (u) { u.w += spacing; });
+    var m = String(font).match(/(\d+)px/);
+    skExCenter(c, us, I.W + (spacing || 0), base, m ? +m[1] : 30, I.st.mask);
+  }
+
+  // 排版：先排好、量出每一页的高度，再一页一页画
+  function skExBuild(p, o) {
+    var st = skExStyle(o.st) || SK_EX_STYLES[0], fs = SK_EX_FS[o.fs] || SK_EX_FS.m, W = SK_EX_W, card = o.lay !== 'long';
+    var flat = !!st.flat, X0 = flat ? 110 : SK_EX_OX + SK_EX_PP, TW = W - X0 * 2;
+    var ctx = DOC.createElement('canvas').getContext('2d'), masks = skExMasks(o.mask, p);
+    var LH = Math.round(fs * 1.78), PG = Math.round(fs * 0.62), BRK = Math.round(LH * 1.2), items = [];
+    ctx.font = skF(st, fs, false);
+    var mw = skMeasure(ctx);
+    skSub(String(p.x || '')).split('\n').forEach(function (raw) {
+      var line = raw.replace(/^[ \t　]+/, '').replace(/\s+$/, '');
+      if (!line) return;
+      if (skBrk(line)) { items.push({ k: 'brk', h: BRK }); return; }
+      skWrap(skUnits(line, masks, mw), TW, fs * 2, fs).forEach(function (l) { items.push({ k: 'ln', h: LH, l: l }); });
+      items.push({ k: 'gap', h: PG });
+    });
+    while (items.length && items[items.length - 1].k === 'gap') items.pop();
+    var tfs = 50, tFont = skF(st, tfs, true, st.id === 'page' ? false : null), wide = flat || st.id === 'night';
+    ctx.font = tFont;
+    var tLines = skWrap(skUnits(skSub(p.t || SK_APP), masks, skMeasure(ctx)), wide ? W - 220 : W - SK_EX_OX * 2 - 96, 0, tfs);
+    var I = { p: p, st: st, fs: fs, LH: LH, tfs: tfs, tFont: tFont, tLines: tLines, masks: masks, W: W, X0: X0, TW: TW, flat: flat, card: card,
+      PP: flat ? 16 : SK_EX_PP, endH: Math.round(fs * 2.4), mctx: ctx, credit: skExCredit(p), seed: skHash(p.id || p.t),
+      d: p.d && p.d.m ? p.d : (function () { var n = new Date(p.ts || Date.now()); return { y: n.getFullYear(), m: n.getMonth() + 1, d: n.getDate() }; })() };
+    I.headF = skExHead(null, I, true); I.headM = skExHead(null, I, false); I.foot = skExFoot(null, I, 0);
+    var HH = card ? SK_EX_CH : SK_EX_HMAX;
+    function cap(first) { return HH - (first ? I.headF : I.headM) - SK_EX_GAP * 2 - I.PP * 2 - I.foot; }
+    var pages = [], cur = [], used = 0, c0 = cap(true);
+    items.forEach(function (it) {
+      if (used + it.h > c0 && cur.length) { pages.push(cur); cur = []; used = 0; c0 = cap(false); }
+      if (!cur.length && it.k === 'gap') return;
+      cur.push(it); used += it.h;
+    });
+    // 「— 完 —」只占最后一张：放不下就把最后两行挪到新的一张（免得最后一张只剩一个「完」）
+    if (cur.length && used + I.endH > c0) {
+      var moved = [];
+      while (cur.length && moved.filter(function (x) { return x.k === 'ln'; }).length < 2) moved.unshift(cur.pop());
+      while (cur.length && cur[cur.length - 1].k === 'gap') cur.pop();
+      while (moved.length && moved[0].k === 'gap') moved.shift();
+      if (cur.length) pages.push(cur);
+      cur = moved;
+    }
+    if (cur.length || !pages.length) pages.push(cur);
+    var n = pages.length;
+    return pages.map(function (its, i) {
+      var pg = i + 1, last = pg === n, hh = pg === 1 ? I.headF : I.headM, bodyH = 0;
+      its.forEach(function (x) { bodyH += x.h; });
+      var H = card ? SK_EX_CH : Math.ceil(hh + SK_EX_GAP * 2 + I.PP * 2 + bodyH + (last ? I.endH : 0) + I.foot);
+      return { h: H, draw: function (c) { skExPaint(c, I, its, pg, n, hh, bodyH, last); } };
+    });
+  }
+  function skExRender(p, o) {
+    return skExBuild(p, o).map(function (pg) {
+      var cv = DOC.createElement('canvas'); cv.width = SK_EX_W; cv.height = pg.h;
+      pg.draw(cv.getContext('2d'));
+      return cv;
+    });
+  }
+  function skExPaint(c, I, its, pg, n, hh, bodyH, last) {
+    var st = I.st, W = I.W, H = c.canvas.height, fs = I.fs;
+    c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+    skExBg(c, I, H);
+    skExHead(c, I, pg === 1);
+    var top = hh + SK_EX_GAP, bot = I.card ? H - I.foot - SK_EX_GAP : top + I.PP * 2 + bodyH + (last ? I.endH : 0);
+    if (!I.flat) skExPanel(c, I, SK_EX_OX, top, W - SK_EX_OX * 2, bot - top);
+    var y = top + I.PP;
+    its.forEach(function (it) {
+      if (it.k === 'ln') {
+        c.font = skF(st, fs, false); c.fillStyle = st.ink;
+        skExLine(c, it.l, I.X0, y + Math.round(fs * 1.25), I.TW, fs, st.mask, true);
+      } else if (it.k === 'brk') skExBrk(c, I, y + it.h / 2);
+      y += it.h;
+    });
+    if (last) skExCtr(c, I, st.id === 'velvet' ? '— 落幕 —' : '— 完 —', skF(st, 28, st.id === 'comic'), st.id === 'velvet' ? st.acc : st.sub, y + Math.round(I.endH * 0.6));
+    skExFoot(c, I, H - I.foot);
+    if (n > 1) { c.font = skF(st, 24, st.id === 'comic', false); c.fillStyle = st.sub; c.textAlign = 'right'; c.fillText(pg + ' / ' + n, W - SK_EX_OX, H - 46); c.textAlign = 'left'; }
+    (c.__skBlur || []).forEach(function (r) { skBlurRect(c, r[0], r[1], r[2], r[3]); });
+    c.__skBlur = [];
+  }
+  // 把一小块糊掉：先一半一半缩小到原来的 1/16（每次缩都把旁边的颜色匀进来），再一级一级放大回去，圆角裁边贴回原处。
+  // 不用 ctx.filter（Safari 的画布不认），哪个浏览器都一样；缩到这么小，字认不出来，只剩一团跟底色融在一起的影子
+  function skBlurRect(c, x, y, w, h) {
+    var pad = 10; x = Math.floor(x - pad); y = Math.floor(y - pad); w = Math.ceil(w + pad * 2); h = Math.ceil(h + pad * 2);
+    var steps = [], cw = w, ch = h, src = c.canvas, sx = x, sy = y, sw = w, sh = h, i;
+    for (i = 0; i < 4; i++) {
+      cw = Math.max(1, Math.round(cw / 2)); ch = Math.max(1, Math.round(ch / 2));
+      var t = DOC.createElement('canvas'); t.width = cw; t.height = ch;
+      var tc = t.getContext('2d'); tc.imageSmoothingEnabled = true; tc.drawImage(src, sx, sy, sw, sh, 0, 0, cw, ch);
+      steps.push(t); src = t; sx = 0; sy = 0; sw = cw; sh = ch;
+    }
+    for (i = steps.length - 2; i >= 0; i--) {
+      var up = steps[i], uc = up.getContext('2d'); uc.imageSmoothingEnabled = true;
+      uc.clearRect(0, 0, up.width, up.height); uc.drawImage(src, 0, 0, src.width, src.height, 0, 0, up.width, up.height); src = up;
+    }
+    c.save(); skRR(c, x, y, w, h, Math.min(h, w) * 0.45); c.clip(); c.imageSmoothingEnabled = true;
+    c.drawImage(src, 0, 0, src.width, src.height, x, y, w, h); c.restore();
+  }
+  // 分隔（正文里的 --- / ※※※）：每一套自己的小花样
+  function skExBrk(c, I, cy) {
+    var W = I.W, id = I.st.id, i;
+    if (id === 'uni') { skHeart(c, W / 2 - 60, cy - 11, 22, '#ff8fc0'); skSpark(c, W / 2, cy, 12, '#8fd6ff'); skHeart(c, W / 2 + 60, cy - 11, 22, '#ff8fc0'); return; }
+    if (id === 'comic' || id === 'night') { for (i = -1; i <= 1; i++) skSpark(c, W / 2 + i * 56, cy, id === 'night' ? 11 : 13, id === 'night' ? I.st.acc : '#1d1b1a'); return; }
+    c.fillStyle = id === 'bub' ? '#5B93D6' : id === 'velvet' ? I.st.acc : I.st.sub;
+    for (i = -1; i <= 1; i++) { c.beginPath(); c.arc(W / 2 + i * 44, cy, 4.5, 0, Math.PI * 2); c.fill(); }
+  }
+  function skExBg(c, I, H) {
+    var st = I.st, W = I.W, id = st.id, i, x, y, r;
+    if (id === 'page') { c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, H); return; }
+    if (id === 'bub') { c.fillStyle = '#F1EBE1'; c.fillRect(0, 0, W, H); return; }
+    if (id === 'night') {                                          // 深蓝渐变 + 星星（按这一出固定撒，换样子再换回来还是那几颗）
+      var ng = c.createLinearGradient(0, 0, 0, H); ng.addColorStop(0, '#18203B'); ng.addColorStop(1, '#2F3F66'); c.fillStyle = ng; c.fillRect(0, 0, W, H);
+      r = skRand(I.seed); c.fillStyle = '#FFFFFF';
+      for (i = 0; i < Math.round(H / 18); i++) {
+        x = r() * W; y = r() * H; var ss = r();
+        c.globalAlpha = 0.12 + ss * 0.5; c.beginPath(); c.arc(x, y, 0.8 + ss * 2, 0, Math.PI * 2); c.fill();
+      }
+      c.globalAlpha = 1; return;
+    }
+    if (id === 'uni') {                                            // 马卡龙三色，撒一点心心和星星（按这一出固定撒）
+      var g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#ffe4f0'); g.addColorStop(0.5, '#eee5ff'); g.addColorStop(1, '#e0f8f0');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      r = skRand(I.seed);
+      for (i = 0; i < Math.round(H / 70); i++) {
+        x = r() * W; y = r() * H; var s = 14 + r() * 22;
+        c.globalAlpha = 0.28 + r() * 0.35;
+        if (r() < 0.55) skHeart(c, x, y, s, '#ff9cc8'); else skSpark(c, x, y, s * 0.55, '#93d4ff');
+      }
+      c.globalAlpha = 1; return;
+    }
+    if (id === 'comic') {                                          // 奶黄底 + 网点
+      c.fillStyle = '#fff3c4'; c.fillRect(0, 0, W, H); c.fillStyle = 'rgba(29,27,26,.085)';
+      for (y = 12, r = 0; y < H; y += 24, r++) for (x = (r % 2) * 12 + 6; x < W; x += 24) { c.beginPath(); c.arc(x, y, 2.8, 0, Math.PI * 2); c.fill(); }
+      return;
+    }
+    // 幕布：酒红丝绒，两边幕布的暗影
+    var v = c.createLinearGradient(0, 0, 0, H); v.addColorStop(0, '#8A223D'); v.addColorStop(1, '#4A0B1E'); c.fillStyle = v; c.fillRect(0, 0, W, H);
+    var l = c.createLinearGradient(0, 0, 70, 0); l.addColorStop(0, 'rgba(30,0,8,.45)'); l.addColorStop(1, 'rgba(30,0,8,0)'); c.fillStyle = l; c.fillRect(0, 0, 70, H);
+    var rr = c.createLinearGradient(W, 0, W - 70, 0); rr.addColorStop(0, 'rgba(30,0,8,.45)'); rr.addColorStop(1, 'rgba(30,0,8,0)'); c.fillStyle = rr; c.fillRect(W - 70, 0, 70, H);
+  }
+  // 正文的板子：独角兽＝白色发光卡片、白边；漫画＝粗黑框 + 硬阴影；夜空＝半透明的深色板子、细金边（幕布、白纸不用板子）
+  function skExPanel(c, I, x, y, w, h) {
+    var id = I.st.id;
+    if (id === 'bub') {               // 正文气泡：TA 那边的纸色气泡（左下角小圆角）
+      c.fillStyle = '#FBF7EF'; skRR(c, x, y, w, h, [36, 36, 36, 10]); c.fill();
+      c.lineWidth = 2; c.strokeStyle = 'rgba(42,34,26,.14)'; c.stroke(); return;
+    }
+    if (id === 'night') {
+      c.fillStyle = 'rgba(10,14,32,.38)'; skRR(c, x, y, w, h, 32); c.fill();
+      c.lineWidth = 1.5; c.strokeStyle = 'rgba(246,231,176,.35)'; c.stroke(); return;
+    }
+    if (id === 'uni') {
+      c.save(); c.shadowColor = 'rgba(255,140,200,.30)'; c.shadowBlur = 44; c.fillStyle = 'rgba(255,255,255,.88)'; skRR(c, x, y, w, h, 44); c.fill(); c.restore();
+      c.lineWidth = 4; c.strokeStyle = '#ffffff'; skRR(c, x, y, w, h, 44); c.stroke();
+      skHeart(c, x + 40, y - 18, 40, '#ff6fae'); skSpark(c, x + w - 40, y + h + 4, 22, '#7fcfff'); return;
+    }
+    c.fillStyle = '#1d1b1a'; skRR(c, x + 11, y + 11, w, h, 16); c.fill();      // 漫画
+    c.fillStyle = '#fffdf4'; skRR(c, x, y, w, h, 16); c.fill();
+    c.lineWidth = 5; c.strokeStyle = '#1d1b1a'; c.stroke();
+  }
+  // 戏名画成那一套的气泡：独角兽＝马卡龙渐变、白边、心心和星星；漫画＝粉色对白框、粗黑边、硬阴影、尖尾巴
+  function skExBubble(c, I, y) {
+    var id = I.st.id, W = I.W, lh = Math.round(I.tfs * 1.36), padY = 30, bh = lh * I.tLines.length + padY * 2, tail = id === 'comic' ? 30 : 0;
+    if (!c) return bh + tail;
+    var mx = 0; I.tLines.forEach(function (l) { mx = Math.max(mx, skLineW(l)); });
+    var bw = Math.min(mx + 96, W - SK_EX_OX * 2), bx = (W - bw) / 2, ink = '#1d1b1a';
+    if (id === 'bub') { c.fillStyle = '#F3C7CD'; skRR(c, bx, y, bw, bh, [40, 40, 10, 40]); c.fill(); ink = '#5a2a33'; }
+    else if (id === 'uni') {
+      c.save(); c.shadowColor = 'rgba(255,140,200,.35)'; c.shadowBlur = 30;
+      var g = c.createLinearGradient(bx, 0, bx + bw, 0); g.addColorStop(0, '#ffc2dd'); g.addColorStop(0.5, '#d9c2ff'); g.addColorStop(1, '#b8f0e2');
+      c.fillStyle = g; skRR(c, bx, y, bw, bh, 40); c.fill(); c.restore();
+      c.lineWidth = 4; c.strokeStyle = '#ffffff'; skRR(c, bx, y, bw, bh, 40); c.stroke();
+      skHeart(c, bx + 34, y - 22, 36, '#ff6fae'); skSpark(c, bx + bw - 30, y + bh + 2, 18, '#7fcfff');
+      ink = '#4a2d5e';
+    } else {
+      var path = function (ox, oy) {   // 圆角框，底边左边伸出一个尖尾巴
+        var x = bx + ox, yy = y + oy, r = 40, t1 = x + 92, t2 = x + 150;
+        c.beginPath(); c.moveTo(x + r, yy); c.lineTo(x + bw - r, yy); c.quadraticCurveTo(x + bw, yy, x + bw, yy + r); c.lineTo(x + bw, yy + bh - r);
+        c.quadraticCurveTo(x + bw, yy + bh, x + bw - r, yy + bh); c.lineTo(t2, yy + bh); c.lineTo(x + 70, yy + bh + tail); c.lineTo(t1, yy + bh);
+        c.lineTo(x + r, yy + bh); c.quadraticCurveTo(x, yy + bh, x, yy + bh - r); c.lineTo(x, yy + r); c.quadraticCurveTo(x, yy, x + r, yy); c.closePath();
+      };
+      c.fillStyle = '#1d1b1a'; path(9, 9); c.fill();
+      c.fillStyle = '#ffb3c6'; path(0, 0); c.fill(); c.lineWidth = 5; c.lineJoin = 'round'; c.strokeStyle = '#1d1b1a'; c.stroke();
+    }
+    c.font = I.tFont; c.fillStyle = ink;
+    I.tLines.forEach(function (l, i) { skExCenter(c, l.u, W, y + padY + lh * i + Math.round(I.tfs * 1.02), I.tfs, I.st.mask); });
+    return bh + tail;
+  }
+  // 页头：c 为空＝只量高度。第 1 页整个页头（日期 + 戏名），后面几页只有一行「《戏名》」
+  function skExHead(c, I, full) {
+    var st = I.st, W = I.W, D = I.d, y = 0, dry = !c, date = skDayCn(D) + '  ' + skWeek(D);
+    function ctr(t, font, color, h, spacing) { if (!dry) skExCtr(c, I, t, font, color, y + Math.round(h * 0.76), spacing); y += h; }
+    function plainTitle(color, hi) {     // 手账 / 幕布：戏名直接写，手账底下一道荧光笔
+      var lh = Math.round(I.tfs * 1.42);
+      if (!dry) {
+        I.tLines.forEach(function (l, i) {
+          var base = y + lh * i + Math.round(I.tfs * 1.08), w = skLineW(l);
+          if (hi) { c.fillStyle = hi; skRR(c, (W - w) / 2 - 12, base - I.tfs * 0.42, w + 24, I.tfs * 0.56, 8); c.fill(); }
+          c.font = I.tFont; c.fillStyle = color; skExCenter(c, l.u, W, base, I.tfs, st.mask);
+        });
+      }
+      y += lh * I.tLines.length;
+    }
+    if (st.id === 'velvet') { if (!dry) skExScallop(c, I); y = 72; }
+    if (!full) { y += 64; ctr('《' + skSub(I.p.t || SK_APP) + '》', skF(st, 28, st.id === 'comic'), st.id === 'velvet' ? st.acc : st.sub, 46); return y + 6; }
+    if (st.id === 'bub') {           // 正文气泡：正文里那种天蓝的日期分隔线，下面是玫瑰粉的戏名气泡
+      y = 88;
+      if (!dry) skExDivider(c, I, date, y + 30);
+      y += 48 + 30; y += skExBubble(c, I, y); return y + 10;
+    }
+    if (st.id === 'page') {          // 白纸：戏名靠左，下面一行日期，一道细线
+      y = 112;
+      var lh = Math.round(I.tfs * 1.38);
+      if (!dry) {
+        c.font = I.tFont; c.fillStyle = st.ink;
+        I.tLines.forEach(function (l, i) { skExLine(c, { u: l.u, ind: 0, last: true }, I.X0, y + lh * i + Math.round(I.tfs * 1.02), I.TW, I.tfs, st.mask, false); });
+      }
+      y += lh * I.tLines.length;
+      if (!dry) { c.font = skF(st, 28, false, false); c.fillStyle = st.sub; c.textAlign = 'left'; c.fillText(date + ' · ' + SK_APP, I.X0, y + 46); }
+      y += 76;
+      if (!dry) { c.fillStyle = '#E6E6E6'; c.fillRect(I.X0, y, I.TW, 2); }
+      return y + 20;
+    }
+    if (st.id === 'night') {         // 夜空：右上角一弯月亮
+      y = 100;
+      if (!dry) skExMoon(c, W - 170, 128, 46, st.acc);
+      ctr('今夜小剧场', skF(st, 28, false, false), st.acc, 46, 10); y += 18;
+      plainTitle('#FFFFFF', '');
+      ctr(date, skF(st, 28, false), st.sub, 56);
+      return y + 8;
+    }
+    if (st.id === 'uni') { y = 88; ctr(date, skF(st, 28, false), '#b07cc6', 48, 4); y += 34; y += skExBubble(c, I, y); return y + 14; }
+    if (st.id === 'comic') {
+      y = 80;
+      if (!dry) skExCaption(c, I, date, SK_EX_OX + 6, y);
+      y += 60 + 40; y += skExBubble(c, I, y); return y + 16;
+    }
+    // 幕布
+    y += 54;
+    ctr('SKIT · 小剧场', skF(st, 26, false, false), st.acc, 42, 8); y += 14;
+    plainTitle(st.acc, '');
+    ctr(date, skF(st, 28, false), st.sub, 54);
+    if (!dry) skExDiamond(c, W / 2, y + 22, st.acc);
+    return y + 46;
+  }
+  // 正文气泡里的日期分隔线：两边细线，中间天蓝的日期
+  function skExDivider(c, I, t, cy) {
+    var W = I.W; c.font = skF(I.st, 28, false); var us = skUnits(t, [], skMeasure(c)), w = 0;
+    us.forEach(function (u) { u.w += 3; w += u.w; });
+    c.fillStyle = 'rgba(42,34,26,.16)'; c.fillRect(SK_EX_OX + 20, cy - 1, (W - w) / 2 - SK_EX_OX - 50, 2); c.fillRect((W + w) / 2 + 30, cy - 1, (W - w) / 2 - SK_EX_OX - 50, 2);
+    c.fillStyle = '#5B93D6'; skExCenter(c, us, W + 3, cy + 10, 28, I.st.mask);
+  }
+  function skExMoon(c, x, y, r, col) {   // 弯月：先一圈淡淡的光，再在圆里挖掉一个错开的圆
+    var g = c.createRadialGradient(x, y, r * 0.6, x, y, r * 2.4); g.addColorStop(0, 'rgba(246,231,176,.22)'); g.addColorStop(1, 'rgba(246,231,176,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 2.4, 0, Math.PI * 2); c.fill();
+    c.save(); c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.clip();
+    c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.arc(x + r * 0.42, y - r * 0.22, r * 0.86, 0, Math.PI * 2, true);
+    try { c.fill('evenodd'); } catch (e) { c.fill(); }
+    c.restore();
+  }
+  // 漫画的旁白框（黄底黑边，微微歪着）
+  function skExCaption(c, I, t, x, y) {
+    c.save(); c.font = skF(I.st, 28, true); var w = c.measureText(t).width + 44, h = 58;
+    c.translate(x, y); c.rotate(-0.03);
+    c.fillStyle = '#1d1b1a'; c.fillRect(6, 6, w, h); c.fillStyle = '#ffe48c'; c.fillRect(0, 0, w, h);
+    c.lineWidth = 4; c.strokeStyle = '#1d1b1a'; c.strokeRect(0, 0, w, h);
+    c.fillStyle = '#1d1b1a'; c.textAlign = 'left'; c.fillText(t, 22, 39);
+    c.restore();
+  }
+  // 页尾：一行「卡名 • 合集名」（长了折行）、落款。c 为空＝只量高度（返回高度）
+  function skExFoot(c, I, y0) {
+    var st = I.st, W = I.W, dry = !c, y = (y0 || 0) + 6, px = 28, font = skF(st, px, st.id === 'comic'), m = c || I.mctx;
+    var col = st.id === 'velvet' ? st.acc : st.sub;
+    if (I.credit) {
+      m.font = font;
+      skWrap(skUnits(I.credit, I.masks, skMeasure(m)), W - 240, 0, px).forEach(function (l) {
+        if (!dry) { c.font = font; c.fillStyle = col; skExCenter(c, l.u, W, y + 30, px, st.mask); }
+        y += 42;
+      });
+    }
+    if (!dry) { c.font = SK_F_SIGN; c.fillStyle = st.sub; c.textAlign = 'center'; c.fillText('Tanuki Phone', W / 2, y + 32); c.textAlign = 'left'; }
+    y += 44 + 62;
+    return y - (y0 || 0);
+  }
+  function skExScallop(c, I) {        // 幕布顶上一排垂幔，金边
+    var W = I.W, r = 27, i;
+    c.fillStyle = '#4E0A1D'; c.fillRect(0, 0, W, 34);
+    c.beginPath(); for (i = 0; i * r * 2 < W + r * 2; i++) { c.moveTo(i * r * 2, 34); c.arc(i * r * 2 + r, 34, r, Math.PI, 0, true); } c.fill();
+    c.strokeStyle = I.st.acc; c.lineWidth = 3; c.globalAlpha = 0.85;
+    c.beginPath(); for (i = 0; i * r * 2 < W + r * 2; i++) { c.moveTo(i * r * 2, 34); c.arc(i * r * 2 + r, 34, r, Math.PI, 0, true); } c.stroke();
+    c.globalAlpha = 1;
+  }
+  function skExDiamond(c, cx, cy, col) {
+    c.fillStyle = col; c.fillRect(cx - 96, cy - 1, 70, 2); c.fillRect(cx + 26, cy - 1, 70, 2);
+    c.beginPath(); c.moveTo(cx, cy - 9); c.lineTo(cx + 9, cy); c.lineTo(cx, cy + 9); c.lineTo(cx - 9, cy); c.closePath(); c.fill();
+  }
+
+  // 存图那一层（盖在演出页上）
+  function skExOpen(id) {
+    var p = skPlayGet(id), host = $('sk-page'); if (!p || !host) return;
+    skExClose();
+    _skx = { id: id, o: skExOpts(), cvs: [] };
+    var el = host.ownerDocument.createElement('div'); el.className = 'tk-sk-ex'; el.id = NS + '-sk-ex';
+    el.innerHTML = skExHtml(); host.appendChild(el);
+    el.addEventListener('click', skExClick);
+    skExDraw();
+  }
+  function skExClose() { var e = $('sk-ex'); if (e && e.parentNode) e.parentNode.removeChild(e); _skx = null; }
+  function skExHtml() {
+    var o = _skx.o, nm = skExMasks(true, skPlayGet(_skx.id))[0] || '';
+    return '<div class="tk-sk-exbg" data-ex="close"></div><div class="tk-sk-exbox" role="dialog" aria-modal="true" aria-label="存成图片">' +
+      '<div class="tk-sk-exhd"><b>存成图片</b><button type="button" class="tk-sk-exx" data-ex="close" aria-label="关上">×</button></div>' +
+      '<div class="tk-sk-exprev" id="' + NS + '-sk-exprev"></div>' +
+      '<div class="tk-sk-exopts">' +
+        '<div class="tk-sk-exrow"><label>样子</label><div class="tk-sk-exsw">' + SK_EX_STYLES.map(function (s) {
+          return '<button type="button" class="tk-sk-sw tk-sk-sw-' + s.id + (o.st === s.id ? ' on' : '') + '" data-ex="st" data-v="' + s.id + '" aria-pressed="' + (o.st === s.id ? 'true' : 'false') + '">' +
+            '<i style="background:' + esc(s.sw[0]) + '"><b style="background:' + esc(s.sw[1]) + '"></b><u style="background:' + esc(s.sw[2]) + '"></u><u style="background:' + esc(s.sw[2]) + '"></u></i><span>' + esc(s.name) + '</span></button>';
+        }).join('') + '</div></div>' +
+        '<div class="tk-sk-exrow"><label>版式</label><div class="tk-sk-seg">' + [['card', '分页'], ['long', '长图']].map(function (f) {
+          return '<button type="button" data-ex="lay" data-v="' + f[0] + '" class="' + (o.lay === f[0] ? 'on' : '') + '" aria-pressed="' + (o.lay === f[0] ? 'true' : 'false') + '">' + f[1] + '</button>';
+        }).join('') + '</div><small class="tk-sk-exhint">' + (o.lay === 'long' ? '一整张往下拉' : '3:4 卡片，一张张翻') + '</small></div>' +
+        '<div class="tk-sk-exrow"><label>字号</label><div class="tk-sk-seg">' + [['s', '小'], ['m', '中'], ['l', '大']].map(function (f) {
+          return '<button type="button" data-ex="fs" data-v="' + f[0] + '" class="' + (o.fs === f[0] ? 'on' : '') + '" aria-pressed="' + (o.fs === f[0] ? 'true' : 'false') + '">' + f[1] + '</button>';
+        }).join('') + '</div></div>' +
+        (nm ? '<div class="tk-sk-exrow"><label>打码</label><span class="tk-sk-exmk">遮住你的名字「' + esc(nm) + '」</span>' +
+          '<button type="button" class="tk-sk-swt' + (o.mask ? ' on' : '') + '" data-ex="mask" role="switch" aria-checked="' + (o.mask ? 'true' : 'false') + '" aria-label="打码"><i></i></button></div>' : '') +
+      '</div>' +
+      '<button type="button" class="tk-sk-exsave" data-ex="save" id="' + NS + '-sk-exsave">' + SK_SV.pic + '<span>保存图片</span></button>' +
+      '<p class="tk-sk-extip">手机上也可以长按上面的图片保存</p></div>';
+  }
+  function skExDraw() {
+    if (!_skx) return;
+    var p = skPlayGet(_skx.id), box = $('sk-exprev'), btn = $('sk-exsave'); if (!p || !box) return;
+    var cvs = [];
+    try { cvs = skExRender(p, _skx.o); } catch (e) { console.log('[狸猫机·' + SK_APP + '] 排图出错', e); }
+    _skx.cvs = cvs;
+    if (!cvs.length) { box.innerHTML = '<p class="tk-sk-exerr">没排出来，换个样子试试</p>'; return; }
+    box.innerHTML = cvs.map(function (cv, i) {
+      var u = ''; try { u = cv.toDataURL('image/png'); } catch (e) {}
+      return /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(u) ? '<img class="tk-sk-eximg" alt="第 ' + (i + 1) + ' 张" src="' + u + '">' : '';
+    }).join('');
+    box.scrollTop = 0;
+    var sp = btn && btn.querySelector('span'); if (sp) sp.textContent = cvs.length > 1 ? '保存图片（共 ' + cvs.length + ' 张）' : '保存图片';
+  }
+  function skExClick(e) {
+    var t = e.target; if (!t || !t.closest || !_skx) return;
+    var b = t.closest('[data-ex]'); if (!b) return;
+    var a = b.getAttribute('data-ex'), v = b.getAttribute('data-v'), o = _skx.o, root = $('sk-ex');
+    if (a === 'close') { skExClose(); return; }
+    if (a === 'save') { skExFiles(); return; }
+    if (a === 'st' && skExStyle(v)) o.st = v;
+    else if (a === 'fs' && SK_EX_FS[v]) o.fs = v;
+    else if (a === 'lay' && (v === 'card' || v === 'long')) o.lay = v;
+    else if (a === 'mask') o.mask = !o.mask;
+    else return;
+    skExSaveOpts(o);
+    if (root) {
+      Array.prototype.forEach.call(root.querySelectorAll('[data-ex=st],[data-ex=fs],[data-ex=lay]'), function (x) {
+        var k = x.getAttribute('data-ex'), on = x.getAttribute('data-v') === (k === 'st' ? o.st : k === 'fs' ? o.fs : o.lay);
+        x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      var hint = root.querySelector('.tk-sk-exhint'); if (hint) hint.textContent = o.lay === 'long' ? '一整张往下拉' : '3:4 卡片，一张张翻';
+      var sw = root.querySelector('[data-ex=mask]'); if (sw) { sw.classList.toggle('on', !!o.mask); sw.setAttribute('aria-checked', o.mask ? 'true' : 'false'); }
+    }
+    skExDraw();
+  }
+  // 保存：一张一张下载（隔一小会儿，免得浏览器当成乱弹窗）；手机上下载不了的，长按预览图也能存
+  function skExFiles() {
+    if (!_skx || !_skx.cvs.length) return;
+    var p = skPlayGet(_skx.id), cvs = _skx.cvs.slice(), i = 0;
+    var name = (SK_APP + '-' + skSub((p && p.t) || '')).replace(/[\\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+    var U = (VIEW && VIEW.URL) || (typeof URL !== 'undefined' ? URL : null);
+    function one() {
+      if (i >= cvs.length) return;
+      var cv = cvs[i], fn = name + (cvs.length > 1 ? '-' + (i + 1) : '') + '.png'; i++;
+      function go(url, blob) {
+        try {
+          var a = DOC.createElement('a'); a.href = url; a.download = fn; a.style.display = 'none';
+          DOC.body.appendChild(a); a.click();
+          setTimeout(function () { try { DOC.body.removeChild(a); } catch (e) {} if (blob && U) { try { U.revokeObjectURL(url); } catch (e2) {} } }, 4000);
+        } catch (e3) { console.log('[狸猫机·' + SK_APP + '] 存图没成', e3); }
+        setTimeout(one, 600);
+      }
+      try { cv.toBlob(function (b) { if (b && U) go(U.createObjectURL(b), true); else go(cv.toDataURL('image/png'), false); }, 'image/png'); }
+      catch (e) { go(cv.toDataURL('image/png'), false); }
+    }
+    one();
+    phoneToast('success', cvs.length > 1 ? '开始保存了，一共 ' + cvs.length + ' 张' : '开始保存了', SK_APP);
+  }
+
+  // ══════ 我的剧目（12-06）══════
+  // 玩家 wzqyyy：「老师可不可以顺便加一个自设小剧场指令的地方？目前好像…？是只能玩两位老师的合集」；Fan：「加上可以自己保存一些小剧场的地方，
+  //   这样自己写了小剧场或者在哪里看到也可以保存了一直玩，注意不要破坏美化」。
+  // 剧目单里多一张「我的剧目」卡（排在合集前面，服务器连不上也在）：点进去和一组合集长得一样（搜索、收藏、没用过、随便来一个），顶上多一个「新建一个」。
+  // 一出的页面也一样（在手机里演 / 放进输入框 / 收藏 / 复制），来源那一行换成「《我的剧目》 编辑 删除」。新建 / 编辑是一页：标题、小剧场提示、一句说明。
+  // 存在全局变量 tanuki_phone_skit_mine = { v:1, items:[{ id:'my-…', t, x, note?, ts }] }（所有聊天、所有卡都在，同一个酒馆电脑手机都看得到），最多 SK_MINE_MAX 个。
+  // 样子全用小剧场原来那几块（合集卡、酒红顶、单子、一出的页面、金色按钮），只多了编辑页的几个输入框。
+  var SK_MINE = '_mine';                   // 「我的剧目」当成一组合集时的 id（服务器上的合集 id 没有下划线开头的）
+  var SK_MINE_KEY = 'tanuki_phone_skit_mine';
+  var SK_MINE_MAX = 300;
+  var SK_MINE_NAME = '我的剧目';
+  SK_SV.pen = SK_SVH + '<path d="M5 19l3.6-.8L18.4 8.4a1.9 1.9 0 0 0 0-2.7l-.1-.1a1.9 1.9 0 0 0-2.7 0L5.8 15.4z"/><path d="M14.2 7.1l2.7 2.7"/><path d="M12.5 19H19"/></svg>';
+
+  function skMineRaw() {
+    var o = null; try { o = (getVariables({ type: 'global' }) || {})[SK_MINE_KEY]; } catch (e) {}
+    return o && typeof o === 'object' && Array.isArray(o.items) ? o.items : [];
+  }
+  // 读出来也当生人洗一遍（全局变量谁都能改）：id 只认 my- 开头，字限长
+  function skMine() {
+    var out = [], seen = {};
+    skMineRaw().forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      var id = skId(it.id), x = skTxt(it.x, SK_LEN.x, true);
+      if (!id || id.indexOf('my-') !== 0 || seen[id] || !x) return;
+      seen[id] = 1;
+      var o = { id: id, t: skTxt(it.t, SK_LEN.t) || skTitleOf(x), x: x };
+      var note = skTxt(it.note, SK_LEN.note, true); if (note) o.note = note;
+      out.push(o);
+    });
+    return out;
+  }
+  function skMineGet(id) { var L = skMine(); for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  function skMineWith(fn) {
+    var job = _skW.then(function () {
+      return updateVariablesWith(function (v) {
+        var o = v[SK_MINE_KEY];
+        if (!o || typeof o !== 'object' || Array.isArray(o)) o = v[SK_MINE_KEY] = { v: 1, items: [] };
+        if (!Array.isArray(o.items)) o.items = [];
+        fn(o); return v;
+      }, { type: 'global' });
+    });
+    _skW = job.catch(function (e) { console.log('[狸猫机·' + SK_APP + '] 我的剧目没存上', e); });
+    return job;
+  }
+  function skMineMeta() { return { id: SK_MINE, name: SK_MINE_NAME, author: '', url: '', n: skMine().length, tint: null, mine: true }; }
+  // 剧目单里那张卡（和合集卡同一个样子，图标换成一支金笔）
+  function skMineCard() {
+    var L = skMine(), m = skMarks(), u = 0;
+    L.forEach(function (it) { if (m.used[it.id]) u++; });
+    return '<div class="tk-sk-pk mine" data-sk="pack" data-id="' + SK_MINE + '" role="button" tabindex="0"><i class="tk-sk-pkic mine">' + SK_SV.pen + '</i>' +
+      '<div class="tk-sk-pkm"><b>' + SK_MINE_NAME + '</b><small>自己写的、在别处看到的，存在这里一直能玩</small><div class="tk-sk-pkn">' +
+      (L.length ? '<span>' + L.length + ' 个</span>' + (u ? '<span class="u">用过 ' + u + ' 个</span>' : '') : '<span class="z">还没有，点进去新建一个</span>') +
+      '</div></div><span class="tk-sk-go">›</span></div>';
+  }
+  function skBandMine() {
+    return '<div class="tk-sk-band"><small class="tk-sk-kick">' + esc(SK_APP) + '</small><h3 class="tk-sk-bt">' + SK_MINE_NAME + '</h3>' +
+      '<p class="tk-sk-intro">自己写的、在别处看到的小剧场提示，存在这里，所有聊天、所有卡都能用；一样能在手机里演，也能放进输入框。</p>' +
+      '<div class="tk-sk-by"><button type="button" class="tk-sk-gold sm" data-sk="mnew">' + SK_SV.pen + '<span>新建一个</span></button></div></div>';
+  }
+  function skMineSrcHtml(id) {
+    return '<div class="tk-sk-src"><span>《' + SK_MINE_NAME + '》</span>' +
+      '<button type="button" class="tk-sk-mbtn" data-sk="medit" data-id="' + esc(id) + '">' + SK_SV.pen + '编辑</button>' +
+      '<button type="button" class="tk-sk-mbtn" data-sk="mdel" data-id="' + esc(id) + '">删除</button></div>';
+  }
+  function skMineAskDel(id) {
+    var it = skMineGet(id); if (!it) return;
+    skSheet('删掉「' + skCut(skSub(it.t), 16) + '」？', '只是从「我的剧目」里拿掉，演过的那些还留着。', [
+      { t: '删掉', cls: 'main', fn: function () {
+        skMineWith(function (o) { o.items = o.items.filter(function (x) { return !x || x.id !== id; }); })
+          .then(function () { phoneToast('success', '删掉了', SK_APP); showScreen('skitpack', SK_MINE); },
+            function () { phoneToast('warning', '没删掉，再试一次', SK_APP); });
+      } },
+      { t: '留着', cls: 'quiet' }]);
+  }
+
+  // ─── 新建 / 编辑（屏幕 skitedit，id＝'new' 或者那一个的 id）───
+  // 写到一半退出去：草稿留在内存里（_skp.draft），再点进来还在；「算了」或者存好才清掉
+  function skEditRender(id) {
+    id = String(id == null || id === '' ? (_skp.draft ? _skp.draft.id : 'new') : id);
+    var it = id === 'new' ? null : skMineGet(id);
+    if (id !== 'new' && !it) id = 'new';
+    if (!_skp.draft || _skp.draft.id !== id) _skp.draft = { id: id, t: it ? it.t : '', x: it ? it.x : '', note: it ? (it.note || '') : '' };
+    var d = _skp.draft;
+    var h = '<div class="tk-sk-item tk-sk-edit"><h3 class="tk-sk-it">' + (it ? '改一改' : '新建一个小剧场') + '</h3>' +
+      '<p class="tk-sk-inote">自己写的、在别处看到的小剧场提示都可以存在这里。名字的位置可以写 {{user}} / {{char}}，用的时候会换成这张卡里的名字。</p>' +
+      '<label class="tk-sk-fl" for="' + NS + '-sk-et">标题</label>' +
+      '<input id="' + NS + '-sk-et" maxlength="' + SK_LEN.t + '" placeholder="不写就用提示的第一句" autocomplete="off" value="' + esc(d.t) + '">' +
+      '<label class="tk-sk-fl" for="' + NS + '-sk-ex">小剧场提示</label>' +
+      '<textarea id="' + NS + '-sk-ex" maxlength="' + SK_LEN.x + '" placeholder="比如：暂停正文，写一段番外：一个下雨的周末，{{char}}和{{user}}被困在家里……">' + esc(d.x) + '</textarea>' +
+      '<label class="tk-sk-fl" for="' + NS + '-sk-en">一句说明<small>可以不写，显示在单子里标题下面</small></label>' +
+      '<input id="' + NS + '-sk-en" maxlength="' + SK_LEN.note + '" placeholder="比如：甜的、轻松的" autocomplete="off" value="' + esc(d.note) + '"></div>' +
+      '<div class="tk-sk-bar"><button type="button" class="tk-sk-out" data-sk="ecancel">' + (it ? '不改了' : '算了') + '</button>' +
+      '<button type="button" class="tk-sk-gold" data-sk="esave">' + SK_SV.check + '<span>存下来</span></button></div>';
+    skPage(navHtml(SK_APP, SK_MINE_NAME), h, 'item', null);
+    _sk.rendered = 'edit:' + id; _sk.rows = null;
+    skWire(function () { skEditBack(false); });
+    [['sk-et', 't'], ['sk-ex', 'x'], ['sk-en', 'note']].forEach(function (f) {
+      var el = $(f[0]); if (!el) return;
+      el.addEventListener('input', function () { if (_skp.draft) _skp.draft[f[1]] = String(el.value || ''); });
+      el.addEventListener('keydown', function (ev) { ev.stopPropagation(); });   // 打字别被酒馆的快捷键接走
+    });
+  }
+  // 回去：编辑的回那一出，新建的回「我的剧目」；clear＝把草稿也扔掉（「算了」）
+  function skEditBack(clear) {
+    var d = _skp.draft, id = d ? d.id : 'new';
+    if (clear) _skp.draft = null;
+    if (id !== 'new' && skMineGet(id)) showScreen('skititem', id); else showScreen('skitpack', SK_MINE);
+  }
+  function skEditSave() {
+    var d = _skp.draft; if (!d) return;
+    var x = skTxt(d.x, SK_LEN.x, true);
+    if (!x) { phoneToast('info', '先写小剧场提示', SK_APP); var tx = $('sk-ex'); if (tx) { try { tx.focus(); } catch (e) {} } return; }
+    var t = skTxt(d.t, SK_LEN.t) || skTitleOf(x), note = skTxt(d.note, SK_LEN.note, true), id = d.id;
+    if (id === 'new') {
+      if (skMineRaw().length >= SK_MINE_MAX) { phoneToast('warning', '「' + SK_MINE_NAME + '」最多存 ' + SK_MINE_MAX + ' 个，删几个不要的再存', SK_APP); return; }
+      id = 'my-' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    }
+    var rec = { id: id, t: t, x: x, ts: Date.now() }; if (note) rec.note = note;
+    skMineWith(function (o) {
+      var i = -1; o.items.forEach(function (it, k) { if (it && it.id === id) i = k; });
+      if (i >= 0) o.items[i] = rec; else o.items.push(rec);
+    }).then(function () {
+      _skp.draft = null;
+      phoneToast('success', d.id === 'new' ? '存进「' + SK_MINE_NAME + '」了' : '改好了', SK_APP);
+      showScreen('skititem', id);
+    }, function () { phoneToast('warning', '没存上，再试一次', SK_APP); });
+  }
+
   // ─── 注册 ───
   registerApp({
     id: 'skit', name: SK_APP, color: 'linear-gradient(135deg,#F59AB0,#8E1B3A)', icon: SK_ICON,
@@ -15654,6 +16665,10 @@
   registerScreen('skit', skHomeRender);
   registerScreen('skitpack', skPackRender);
   registerScreen('skititem', skItemRender);
+  registerScreen('skitplay', skPlayRender);
+  registerScreen('skitedit', skEditRender);
+  // 换聊天：存图那一层关上（正在演的那一出照样演完、存在开演时那张卡名下）
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _skp.view = ''; skExClose(); }); } catch (e) {}
 
   APP_CSS.push(
     P + ' .tk-sk-page{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;--sk-red:#7A1430;--sk-red2:#A3243C;--sk-wine:#5E0F25;--sk-deep:rgba(58,6,20,.6);--sk-gold:#D9A441;--sk-gold2:#F3D489;--sk-cream:#FBF3E6;--sk-card:#FFFBF4;--sk-line:rgba(122,20,48,.10)}',
@@ -15746,11 +16761,16 @@
     P + ' .tk-sk-bar button{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:36px;border-radius:999px;font-size:12.5px;font-family:inherit;cursor:pointer;white-space:nowrap;line-height:1}',
     P + ' .tk-sk-bar button svg{flex:none}',
     P + ' .tk-sk-bar button:active{transform:scale(.97)}',
-    P + ' .tk-sk-fav{padding:0 12px;background:#fff;border:1px solid rgba(122,20,48,.16);color:var(--ink2)}',
+    P + ' .tk-sk-fav{width:36px;padding:0;background:#fff;border:1px solid rgba(122,20,48,.16);color:var(--ink2)}',
     P + ' .tk-sk-fav.on{color:#8A5A0E;border-color:rgba(217,164,65,.7);background:#FFF6DE}',
     P + ' .tk-sk-fav.on svg{color:var(--sk-gold)}',
-    P + ' .tk-sk-copy{padding:0 12px;background:#fff;border:1px solid rgba(122,20,48,.16);color:var(--sk-red)}',
-    P + ' .tk-sk-bar .tk-sk-put{flex:1 1 auto;min-width:0;padding:0 14px;border:0;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441);box-shadow:0 3px 10px rgba(170,115,30,.32)}',
+    P + ' .tk-sk-bar .tk-sk-ib{width:36px;padding:0;background:#fff;border:1px solid rgba(122,20,48,.16);color:var(--sk-red)}',
+    P + ' .tk-sk-bar .tk-sk-out{padding:0 12px;background:#fff;border:1px solid rgba(163,36,60,.32);color:var(--sk-red);font-weight:600}',
+    P + ' .tk-sk-gold{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;border-radius:999px;font-family:inherit;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441);box-shadow:0 3px 10px rgba(170,115,30,.32);cursor:pointer;white-space:nowrap;line-height:1}',
+    P + ' .tk-sk-bar .tk-sk-gold{flex:1 1 auto;min-width:0;padding:0 14px}',
+    P + ' .tk-sk-gold.sm{height:32px;padding:0 14px;font-size:12.5px}',
+    P + ' .tk-sk-gold svg{flex:none}',
+    P + ' .tk-sk-gold:active{transform:scale(.97)}',
     // 底下弹出来的问句
     P + ' .tk-sk-sheet{position:absolute;top:0;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;justify-content:flex-end}',
     P + ' .tk-sk-shbg{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(40,8,16,.35)}',
@@ -15761,6 +16781,107 @@
     P + ' .tk-sk-shbtns button{height:38px;border-radius:999px;border:1px solid rgba(122,20,48,.16);background:#fff;color:var(--sk-red);font-size:13px;font-family:inherit;cursor:pointer}',
     P + ' .tk-sk-shbtns button.main{border:0;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441)}',
     P + ' .tk-sk-shbtns button.quiet{border:0;background:none;color:var(--ink2)}',
+    // ── 在手机里演：首页两页、许个愿、我演过的 ──
+    P + ' .tk-sk-tabs{display:flex;gap:4px;margin:0 10px 10px;padding:3px;border-radius:999px;background:rgba(122,20,48,.08)}',
+    P + ' .tk-sk-tab{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;border:0;border-radius:999px;background:none;color:var(--sk-red);font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;line-height:1}',
+    P + ' .tk-sk-tab.on{background:#fff;color:var(--sk-wine);box-shadow:0 1px 4px rgba(90,20,35,.16)}',
+    P + ' .tk-sk-tab i{font-style:normal;min-width:16px;padding:0 5px;border-radius:999px;background:var(--sk-red2);color:#FFF3E2;font-size:10px;line-height:16px;box-sizing:border-box}',
+    P + ' .tk-sk-wish{margin:0 10px 12px;padding:11px 12px 10px;border-radius:14px;background:linear-gradient(160deg,#FFF9EE,#FFEED2);border:1px solid rgba(217,164,65,.5);box-shadow:0 2px 8px rgba(160,110,30,.12)}',
+    P + ' .tk-sk-wh{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#B07A16}',
+    P + ' .tk-sk-wh svg{flex:none;width:16px;height:16px}',
+    P + ' .tk-sk-wh b{font-size:13.5px;color:var(--sk-wine)}',
+    P + ' .tk-sk-wh small{font-size:11px;color:var(--ink2)}',
+    P + ' .tk-sk-wish textarea{display:block;width:100%;box-sizing:border-box;margin-top:8px;min-height:56px;resize:none;border:1px solid rgba(122,20,48,.14);border-radius:10px;padding:8px 10px;font:inherit;font-size:12.5px;line-height:1.6;background:#fff;color:var(--ink);outline:0}',
+    P + ' .tk-sk-wish textarea:focus{border-color:var(--sk-gold);box-shadow:0 0 0 3px rgba(217,164,65,.18)}',
+    P + ' .tk-sk-wf{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}',
+    P + ' .tk-sk-wf>span{font-size:10.5px;color:var(--ink3)}',
+    P + ' .tk-sk-scope{margin:0 10px 10px;display:flex;justify-content:center}',
+    // ── 我的剧目：金笔图标、来源行的「编辑 / 删除」、编辑页的输入框（和许愿框、正文框一个样子）──
+    P + ' .tk-sk-pkic.mine{background:linear-gradient(150deg,#F9E2A6,#D9A441);color:#7A1430;box-shadow:inset 0 -2px 0 rgba(122,20,48,.22)}',
+    P + ' .tk-sk-pkic.mine svg{width:22px;height:22px}',
+    P + ' .tk-sk-band .tk-sk-by .tk-sk-gold.sm{margin-top:4px}',
+    P + ' .tk-sk-gold.sm svg{width:14px;height:14px}',
+    P + ' .tk-sk-mbtn{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 10px;border-radius:999px;border:1px solid rgba(122,20,48,.25);background:#fff;color:var(--sk-red);font-family:inherit;font-size:11.5px;line-height:1;cursor:pointer}',
+    P + ' .tk-sk-mbtn svg{width:11px;height:11px}',
+    P + ' .tk-sk-mbtn:active{transform:scale(.96)}',
+    P + ' .tk-sk-edit .tk-sk-fl{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:14px 0 6px;font-size:12px;font-weight:600;color:var(--sk-wine)}',
+    P + ' .tk-sk-edit .tk-sk-fl small{font-size:10.5px;font-weight:400;color:var(--ink3)}',
+    P + ' .tk-sk-edit input,' + P + ' .tk-sk-edit textarea{display:block;width:100%;box-sizing:border-box;border:1px solid rgba(122,20,48,.16);border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;line-height:1.65;background:#fff;color:var(--ink);outline:0}',
+    P + ' .tk-sk-edit textarea{min-height:210px;resize:vertical;border-left:3px solid var(--sk-gold)}',
+    P + ' .tk-sk-edit input:focus,' + P + ' .tk-sk-edit textarea:focus{border-color:var(--sk-gold);box-shadow:0 0 0 3px rgba(217,164,65,.18)}',
+    P + ' .tk-sk-pc{margin:0 10px 8px;padding:10px 12px;background:var(--sk-card);border:1px solid var(--sk-line);border-left:3px solid var(--sk-gold);border-radius:12px;cursor:pointer;min-width:0}',
+    P + ' .tk-sk-pc:active{background:#FFF4E2}',
+    P + ' .tk-sk-pc:focus-visible{outline:2px solid var(--sk-gold);outline-offset:1px}',
+    P + ' .tk-sk-pc b{display:block;font-size:13.5px;line-height:1.45;font-weight:700;color:var(--sk-wine);overflow-wrap:anywhere}',
+    P + ' .tk-sk-pc small{display:block;margin-top:2px;font-size:10.5px;line-height:1.5;color:var(--ink3)}',
+    P + ' .tk-sk-pc p{margin:6px 0 0;font-size:12px;line-height:1.6;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    P + ' .tk-sk-pc.busy,' + P + ' .tk-sk-pc.err{display:flex;align-items:center;gap:10px;border-left-color:var(--sk-red2);background:#FFF6EC}',
+    P + ' .tk-sk-pc.err{border-left-color:#C0563A}',
+    P + ' .tk-sk-pc.busy>div,' + P + ' .tk-sk-pc.err>div{flex:1;min-width:0}',
+    // 一出的页面上：在手机里演过的几次
+    P + ' .tk-sk-ips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0 0;padding:10px 0 0;border-top:1px dashed rgba(122,20,48,.15)}',
+    P + ' .tk-sk-ipsh{width:100%;font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--ink2)}',
+    P + ' .tk-sk-ip{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:28px;padding:0 11px;border-radius:999px;border:1px solid rgba(217,164,65,.6);background:#FFF8E8;color:#7A4A10;font-family:inherit;font-size:12px;cursor:pointer;min-width:0}',
+    P + ' .tk-sk-ip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+    P + ' .tk-sk-ip small{flex:none;font-size:10px;color:var(--ink3)}',
+    // 演出页：一张米色的纸
+    P + ' .tk-sk-root.play{padding:12px 0 0;background:#F1E7D6}',
+    P + ' .tk-sk-play{margin:0 10px;padding:22px 18px 20px;background:#FFFCF6;border-radius:12px;box-shadow:0 1px 6px rgba(90,40,20,.10)}',
+    P + ' .tk-sk-pmeta{display:flex;justify-content:center;gap:12px;font-size:10.5px;letter-spacing:.08em;color:var(--ink3)}',
+    P + ' .tk-sk-ptitle{margin:8px 0 0;text-align:center;font-size:18px;line-height:1.45;font-weight:700;color:var(--sk-wine);font-family:' + SK_F_SERIF + ';overflow-wrap:anywhere}',
+    P + ' .tk-sk-psrc{margin:6px 0 0;text-align:center;font-size:11px;line-height:1.6;color:var(--ink2);overflow-wrap:anywhere}',
+    P + ' .tk-sk-psrc b{color:var(--sk-red);font-weight:600}',
+    P + ' .tk-sk-pdiv{display:block;width:36px;height:2px;margin:14px auto 16px;background:var(--sk-gold);border-radius:2px}',
+    P + ' .tk-sk-pbody p{margin:0 0 .8em;text-indent:2em;font-size:14px;line-height:1.95;color:#2B221C;font-family:' + SK_F_SERIF + ';overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}',
+    P + ' .tk-sk-brk{margin:.2em 0 1em;text-align:center;color:var(--sk-gold);letter-spacing:.5em}',
+    P + ' .tk-sk-pend{margin-top:14px;text-align:center;font-size:11px;letter-spacing:.3em;color:var(--ink3)}',
+    P + ' .tk-sk-root.play .tk-sk-bar{background:linear-gradient(rgba(241,231,214,0),#F1E7D6 40%)}',
+    // 正在演：一方小舞台，幕布一开一合
+    P + ' .tk-sk-busy{margin:28px 14px;padding:26px 16px 22px;text-align:center;border-radius:16px;color:#FFF3E2;background:linear-gradient(172deg,var(--sk-red2),var(--sk-red) 60%,var(--sk-wine));box-shadow:0 6px 18px rgba(90,20,35,.2)}',
+    P + ' .tk-sk-busy b{display:block;font-size:15px;line-height:1.5;overflow-wrap:anywhere}',
+    P + ' .tk-sk-busy p{margin:6px 0 0;font-size:12px;line-height:1.7;color:rgba(255,240,222,.85)}',
+    P + ' .tk-sk-stage{position:relative;width:128px;height:76px;margin:0 auto 16px;border-radius:9px;overflow:hidden;background:radial-gradient(circle at 50% 100%,#FFF1C4,#FFD27E 35%,#E58A4E 70%,#9C3A3A);box-shadow:0 0 0 2px rgba(243,212,137,.8)}',
+    P + ' .tk-sk-stage::before,' + P + ' .tk-sk-stage::after{content:"";position:absolute;top:0;bottom:0;width:52%;background:linear-gradient(90deg,#6E0D22,#C42A45 55%,#8E1530);animation:' + NS + '-skcur 2.6s ease-in-out infinite}',
+    P + ' .tk-sk-stage::before{left:0;transform-origin:left center}',
+    P + ' .tk-sk-stage::after{right:0;transform-origin:right center;background:linear-gradient(270deg,#6E0D22,#C42A45 55%,#8E1530)}',
+    P + ' .tk-sk-stage i{position:absolute;left:0;right:0;top:0;height:12px;z-index:1;background:radial-gradient(circle at 50% 0,#4E0A1D 7px,transparent 8px) 0 0/16px 12px repeat-x,#7A1430;border-bottom:2px solid #F3D489}',
+    '@keyframes ' + NS + '-skcur{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.42)}}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-sk-stage::before,' + P + ' .tk-sk-stage::after{animation:none;transform:scaleX(.6)}}',
+    // 存成图片那一层
+    P + ' .tk-sk-ex{position:absolute;top:0;left:0;right:0;bottom:0;z-index:40;display:flex;flex-direction:column;justify-content:flex-end}',
+    P + ' .tk-sk-exbg{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(30,8,14,.45)}',
+    P + ' .tk-sk-exbox{position:relative;display:flex;flex-direction:column;max-height:96%;background:var(--sk-cream);border-radius:18px 18px 0 0;box-shadow:0 -6px 26px rgba(60,10,20,.3);animation:' + NS + '-skup .2s ease-out}',
+    P + ' .tk-sk-exhd{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 8px 16px}',
+    P + ' .tk-sk-exhd b{font-size:15px;color:var(--sk-wine)}',
+    P + ' .tk-sk-exx{width:30px;height:30px;padding:0;border:0;border-radius:50%;background:rgba(122,20,48,.08);color:var(--sk-red);font-size:20px;line-height:1;cursor:pointer;font-family:inherit}',
+    P + ' .tk-sk-exprev{flex:1 1 auto;min-height:150px;overflow-y:auto;margin:0 12px;padding:12px 14%;border-radius:12px;background:#E7DED0;scrollbar-width:thin}',
+    P + ' .tk-sk-eximg{display:block;width:100%;height:auto;margin:0 auto 10px;border-radius:3px;box-shadow:0 3px 12px rgba(40,20,10,.22)}',
+    P + ' .tk-sk-exerr{margin:30px 0;text-align:center;font-size:12px;color:var(--ink2)}',
+    P + ' .tk-sk-exopts{padding:12px 14px 0}',
+    P + ' .tk-sk-exrow{display:flex;align-items:center;gap:10px;margin-bottom:11px;min-width:0}',
+    P + ' .tk-sk-exrow>label{flex:none;width:28px;font-size:11.5px;font-weight:600;color:var(--ink2)}',
+    P + ' .tk-sk-exsw{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;padding:4px 3px 2px;scrollbar-width:none}',
+    P + ' .tk-sk-sw{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:0;border:0;background:none;font-family:inherit;font-size:10.5px;color:var(--ink2);cursor:pointer}',
+    P + ' .tk-sk-sw i{display:flex;flex-direction:column;justify-content:center;gap:4px;width:38px;height:50px;padding:0 6px;box-sizing:border-box;border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.12)}',
+    P + ' .tk-sk-sw b{display:block;width:78%;height:9px;margin:0 auto 3px;border-radius:5px 5px 2px 5px}',
+    P + ' .tk-sk-sw-comic b{box-shadow:0 0 0 1.5px #1d1b1a,2px 2px 0 #1d1b1a}',
+    P + ' .tk-sk-sw-uni b{box-shadow:0 0 0 1.5px #fff}',
+    P + ' .tk-sk-sw u{display:block;height:2px;border-radius:2px;opacity:.7}',
+    P + ' .tk-sk-sw u:last-child{width:62%}',
+    P + ' .tk-sk-exhint{flex:1;min-width:0;font-size:10.5px;color:var(--ink3);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    P + ' .tk-sk-sw.on i{box-shadow:0 0 0 2px var(--sk-cream),0 0 0 4px var(--sk-gold)}',
+    P + ' .tk-sk-sw.on span{color:var(--sk-wine);font-weight:700}',
+    P + ' .tk-sk-seg{display:inline-flex;padding:2px;border-radius:999px;background:rgba(122,20,48,.08)}',
+    P + ' .tk-sk-seg button{height:26px;padding:0 15px;border:0;border-radius:999px;background:none;color:var(--sk-red);font-family:inherit;font-size:12px;cursor:pointer;line-height:1}',
+    P + ' .tk-sk-seg button.on{background:#fff;color:var(--sk-wine);font-weight:700;box-shadow:0 1px 3px rgba(90,20,35,.15)}',
+    P + ' .tk-sk-exmk{flex:1;min-width:0;font-size:12px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-sk-swt{flex:none;position:relative;width:44px;height:26px;padding:0;border:0;border-radius:999px;background:#D8CDBF;cursor:pointer;transition:background .2s}',
+    P + ' .tk-sk-swt i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}',
+    P + ' .tk-sk-swt.on{background:var(--sk-red2)}',
+    P + ' .tk-sk-swt.on i{transform:translateX(18px)}',
+    P + ' .tk-sk-exsave{display:flex;align-items:center;justify-content:center;gap:6px;margin:2px 14px 6px;height:42px;border:0;border-radius:999px;font-family:inherit;font-size:13.5px;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441);box-shadow:0 3px 10px rgba(170,115,30,.32);cursor:pointer}',
+    P + ' .tk-sk-exsave:active{transform:scale(.98)}',
+    P + ' .tk-sk-extip{margin:0 14px 12px;text-align:center;font-size:10.5px;color:var(--ink3)}',
     '@keyframes ' + NS + '-skup{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}'
   );
   // 测试台用：页面上事先放了 __skitTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
@@ -15771,7 +16892,10 @@
       insert: skInsert, write: skWrite, copy: skCopy, find: skFind, indexOk: skIndexOk, packOk: skPackOk, txt: skTxt, url: skUrl,
       cacheLoad: function () { _sk.cacheRead = false; skCacheLoad(); }, cacheSave: skCacheSave, apply: skApply, random: skRandom,
       render: { home: skHomeRender, pack: skPackRender, item: skItemRender },
-      setFetch: function (f) { _sk.fetch = (typeof f === 'function') ? f : null; }, SK_ICON: SK_ICON });
+      setFetch: function (f) { _sk.fetch = (typeof f === 'function') ? f : null; }, SK_ICON: SK_ICON,
+      play: { st: _skp, start: skPlayStart, list: skPlays, get: skPlayGet, credit: skExCredit, masks: skExMasks, clean: skPlayClean, prompt: skPlayPrompt, jobItem: skJobOfItem, jobWish: skJobOfWish,
+        wrap: skWrap, units: skUnits, build: skExBuild, render: skExRender, ex: function () { return _skx; }, open: skExOpen },
+      mine: { list: skMine, get: skMineGet, raw: skMineRaw, KEY: SK_MINE_KEY, ID: SK_MINE } });
   } catch (e) {}
   // <<< fragment:skit
 
