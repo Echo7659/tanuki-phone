@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.3';
+  var VERSION = '1.20.4';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -22501,15 +22501,20 @@
   //   最前面一个「＋」：从手机里选一张图（12-06 Fan：「不能真的发照片吗因为酒馆可以真的发照片给llm」），存进相册（up:1＝自己传的）、在这一排里选中
   function albumPickHtml() {
     if (!alAppOn()) return '';
-    var a = alList().filter(function (p) { return p && (p.src || p.idb); }).slice(-12).reverse();
+    // 从手机里传的（up:1）不列：发完了还排在这里，像是还没发出去（12-06 Fan：「发完了一张，回来想发另一张的时候，第一张还在里面」）；它们照样在相册里
+    var a = alList().filter(function (p) { return p && !p.up && (p.src || p.idb); }).slice(-12).reverse();
     return '<div class="al-pick"><button type="button" class="al-padd" title="从手机里选一张图">＋</button><input type="file" accept="image/*" class="al-pfile" hidden>' + a.map(alPickImg).join('') + '</div>';
   }
-  function alPickImg(p) { return '<img alt="" title="' + esc(alPickDesc(p).slice(0, 40)) + '" data-al-pick="' + esc(p.id) + '"' + (p.src ? ' src="' + esc(p.src) + '"' : ' data-al-fill="' + esc(p.id) + '"') + '>'; }
+  function alPickImg(p) { return '<img alt="" title="' + esc(alPickDesc(p).slice(0, 40)) + '" data-al-pick="' + esc(p.id) + '"' + (p.up ? ' data-al-up="1"' : '') + (p.src ? ' src="' + esc(p.src) + '"' : ' data-al-fill="' + esc(p.id) + '"') + '>'; }
   function alPickDesc(p) { return String((p && (p.sel || p.note)) || '').replace(/\s+/g, ' ').trim().slice(0, 120); }
   // onPick(id, 画面那句话)：取消时 id 是空的；reset：发完了把选中的框去掉
   function albumPickBind(root, onPick, reset) {
     var box = root && root.querySelector('.al-pick'); if (!box) return;
-    if (reset) { box.querySelectorAll('img.on').forEach(function (x) { x.classList.remove('on'); }); return; }
+    if (reset) {   // 发完了：选中的框去掉；刚从手机里传上来的那几张从这一排拿走（相册里还在）
+      box.querySelectorAll('img.on').forEach(function (x) { x.classList.remove('on'); });
+      box.querySelectorAll('img[data-al-up]').forEach(function (x) { if (x.parentNode) x.parentNode.removeChild(x); });
+      return;
+    }
     if (box.querySelector('img[data-al-fill]')) alFillImgs();
     var add = box.querySelector('.al-padd'), fi = box.querySelector('.al-pfile');
     if (add && fi) {
