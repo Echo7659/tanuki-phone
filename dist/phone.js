@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.1';
+  var VERSION = '1.20.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1177,7 +1177,7 @@
       var removed = before.length - after.length;
       if (opt.budget != null && removed > opt.budget + 64) return '要剪的比数据块本身多（' + removed + ' 字）';
       if (removed > FLOOR_CUT_MAX) return '要剪掉 ' + removed + ' 字，超过 ' + FLOOR_CUT_MAX;
-      if (before.length && removed > before.length * FLOOR_CUT_PCT) return '要剪掉这一楼的 ' + Math.round(removed * 100 / before.length) + '%，超过 ' + Math.round(FLOOR_CUT_PCT * 100) + '%';
+      if (before.length && !opt.own && removed > before.length * FLOOR_CUT_PCT) return '要剪掉这一楼的 ' + Math.round(removed * 100 / before.length) + '%，超过 ' + Math.round(FLOOR_CUT_PCT * 100) + '%';
       return '';
     }
     if (opt.mode === 'insert') {
@@ -1222,18 +1222,9 @@
     if (seg.length > 30) seg = seg.slice(-30);
     var me = userName();
     var rows = ['#' + hhmm() + ' · ' + fenceSafe(title)];
-    seg.forEach(function (m) {
-      if (m.fl != null) return;              // 正文来信本来就出自正文，不再写回去
-      if (!storyMsg(m)) return;              // 小游戏里一步一步的话和旁白行只留在手机里
-      if (m.kind === 'gnote') { rows.push('\xB7 ' + fenceSafe(gnoteStory(m, me))); return; }
-      if (m.kind === 'claim') { rows.push('\xB7 ' + (m.sender === 'user' ? me : (m.senderName || '对方')) + ' 领取了红包'); return; }
-      var who = m.sender === 'user' ? me : (m.senderName || '?');
-      var t = msgToText(m);
-      if (!t || JUNK_LINE.test(t)) return;   // 旧记录里漏进来的预设字段行（atmosphere: 之类）不带进正文
-      rows.push(fenceSafe(who).replace(/:/g, '：') + ': ' + fenceSafe(t));
-    });
+    seg.forEach(function (m) { var r = fenceRow(m, me); if (r) rows.push(r); });
     if (rows.length < 2) return;
-    var body = rows.join('\n');
+    var body = rows.join('\n'), fx = phoneData()['fx_' + chatId] || '', head = rows[0];
     try {
       var lastId = getLastMessageId();
       var m0 = null, at = -1;
@@ -1241,15 +1232,70 @@
       if (m0 && m0.role === 'assistant') {
         var txt = String(m0.message || '');
         if (txt.indexOf(body) !== -1) return;
-        if (!(await safeFloorWrite(m0.message_id, txt, fenceInsert(txt, body), { mode: 'insert', why: '写进正文的聊天记录' }))) return;
+        var next = fenceInsert(txt, body);
+        // 刚「↻ 重新回」过（fx＝那一段的时间行）：那一段还是围栏里最后一段 → 新回复直接接在后面，不另起时间行
+        if (fx) { var grp = fenceGroupText(txt, fx), more = rows.slice(1).join('\n'), cand = grp ? fenceInsert(txt, more) : ''; if (grp && cand.indexOf(grp + '\n' + more) !== -1) { next = cand; head = fx; } }
+        if (!(await safeFloorWrite(m0.message_id, txt, next, { mode: 'insert', why: '写进正文的聊天记录' }))) return;
         at = Number(m0.message_id);
       } else {
         if (!(await safeFloorCreate('```chat\n' + body + '\n```', '写进正文的聊天记录'))) return;
         try { at = Number(getLastMessageId()); } catch (e2) {}
       }
-      await updatePhone(function (p) { p['f_' + chatId] = end; });
-      if (at >= 0) fenceNote({ cid: chatId, mid: at, head: rows[0], key: histKey(seg[0]) });
+      var lastKey = histKey(hist[end - 1]);
+      // fw：这个聊天最近一次写进正文的是哪一楼、哪一段（时间行）、写到哪一句为止——「↻ 重新回」要擦旧回复时认它
+      await updatePhone(function (p) { p['f_' + chatId] = end; delete p['fx_' + chatId]; if (at >= 0) p['fw_' + chatId] = { mid: at, head: head, last: lastKey }; });
+      if (at >= 0) fenceNote({ cid: chatId, mid: at, head: head, key: histKey(seg[0]) });
     } catch (e) { console.log('[狸猫机] 写进正文失败', e); }
+  }
+  // 一条消息写进正文围栏里是哪一行（不写的返回 ''）
+  function fenceRow(m, me) {
+    if (!m || m.fl != null) return '';              // 正文来信本来就出自正文，不再写回去
+    if (!storyMsg(m)) return '';                    // 小游戏里一步一步的话和旁白行只留在手机里
+    if (m.kind === 'gnote') return '\xB7 ' + fenceSafe(gnoteStory(m, me));
+    if (m.kind === 'claim') return '\xB7 ' + (m.sender === 'user' ? me : (m.senderName || '对方')) + ' 领取了红包';
+    var who = m.sender === 'user' ? me : (m.senderName || '?');
+    var t = msgToText(m);
+    if (!t || JUNK_LINE.test(t)) return '';         // 旧记录里漏进来的预设字段行（atmosphere: 之类）不带进正文
+    return fenceSafe(who).replace(/:/g, '：') + ': ' + fenceSafe(t);
+  }
+  // 楼里最后一个以 head 这一行开头的那一段：{ start, end, text }（到下一个时间行 / 围栏结束为止，不含结尾换行）
+  function fenceGroupAt(txt, head) {
+    var i = -1, from = txt.length;
+    while (from >= 0) { var j = txt.lastIndexOf(head, from); if (j < 0) break; if ((j === 0 || txt.charAt(j - 1) === '\n') && txt.charAt(j + head.length) === '\n') { i = j; break; } from = j - 1; }
+    if (i < 0) return null;
+    var e = i + head.length;
+    while (true) {
+      var nl = txt.indexOf('\n', e); if (nl < 0) return null;
+      var line = txt.slice(nl + 1, txt.indexOf('\n', nl + 1) < 0 ? txt.length : txt.indexOf('\n', nl + 1));
+      if (/^```/.test(line) || /^#/.test(line)) break;
+      e = nl + 1 + line.length;
+    }
+    return { start: i, end: e, text: txt.slice(i, e) };
+  }
+  function fenceGroupText(txt, head) { var g = fenceGroupAt(txt, head); return g ? g.text : ''; }
+  // ↻ 重新回（12-06 玩家 ChiYouyou：「点了重新回这一轮，手机里的消息重置了，但是正文里的历史记录还是在」）：
+  //   手机是正本、正文是誊抄本（SB 那套做法）。要剪掉的那几句回复已经写进正文了 → 在那一楼那一段末尾把它们剪掉（时间行和自己说的留着），
+  //   记下 fx，新回复写进正文时接在这一段后面。对不上（那一楼被别的改过、那几句不在段尾）就不动正文。返回剪掉没有
+  async function unwriteReplies(chatId) {
+    try {
+      var hist = getHistory(chatId), k = -1;
+      for (var i = hist.length - 1; i >= 0; i--) { if (hist[i].sender === 'user') { k = i; break; } }
+      var fw = phoneData()['fw_' + chatId];
+      if (!fw || fw.mid == null || k < 0 || k >= hist.length - 1 || fw.last !== histKey(hist[hist.length - 1])) return false;   // 剪掉的那几句没写进正文
+      var me = userName(), cut = hist.slice(k + 1).map(function (m) { return fenceRow(m, me); }).filter(Boolean);
+      if (!cut.length) return false;
+      var got = getChatMessages(String(fw.mid)), m0 = got && got[0];
+      var txt = m0 && Number(m0.message_id) === Number(fw.mid) ? String(m0.message || '') : '';
+      var g = txt ? fenceGroupAt(txt, fw.head) : null; if (!g) return false;
+      var lines = g.text.split('\n'), n = 0;
+      while (n < cut.length && lines.length - 1 - n > 0 && lines[lines.length - 1 - n] === cut[cut.length - 1 - n]) n++;
+      if (!n) return false;
+      var keep = lines.slice(0, lines.length - n).join('\n'), span = [g.start + keep.length, g.end];
+      var own = /^```chat\n[\s\S]*\n```$/.test(txt);   // 整楼就是手机另起的那一楼：剪的比例不设限（剩下的还是手机的围栏）
+      var ok = await safeFloorWrite(fw.mid, txt, applySpans(txt, [span]), { mode: 'remove', spans: [span], budget: own ? txt.length : null, own: own, why: '重新回：擦掉正文里旧的回复' });
+      if (ok) await updatePhone(function (p) { p['fx_' + chatId] = fw.head; });
+      return ok;
+    } catch (e) { console.log('[狸猫机] 重新回时没擦掉正文里旧的回复', e); return false; }
   }
   // 围栏插在哪（12-03 预设分析第 5 条）：
   //   楼里有正文包裹的收尾（</content> / </game> / </正文>）→ 紧跟在最后一个收尾标签后面（有的预设正则「从楼首删到 <content> 为止」，
@@ -21880,12 +21926,17 @@
   var AL_STYLES = [
     ['乙女CG', AL_STYLE + ', year 2024, highres, (low saturation:1.2), (@zero q 0q:0.8), (@sakauchi0:1.1), (@jing_zhi_kaoxiang_yu_re_zhong:1.1), (@t0myu3:0.8), otome game cg, cinematographic composition, proper body proportions, (slightly faded tones:1.05), high quality background, (matte skin texture:1.3), exquisite features, body positioning, grounded figures, natural spatial relationship between characters',
       AL_SOFT_NEG + ', stubble, chibi', 'otome'],
+    // 12-06 玩家 wzqyyy 分享的两串（Fan：「署名写wzqyyy」）：原样收进来，样图就是 TA 在相册「试画一张」画的（同一个画面、同一个种子）
+    ['水晶梦幻', 'masterpiece, best quality, very aesthetic, absurdres, 1.2::semi-realistic::, 0.7::realistic::, ethereal, crystal, iridescent, prismatic, light refraction, sparkle, glitter, translucent fabric, white and silver theme, holy light, backlighting, light particles, beautiful face, delicate features, beautiful detailed eyes, pale skin, detailed hair', AL_SOFT_NEG, 'crystal', 'wzqyyy'],
+    ['柔光暖调', 'masterpiece, best quality, very aesthetic, absurdres, 1.2::semi-realistic::, 0.7::realistic::, close-up, portrait, beautiful face, delicate features, beautiful detailed eyes, long eyelashes, pale skin, smooth skin, glossy lips, soft lighting, diffused light, bright, bokeh, depth of field', AL_SOFT_NEG, 'warm', 'wzqyyy'],
     ['黑白漫画', AL_STYLE + ', manga, comic, (monochrome:1.3), (greyscale:1.3), (screentones:1.2), lineart, beautiful detailed eyes', AL_SOFT_NEG, 'manga'],
     ['平涂淡彩', AL_STYLE + ', (flat color:1.3), (pastel colors:1.3), (no lineart:1.4), soft colors, beautiful detailed eyes', AL_SOFT_NEG, 'flat'],
     ['水彩', AL_STYLE + ', (watercolor (medium):1.4), (traditional media:1.2), ink splatter, soft colors, beautiful detailed eyes', AL_SOFT_NEG, 'water'],
     ['厚涂原味', AL_STYLE, '', 'plain']
   ];
   // 自带的那套以前的写法：存档里还是原样（玩家没改过）就换成现在的；改过的不动
+  // 后来加的自带画风：存过画图设置的人也补上一次（记在 stSeen）；补过就不再补，删了不会回来
+  var AL_ST_LATER = ['水晶梦幻', '柔光暖调'];
   var AL_ST_OLD = { '乙女CG': [AL_STYLE + ', otome game cg, beautiful detailed eyes, soft lighting, soft shading, pastel colors, delicate lineart', AL_SOFT_NEG] };
   var AL_ST_MAX = 30, AL_ST_LEN = 1500;              // 画风串最多存几套 / 一串最多多少字（别处复制来的画师串常常很长；12-06 起从 12 套、800 字放宽）
   var AL_GV = 'tanuki_phone_img';                     // 酒馆助手全局变量（存在这个酒馆的设置里）：同一个酒馆换浏览器、用手机开也在
@@ -21913,6 +21964,14 @@
       else if (x && typeof x.pi === 'string' && /^st-[\w-]{1,40}$/.test(x.pi)) y.pi = x.pi;
       return y;
     }).filter(function (x) { if (!x.n || !x.s || seen[x.n]) return false; seen[x.n] = 1; return true; }).slice(0, AL_ST_MAX);
+    var stSeen = Array.isArray(o.stSeen) ? o.stSeen.filter(function (n) { return typeof n === 'string' && n.length <= 12; }).slice(0, 40) : [];
+    if (Array.isArray(o.styles)) AL_ST_LATER.forEach(function (n) {
+      if (stSeen.indexOf(n) !== -1) return; stSeen.push(n);
+      if (seen[n] || c.styles.length >= AL_ST_MAX) return;
+      AL_STYLES.forEach(function (b) { if (b[0] === n) { c.styles.push({ n: b[0], s: b[1], g: b[2] }); seen[n] = 1; } });
+    });
+    else stSeen = AL_ST_LATER.slice();
+    c.stSeen = stSeen;
     var old = alStr(o.style, 600);                    // 1.17.2 以前只有一格画风：自己填过的变成「我的画风」
     if (old && !Array.isArray(o.styles) && !seen['我的画风']) { c.styles.unshift({ n: '我的画风', s: old, g: '' }); o.cur = '我的画风'; }
     if (!c.styles.length) c.styles = [{ n: '厚涂原味', s: AL_STYLE, g: '' }];
@@ -22617,7 +22676,7 @@
     var note = function (t, k) { var n = g('note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (k || ''); } };
     g('save').addEventListener('click', function () {
       var on = bk.querySelector('.tk-pill.on'), c0 = alSaved() || alClean({});
-      var c = alClean({ backend: on ? on.getAttribute('data-v') : 'nai', url: g('url').value, key: g('key').value, model: g('model').value, neg: g('neg').value, styles: c0.styles, cur: c0.cur });
+      var c = alClean({ backend: on ? on.getAttribute('data-v') : 'nai', url: g('url').value, key: g('key').value, model: g('model').value, neg: g('neg').value, styles: c0.styles, cur: c0.cur, stSeen: c0.stSeen });
       if (c.backend === 'stnai') { c.url = ''; c.key = ''; }   // 密钥在酒馆里，这里不留
       else if (!c.key) { note('密钥还空着', 'bad'); return; }
       if (c.url && !/^https?:\/\//i.test(c.url)) { note('地址要以 http:// 或 https:// 开头', 'bad'); return; }
@@ -22705,7 +22764,7 @@
   //   正在用的那一串框出来；用这个 / 试画一张 / 改。新加、改是一页（屏幕 albumstyle）：名字、画风串、这一串另外不想要的；改的那一页能删。
   //   别处看到的串直接贴：NovelAI 的 1.2::tag::、artist:，ComfyUI 的 (tag:1.2)、@画师都认，画的时候按接口换写法（alSyntax）。
   //   自带的五套改过标签就不算原样，样图换成「还没有样图」；自己的改了标签，旧样图拿掉（酒馆文件一起删）。同一时间只画一张（和拍照共用一把锁）。
-  var AL_ST_PIC = {}; AL_STYLES.forEach(function (x) { if (x[3]) AL_ST_PIC[x[0]] = { code: x[3], s: x[1] }; });
+  var AL_ST_PIC = {}; AL_STYLES.forEach(function (x) { if (x[3]) AL_ST_PIC[x[0]] = { code: x[3], s: x[1], by: x[4] || '' }; });   // by：分享这一串的人（样图下写「某某 分享」）
   var AL_ST_SCENE = '1boy, solo, adult, short black hair, white shirt, upper body, sitting by window, cafe, afternoon sunlight, holding coffee cup, gentle smile, looking at viewer, safe';
   var AL_ST_SEED = 1206;
   var AL_ST_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、头像、在线版加载器同一个顺序
@@ -22747,7 +22806,7 @@
       var on = x.n === c.cur, b = busy === x.n, own = !!(x.p || x.pi);
       h += '<div class="al-stc' + (on ? ' on' : '') + '"><div class="al-stimg">' + alStImgHtml(x) + (b ? '<div class="al-stwait"><i class="al-spin"></i><small>在画</small></div>' : '') + '</div>' +
         '<div class="al-stm"><div class="al-stn"><b>' + esc(x.n) + '</b>' + (on ? '<span class="al-ston">正在用</span>' : '') + '</div>' +
-        '<p class="al-sttags">' + esc(x.s) + '</p>' + (x.g ? '<p class="al-stg">不想要：' + esc(x.g) + '</p>' : '') +
+        '<p class="al-sttags">' + esc(x.s) + '</p>' + (AL_ST_PIC[x.n] && AL_ST_PIC[x.n].by && AL_ST_PIC[x.n].s === x.s ? '<p class="al-stby">' + esc(AL_ST_PIC[x.n].by) + ' 分享</p>' : '') + (x.g ? '<p class="al-stg">不想要：' + esc(x.g) + '</p>' : '') +
         '<div class="al-stacts">' + (on ? '' : '<button class="al-btn sm" data-al="stuse" data-n="' + esc(x.n) + '">用这个</button>') +
         '<button class="al-btn ghost sm" data-al="sttry" data-n="' + esc(x.n) + '"' + (busy ? ' disabled' : '') + '>' + (b ? '在画…' : own ? '重画样图' : '试画一张') + '</button>' +
         '<button class="al-btn ghost sm" data-al="stedit" data-n="' + esc(x.n) + '">改</button></div></div></div>';
@@ -22928,7 +22987,7 @@
     P + ' .al-stno{padding:6px;font-size:10.5px;line-height:1.45;text-align:center;color:var(--ink2)}',
     P + ' .al-stwait{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:rgba(255,253,248,.72);font-size:11px;color:#B44A5E}',
     P + ' .al-stm{flex:1;min-width:0;display:flex;flex-direction:column}',
-    P + ' .al-stn{display:flex;align-items:center;gap:6px;min-width:0}',
+    P + ' .al-stn{display:flex;align-items:center;gap:6px;min-width:0}', P + ' .al-stby{margin:2px 0 0;font-size:11px;color:var(--ink3)}',
     P + ' .al-stn b{font-size:14px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     P + ' .al-ston{flex:none;font-size:10px;line-height:16px;padding:0 7px;border-radius:999px;background:linear-gradient(135deg,#F7A08C,#D9667A);color:#fff}',
     P + ' .al-sttags{margin:4px 0 0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;line-height:1.5;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}',
@@ -23832,6 +23891,7 @@
     for (var i = hist.length - 1; i >= 0; i--) { if (hist[i].sender === 'user') { cut = i; break; } }
     if (cut < 0 || cut === hist.length - 1) { appendMsg({ sender: 'system', text: '对方还没回过，先发一条吧' }); return; }
     if (lastRoundGame(hist)) { appendMsg({ sender: 'system', text: '最近这一轮是小游戏里的回话，游戏卡片上有自己的悔棋 / 再试一次' }); return; }
+    await unwriteReplies(chatId);                         // 已经写进正文的旧回复先擦掉（手机是正本、正文是誊抄本）
     // 在写队列里拿最新的那一份剪（和以前一样剪到最后一句{{user}}、红包退回没领、正文水位线推到剪完的位置）
     await updatePhone(function (p) {
       var h = Array.isArray(p['h_' + chatId]) ? p['h_' + chatId] : [], k = -1;
