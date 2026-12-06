@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.7';
+  var VERSION = '1.20.8';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -15430,6 +15430,8 @@
     phoneToast('success', '放进输入框了，看一眼再发', SK_APP);
     return true;
   }
+  // 复制文字：标题、空一行、全文（和以前「复制全文」一样）
+  function skPlayCopyText(p) { return skSub(p.t || '') + '\n\n' + skSub(p.x); }
   async function skCopy(text) {
     text = String(text || ''); if (!text) return false;
     try {
@@ -15771,7 +15773,7 @@
     }
     else if (act === 'replayerr') { if (_skp.err && _skp.err.job) skPlayStart(_skp.err.job); }
     else if (act === 'pdel') skPlayAskDel(id);
-    else if (act === 'pcopy') { var pc = skPlayGet(id); if (pc) skCopyToast(skSub(pc.t || '') + '\n\n' + skSub(pc.x)); }
+    else if (act === 'pcopy') { var pc = skPlayGet(id); if (pc) skCopyToast(skPlayCopyText(pc)); }
     else if (act === 'pagain') skPlayAgain(id);
     else if (act === 'pimg') skExOpen(id);
     // 我的剧目（下面「我的剧目」一节）
@@ -16055,7 +16057,7 @@
           '<i class="tk-sk-pdiv"></i><div class="tk-sk-pbody">' + skPlayBody(skSub(p.x)) + '</div><div class="tk-sk-pend">— 完 —</div></article>' +
           '<div class="tk-sk-bar">' +
           '<button type="button" class="tk-sk-ib" data-sk="pdel" data-id="' + esc(p.id) + '" title="删掉" aria-label="删掉">' + SK_SV.trash + '</button>' +
-          '<button type="button" class="tk-sk-ib" data-sk="pcopy" data-id="' + esc(p.id) + '" title="复制全文" aria-label="复制全文">' + SK_SV.copy + '</button>' +
+          '<button type="button" class="tk-sk-ib tk-sk-ibt" data-sk="pcopy" data-id="' + esc(p.id) + '" title="复制全文（文字版，可以拿去贴）" aria-label="复制文字">' + SK_SV.copy + '<span>复制文字</span></button>' +
           '<button type="button" class="tk-sk-out" data-sk="pagain" data-id="' + esc(p.id) + '">' + SK_SV.again + '<span>再演一次</span></button>' +
           '<button type="button" class="tk-sk-gold" data-sk="pimg" data-id="' + esc(p.id) + '">' + SK_SV.pic + '<span>存成图片</span></button></div>';
       }
@@ -16132,6 +16134,11 @@
   // → 图尾一行「卡名 • 合集名」（许愿演的「卡名 • 许愿」，不写作者），落款 Tanuki Phone；不止一张时右下角写第几张。
   var SK_EX_KEY = 'tanuki_phone_skit_ex';
   var SK_EX_W = 1080, SK_EX_CH = 1440, SK_EX_HMAX = 4800;   // 宽；分页一张多高；长图一张最高多少
+  // 电脑版（12-06 Fan：「做成存成电脑版本比较好，这样 repo 的时候可以放大量进去。竖条的适合手机存着自己看」）：横的宽页 1920×1280，字小一点、一行六十来个字，一页一千多字
+  var SK_EX_WW = 1920, SK_EX_WH = 1280, SK_EX_WFS = 0.72;   // 3:2；正文字号按选的打七折（电脑上看图会缩小再点开放大，一页装得下一千多字）
+  var SK_EX_LAYS = [['card', '分页', '3:4 卡片，一张张翻'], ['long', '长图', '一整张往下拉'], ['wide', '电脑版', '横的宽页，一页装得多']];
+  function skExLayHint(l) { for (var i = 0; i < SK_EX_LAYS.length; i++) if (SK_EX_LAYS[i][0] === l) return SK_EX_LAYS[i][2]; return SK_EX_LAYS[0][2]; }
+  function skExLayOk(l) { return SK_EX_LAYS.some(function (x) { return x[0] === l; }); }
   var SK_EX_OX = 64, SK_EX_PP = 56, SK_EX_GAP = 30;         // 板子离边多远 / 板子里留多宽的边 / 页头、板子、页尾之间空多少
   var SK_EX_FS = { s: 34, m: 38, l: 44 };
   var SK_F_SANS = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC",sans-serif';
@@ -16157,7 +16164,7 @@
       var ls = skLS(), j = ls ? JSON.parse(ls.getItem(SK_EX_KEY) || 'null') : null;
       if (j && typeof j === 'object') {
         if (skExStyle(j.st)) o.st = j.st; if (SK_EX_FS[j.fs]) o.fs = j.fs; if (typeof j.mask === 'boolean') o.mask = j.mask;
-        if (j.lay === 'card' || j.lay === 'long') o.lay = j.lay;
+        if (skExLayOk(j.lay)) o.lay = j.lay;
       }
     } catch (e) {}
     return o;
@@ -16268,10 +16275,11 @@
 
   // 排版：先排好、量出每一页的高度，再一页一页画
   function skExBuild(p, o) {
-    var st = skExStyle(o.st) || SK_EX_STYLES[0], fs = SK_EX_FS[o.fs] || SK_EX_FS.m, W = SK_EX_W, card = o.lay !== 'long';
+    var wideL = o.lay === 'wide', st = skExStyle(o.st) || SK_EX_STYLES[0], fs = SK_EX_FS[o.fs] || SK_EX_FS.m, W = wideL ? SK_EX_WW : SK_EX_W, card = o.lay !== 'long';
+    if (wideL) fs = Math.round(fs * SK_EX_WFS);
     var flat = !!st.flat, X0 = flat ? 110 : SK_EX_OX + SK_EX_PP, TW = W - X0 * 2;
     var ctx = DOC.createElement('canvas').getContext('2d'), masks = skExMasks(o.mask, p);
-    var LH = Math.round(fs * 1.78), PG = Math.round(fs * 0.62), BRK = Math.round(LH * 1.2), items = [];
+    var LH = Math.round(fs * (wideL ? 1.62 : 1.78)), PG = Math.round(fs * (wideL ? 0.45 : 0.62)), BRK = Math.round(LH * 1.2), items = [];   // 电脑版行距、段距收紧一点，一页多放几行
     ctx.font = skF(st, fs, false);
     var mw = skMeasure(ctx);
     skSub(String(p.x || '')).split('\n').forEach(function (raw) {
@@ -16289,7 +16297,7 @@
       PP: flat ? 16 : SK_EX_PP, endH: Math.round(fs * 2.4), mctx: ctx, credit: skExCredit(p), seed: skHash(p.id || p.t),
       d: p.d && p.d.m ? p.d : (function () { var n = new Date(p.ts || Date.now()); return { y: n.getFullYear(), m: n.getMonth() + 1, d: n.getDate() }; })() };
     I.headF = skExHead(null, I, true); I.headM = skExHead(null, I, false); I.foot = skExFoot(null, I, 0);
-    var HH = card ? SK_EX_CH : SK_EX_HMAX;
+    var HH = wideL ? SK_EX_WH : card ? SK_EX_CH : SK_EX_HMAX;
     function cap(first) { return HH - (first ? I.headF : I.headM) - SK_EX_GAP * 2 - I.PP * 2 - I.foot; }
     var pages = [], cur = [], used = 0, c0 = cap(true);
     items.forEach(function (it) {
@@ -16311,13 +16319,13 @@
     return pages.map(function (its, i) {
       var pg = i + 1, last = pg === n, hh = pg === 1 ? I.headF : I.headM, bodyH = 0;
       its.forEach(function (x) { bodyH += x.h; });
-      var H = card ? SK_EX_CH : Math.ceil(hh + SK_EX_GAP * 2 + I.PP * 2 + bodyH + (last ? I.endH : 0) + I.foot);
-      return { h: H, draw: function (c) { skExPaint(c, I, its, pg, n, hh, bodyH, last); } };
+      var H = card ? HH : Math.ceil(hh + SK_EX_GAP * 2 + I.PP * 2 + bodyH + (last ? I.endH : 0) + I.foot);
+      return { w: W, h: H, draw: function (c) { skExPaint(c, I, its, pg, n, hh, bodyH, last); } };
     });
   }
   function skExRender(p, o) {
     return skExBuild(p, o).map(function (pg) {
-      var cv = DOC.createElement('canvas'); cv.width = SK_EX_W; cv.height = pg.h;
+      var cv = DOC.createElement('canvas'); cv.width = pg.w || SK_EX_W; cv.height = pg.h;
       pg.draw(cv.getContext('2d'));
       return cv;
     });
@@ -16581,9 +16589,9 @@
           return '<button type="button" class="tk-sk-sw tk-sk-sw-' + s.id + (o.st === s.id ? ' on' : '') + '" data-ex="st" data-v="' + s.id + '" aria-pressed="' + (o.st === s.id ? 'true' : 'false') + '">' +
             '<i style="background:' + esc(s.sw[0]) + '"><b style="background:' + esc(s.sw[1]) + '"></b><u style="background:' + esc(s.sw[2]) + '"></u><u style="background:' + esc(s.sw[2]) + '"></u></i><span>' + esc(s.name) + '</span></button>';
         }).join('') + '</div></div>' +
-        '<div class="tk-sk-exrow"><label>版式</label><div class="tk-sk-seg">' + [['card', '分页'], ['long', '长图']].map(function (f) {
+        '<div class="tk-sk-exrow"><label>版式</label><div class="tk-sk-seg">' + SK_EX_LAYS.map(function (f) {
           return '<button type="button" data-ex="lay" data-v="' + f[0] + '" class="' + (o.lay === f[0] ? 'on' : '') + '" aria-pressed="' + (o.lay === f[0] ? 'true' : 'false') + '">' + f[1] + '</button>';
-        }).join('') + '</div><small class="tk-sk-exhint">' + (o.lay === 'long' ? '一整张往下拉' : '3:4 卡片，一张张翻') + '</small></div>' +
+        }).join('') + '</div><small class="tk-sk-exhint">' + skExLayHint(o.lay) + '</small></div>' +
         '<div class="tk-sk-exrow"><label>字号</label><div class="tk-sk-seg">' + [['s', '小'], ['m', '中'], ['l', '大']].map(function (f) {
           return '<button type="button" data-ex="fs" data-v="' + f[0] + '" class="' + (o.fs === f[0] ? 'on' : '') + '" aria-pressed="' + (o.fs === f[0] ? 'true' : 'false') + '">' + f[1] + '</button>';
         }).join('') + '</div></div>' +
@@ -16592,7 +16600,7 @@
       '</div>' +
       '<div class="tk-sk-exbtns"><button type="button" class="tk-sk-exsave" data-ex="save" id="' + NS + '-sk-exsave">' + SK_SV.pic + '<span>保存图片</span></button>' +
       (skExCanShare() ? '<button type="button" class="tk-sk-exshare" data-ex="share" id="' + NS + '-sk-exshare">分享</button>' : '') + '</div>' +
-      '<p class="tk-sk-extip">手机上也可以长按上面的图片保存</p></div>';
+      '<p class="tk-sk-extip">手机上也可以长按上面的图片保存 · <button type="button" class="tk-sk-excopy" data-ex="copy">复制文字</button></p></div>';
   }
   function skExDraw() {
     if (!_skx) return;
@@ -16619,9 +16627,10 @@
     if (a === 'close') { skExClose(); return; }
     if (a === 'save') { skExFiles(); return; }
     if (a === 'share') { skExShare(); return; }
+    if (a === 'copy') { var pc = skPlayGet(_skx.id); if (pc) skCopyToast(skPlayCopyText(pc)); return; }
     if (a === 'st' && skExStyle(v)) o.st = v;
     else if (a === 'fs' && SK_EX_FS[v]) o.fs = v;
-    else if (a === 'lay' && (v === 'card' || v === 'long')) o.lay = v;
+    else if (a === 'lay' && skExLayOk(v)) o.lay = v;
     else if (a === 'mask') o.mask = !o.mask;
     else return;
     skExSaveOpts(o);
@@ -16630,7 +16639,7 @@
         var k = x.getAttribute('data-ex'), on = x.getAttribute('data-v') === (k === 'st' ? o.st : k === 'fs' ? o.fs : o.lay);
         x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
-      var hint = root.querySelector('.tk-sk-exhint'); if (hint) hint.textContent = o.lay === 'long' ? '一整张往下拉' : '3:4 卡片，一张张翻';
+      var hint = root.querySelector('.tk-sk-exhint'); if (hint) hint.textContent = skExLayHint(o.lay);
       var sw = root.querySelector('[data-ex=mask]'); if (sw) { sw.classList.toggle('on', !!o.mask); sw.setAttribute('aria-checked', o.mask ? 'true' : 'false'); }
     }
     skExDraw();
@@ -16953,6 +16962,7 @@
     P + ' .tk-sk-fav.on{color:#8A5A0E;border-color:rgba(217,164,65,.7);background:#FFF6DE}',
     P + ' .tk-sk-fav.on svg{color:var(--sk-gold)}',
     P + ' .tk-sk-bar .tk-sk-ib{width:36px;padding:0;background:#fff;border:1px solid rgba(122,20,48,.16);color:var(--sk-red)}',
+    P + ' .tk-sk-bar .tk-sk-ib.tk-sk-ibt{width:auto;padding:0 10px 0 9px;gap:4px;font-size:12px;font-weight:600}',
     P + ' .tk-sk-bar .tk-sk-out{padding:0 12px;background:#fff;border:1px solid rgba(163,36,60,.32);color:var(--sk-red);font-weight:600}',
     P + ' .tk-sk-gold{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;border-radius:999px;font-family:inherit;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441);box-shadow:0 3px 10px rgba(170,115,30,.32);cursor:pointer;white-space:nowrap;line-height:1}',
     P + ' .tk-sk-bar .tk-sk-gold{flex:1 1 auto;min-width:0;padding:0 14px}',
@@ -17072,6 +17082,7 @@
     P + ' .tk-sk-exbtns{display:flex;gap:8px;margin:2px 14px 6px}', P + ' .tk-sk-exbtns .tk-sk-exsave{flex:1;margin:0}',
     P + ' .tk-sk-exshare{flex:none;height:42px;padding:0 14px;border:1px solid rgba(90,18,32,.25);border-radius:999px;background:transparent;font-family:inherit;font-size:12.5px;font-weight:600;color:#5A1220;cursor:pointer}',
     P + ' .tk-sk-extip{margin:0 14px 12px;text-align:center;font-size:10.5px;color:var(--ink3)}',
+    P + ' .tk-sk-excopy{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--sk-red);text-decoration:underline;text-underline-offset:2px;cursor:pointer}',
     '@keyframes ' + NS + '-skup{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}'
   );
   // 测试台用：页面上事先放了 __skitTestHook 才把内部递出去；真酒馆里没有这个钩子，这一行什么都不做
