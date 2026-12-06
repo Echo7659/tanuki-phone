@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.5';
+  var VERSION = '1.20.6';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1213,8 +1213,8 @@
     return true;
   }
   // end：写到记录里第几条为止（一轮回复的最后一句后面；等回复时又攒的、还没发出去的不写）。不给 = 写到最后
-  async function appendFloorBubbles(chatId, title, end) {
-    if (cfg.floor === false) return;
+  async function appendFloorBubbles(chatId, title, end, opt) {
+    if (cfg.floor === false && !(opt && opt.force)) return null;   // force：资料页「插入正文」，设置里关了写入正文也写
     var hist = getHistory(chatId), mark = phoneData()['f_' + chatId] || 0;
     if (mark > hist.length) mark = 0;
     if (!(end >= 0) || end > hist.length) end = hist.length;
@@ -1245,7 +1245,9 @@
       // fw：这个聊天最近一次写进正文的是哪一楼、哪一段（时间行）、写到哪一句为止——「↻ 重新回」要擦旧回复时认它
       await updatePhone(function (p) { p['f_' + chatId] = end; delete p['fx_' + chatId]; if (at >= 0) p['fw_' + chatId] = { mid: at, head: head, last: lastKey }; });
       if (at >= 0) fenceNote({ cid: chatId, mid: at, head: head, key: histKey(seg[0]) });
+      return { n: rows.length - 1, mid: at };
     } catch (e) { console.log('[狸猫机] 写进正文失败', e); }
+    return null;
   }
   // 一条消息写进正文围栏里是哪一行（不写的返回 ''）
   function fenceRow(m, me) {
@@ -3559,12 +3561,37 @@
     });
     if (_pfFlash) { var f = _pfFlash; _pfFlash = null; note(f.text, f.cls); }
   }
+  // 「插入正文」（12-06 Fan 答应玩家苏倩儿：「给你安装一个插入正文的按钮，你觉得好玩的可以插入正文」）：
+  //   这个聊天里还没写进正文的那几句（水位线之后；攒着没发的不算；最多最近 30 句）照「写入正文」的样子写进最新一楼。设置里关了「写入正文」也能用
+  function pfUnwritten(chatId) {
+    var hist = getHistory(chatId), mark = phoneData()['f_' + chatId] || 0, me = userName(), n = 0;
+    if (mark > hist.length) mark = 0;
+    var end = Math.max(mark, hist.length - pendingCount(chatId));
+    hist.slice(mark, end).slice(-30).forEach(function (m) { if (fenceRow(m, me)) n++; });
+    return { n: n, end: end };
+  }
   function pfActionsHtml(chatId, extra) {
+    var un = pfUnwritten(chatId).n;
     return '<div class="tk-card tk-pf-sec tk-pf-acts">' +
+      '<button class="tk-pf-act" id="' + NS + '-pf-ins"><span>✎</span>插入正文<small>' + (un ? '还有 ' + un + ' 句没在正文里' : '都已经在正文里了') + '</small></button>' +
       (pfHasReply(chatId) ? '<button class="tk-pf-act" id="' + NS + '-pf-redo"><span>↻</span>重新回最近这一轮</button>' : '') +
       '<button class="tk-pf-act warn" id="' + NS + '-pf-clear"><span>⌫</span>' + (chatId.indexOf('g_') === 0 ? '清空群聊记录' : '清空和 TA 的聊天记录') + '</button>' + (extra || '') + '</div>';
   }
   function bindPfActions(chatId, label, isGroup, redraw) {
+    var ins = $('pf-ins');
+    if (ins) ins.addEventListener('click', async function () {
+      if (generating || ins.disabled) return;
+      var u = pfUnwritten(chatId);
+      if (!u.n) { phoneToast('info', '这段聊天都已经在正文里了', phoneName()); return; }
+      var g = isGroup ? findGroup(chatId.slice(2)) : null, c = isGroup ? null : findContact(chatId);
+      var title = isGroup ? '群聊「' + ((g && g.name) || '') + '」' : '与 ' + ((c && c.name) || '') + ' 的私聊';
+      ins.disabled = true;
+      var r = null; try { r = await appendFloorBubbles(chatId, title, u.end, { force: true }); } catch (e) { r = null; }
+      ins.disabled = false;
+      if (r && r.n) phoneToast('success', '插入正文了：' + r.n + ' 句，在第 ' + r.mid + ' 楼', phoneName());
+      else phoneToast('warning', '没插进去：最新一楼刚被别的改过，或者这几句已经在那一楼里了。过一会儿再点一次', phoneName());
+      redraw();
+    });
     var rd = $('pf-redo');
     if (rd) rd.addEventListener('click', function () {
       if (generating || !phoneConfirm('让 TA 重新回一遍？')) return;
@@ -3772,7 +3799,7 @@
     P + ' .tk-pf-acts{padding:4px 0;gap:0}',
     P + ' .tk-pf-act{display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border:0;border-bottom:1px solid var(--line);background:none;font:13px inherit;font-family:inherit;color:var(--ink);text-align:left;cursor:pointer}',
     P + ' .tk-pf-act:last-child{border-bottom:0}', P + ' .tk-pf-act:hover{background:rgba(0,0,0,.035)}',
-    P + ' .tk-pf-act span{width:18px;text-align:center;color:var(--ink2)}', P + ' .tk-pf-act.warn{color:#b5424f}', P + ' .tk-pf-act.warn span{color:#b5424f}',
+    P + ' .tk-pf-act span{width:18px;text-align:center;color:var(--ink2)}', P + ' .tk-pf-act small{margin-left:auto;font-size:11px;color:var(--ink3)}', P + ' .tk-pf-act.warn{color:#b5424f}', P + ' .tk-pf-act.warn span{color:#b5424f}',
     P + ' .tk-pf-mems{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:10px 6px}',
     P + ' .tk-pf-mem{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;min-width:0}', P + ' .tk-pf-mem.me{cursor:default}',
     P + ' .tk-pf-mem .tk-av{width:42px;height:42px;border-radius:12px}', P + ' .tk-pf-mem .tk-av.ini{font-size:16px}',
@@ -16563,7 +16590,8 @@
         (nm ? '<div class="tk-sk-exrow"><label>打码</label><span class="tk-sk-exmk">遮住你的名字「' + esc(nm) + '」</span>' +
           '<button type="button" class="tk-sk-swt' + (o.mask ? ' on' : '') + '" data-ex="mask" role="switch" aria-checked="' + (o.mask ? 'true' : 'false') + '" aria-label="打码"><i></i></button></div>' : '') +
       '</div>' +
-      '<button type="button" class="tk-sk-exsave" data-ex="save" id="' + NS + '-sk-exsave">' + SK_SV.pic + '<span>保存图片</span></button>' +
+      '<div class="tk-sk-exbtns"><button type="button" class="tk-sk-exsave" data-ex="save" id="' + NS + '-sk-exsave">' + SK_SV.pic + '<span>保存图片</span></button>' +
+      (skExCanShare() ? '<button type="button" class="tk-sk-exshare" data-ex="share" id="' + NS + '-sk-exshare">分享</button>' : '') + '</div>' +
       '<p class="tk-sk-extip">手机上也可以长按上面的图片保存</p></div>';
   }
   function skExDraw() {
@@ -16590,6 +16618,7 @@
     var a = b.getAttribute('data-ex'), v = b.getAttribute('data-v'), o = _skx.o, root = $('sk-ex');
     if (a === 'close') { skExClose(); return; }
     if (a === 'save') { skExFiles(); return; }
+    if (a === 'share') { skExShare(); return; }
     if (a === 'st' && skExStyle(v)) o.st = v;
     else if (a === 'fs' && SK_EX_FS[v]) o.fs = v;
     else if (a === 'lay' && (v === 'card' || v === 'long')) o.lay = v;
@@ -16608,8 +16637,9 @@
   }
   // 保存（12-06 玩家 wzqyyy：「我选的长文，8页，下载的时候会弹出提示要下载8张图片，但是只下1张就停了，后面的得手动点图片再保存」——
   //   以前是隔 0.6 秒自己点一次下载，浏览器把连着的下载当成乱弹，「允许下载多个文件」那个框还没点，后面几张就丢了。Fan：压缩包别人解不开、还麻烦）
-  //   一张：照旧直接下载。好几张：手机 → 系统分享（一次交过去，选「保存图片」全进相册）；电脑 Chrome / Edge → 选一个文件夹，全存进去；
-  //   都用不了（TT 这类 App 里、局域网地址打开的酒馆没有这两样）→ 一张一张存：按钮变成「存第 2 张（共 8）」，每点一下存一张（亲手点的，浏览器不拦）。
+  //   「保存图片」永远是下载：一张直接下；好几张 → 电脑 Chrome / Edge 选一个文件夹全存进去，别的（手机、TT 这类 App、局域网地址打开的酒馆）一张一张存：
+  //   按钮变成「存第 2 张（共 8）」，每点一下存一张（亲手点的，浏览器不拦）。
+  //   手机上能系统分享的，旁边另有「分享（8 张一起）」（1.20.3 把保存直接做成了分享，wzqyyy 的分享列表里没有存图那一项，一张都存不下来，1.20.6 分开）。
   //   图片数据是排图时就有的 data URL，点的那一下同步转成文件，系统分享还认得这一下点击
   function skExName(i, n) {
     var p = _skx && skPlayGet(_skx.id), name = (SK_APP + '-' + skSub((p && p.t) || '')).replace(/[\\\/:*?"<>|\s]+/g, '_').slice(0, 40);
@@ -16633,6 +16663,25 @@
     var btn = $('sk-exsave'), sp = btn && btn.querySelector('span'); if (!sp || !_skx) return;
     var n = (_skx.urls || []).length, k = _skx.step || 0;
     sp.textContent = k > 0 ? '存第 ' + (k + 1) + ' 张（共 ' + n + '）' : n > 1 ? '保存图片（共 ' + n + ' 张）' : '保存图片';
+    var sh = $('sk-exshare'); if (sh) sh.textContent = n > 1 ? '分享（' + n + ' 张一起）' : '分享';
+  }
+  // 能不能用系统分享发图片（手机上、浏览器支持一次分享文件）：能才出「分享」那个按钮
+  function skExCanShare() {
+    try {
+      var nav = VIEW.navigator, touch = !!(VIEW.matchMedia && VIEW.matchMedia('(pointer: coarse)').matches);
+      return touch && !!nav && typeof nav.share === 'function' && typeof nav.canShare === 'function' && !!VIEW.File;
+    } catch (e) { return false; }
+  }
+  // 「分享」：一次交给系统分享（分享列表里有「存到相册」的，一下就全存了）；分享不了就说一声，用「保存图片」
+  function skExShare() {
+    if (!_skx || !_skx.urls || !_skx.urls.length) return;
+    var urls = _skx.urls.slice(), n = urls.length, nav = VIEW.navigator, files = null;
+    try { files = urls.map(function (u, i) { return new VIEW.File([skExBlob(u)], skExName(i, n), { type: 'image/png' }); }); if (!nav.canShare({ files: files })) files = null; } catch (e) { files = null; }
+    if (!files) { phoneToast('warning', '这台设备分享不了图片，用「保存图片」吧', SK_APP); return; }
+    nav.share({ files: files }).then(function () {}, function (e) {
+      if (e && e.name === 'AbortError') return;
+      console.log('[狸猫机·' + SK_APP + '] 系统分享没成', e); phoneToast('warning', '分享没成，用「保存图片」吧', SK_APP);
+    });
   }
   function skExStep() {
     if (!_skx || !_skx.urls || !_skx.urls.length) return;
@@ -16647,19 +16696,9 @@
     if (!_skx || !_skx.urls || !_skx.urls.length) return;
     var urls = _skx.urls.slice(), n = urls.length;
     if (n === 1 || _skx.step > 0) { skExStep(); return; }   // 一张 / 一张张存的路上：存这一张
-    var nav = VIEW.navigator, touch = false;
+    // 「保存图片」永远是下载（12-06 wzqyyy：1.20.3 手机上点保存直接弹系统分享，分享列表里没有存图那一项，一张都存不下来；分享另给一个按钮）
+    var touch = false;
     try { touch = !!(VIEW.matchMedia && VIEW.matchMedia('(pointer: coarse)').matches); } catch (e) {}
-    var files = null;
-    if (touch && nav && typeof nav.share === 'function' && typeof nav.canShare === 'function' && VIEW.File) {
-      try { files = urls.map(function (u, i) { return new VIEW.File([skExBlob(u)], skExName(i, n), { type: 'image/png' }); }); if (!nav.canShare({ files: files })) files = null; } catch (e) { files = null; }
-    }
-    if (files) {
-      nav.share({ files: files }).then(function () { phoneToast('success', n + ' 张交给系统了', SK_APP); }, function (e) {
-        if (e && e.name === 'AbortError') return;          // 自己点了取消
-        console.log('[狸猫机·' + SK_APP + '] 系统分享没成，改成一张一张存', e); skExStep();
-      });
-      return;
-    }
     if (!touch && typeof VIEW.showDirectoryPicker === 'function') {
       VIEW.showDirectoryPicker({ mode: 'readwrite', startIn: 'downloads' }).then(async function (dir) {
         for (var i = 0; i < n; i++) { var fh = await dir.getFileHandle(skExName(i, n), { create: true }), w = await fh.createWritable(); await w.write(skExBlob(urls[i])); await w.close(); }
@@ -17030,6 +17069,8 @@
     P + ' .tk-sk-swt.on i{transform:translateX(18px)}',
     P + ' .tk-sk-exsave{display:flex;align-items:center;justify-content:center;gap:6px;margin:2px 14px 6px;height:42px;border:0;border-radius:999px;font-family:inherit;font-size:13.5px;font-weight:700;color:#5A1220;background:linear-gradient(135deg,#F7DB94,#D9A441);box-shadow:0 3px 10px rgba(170,115,30,.32);cursor:pointer}',
     P + ' .tk-sk-exsave:active{transform:scale(.98)}',
+    P + ' .tk-sk-exbtns{display:flex;gap:8px;margin:2px 14px 6px}', P + ' .tk-sk-exbtns .tk-sk-exsave{flex:1;margin:0}',
+    P + ' .tk-sk-exshare{flex:none;height:42px;padding:0 14px;border:1px solid rgba(90,18,32,.25);border-radius:999px;background:transparent;font-family:inherit;font-size:12.5px;font-weight:600;color:#5A1220;cursor:pointer}',
     P + ' .tk-sk-extip{margin:0 14px 12px;text-align:center;font-size:10.5px;color:var(--ink3)}',
     '@keyframes ' + NS + '-skup{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}'
   );
