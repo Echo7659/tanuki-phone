@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.6';
+  var VERSION = '1.20.7';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -27501,7 +27501,7 @@
     return (async function () {
       try {
         if (!(phoneData().xok || {})[e.id]) {
-          var k = await extSheet(S, { title: '「' + e.name + '」想找一次 AI（每次消耗 1 次回复）', text: '这是卡里的 app，作者做的；手机替它去问。',
+          var k = await extSheet(S, { title: '「' + e.name + '」想找一次 AI（每次消耗 1 次回复）', text: '这个 app 是卡的作者加的，不是狸猫机自带的。允许的话，手机会替它问 AI 一次。',
             icon: APPS[e.key] ? iconHtml(APPS[e.key], true) : '', btns: [['once', '允许这一次', true], ['chat', '这个聊天里都允许'], ['no', '不允许']], dflt: 'no' });
           if (k !== 'once' && k !== 'chat') throw extErr('denied', '玩家没允许这一次找 AI');
           if (k === 'chat') await updatePhone(function (p) { var x = p.xok && typeof p.xok === 'object' && !Array.isArray(p.xok) ? p.xok : {}; x[e.id] = 1; p.xok = x; });
