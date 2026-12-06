@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.8';
+  var VERSION = '1.20.9';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -22032,10 +22032,13 @@
   var AL_MAX = 300;                                   // 一个故事里最多留多少张记录（再多删最早的记录，图片文件留着）
   var AL_SEL_MAX = 1200;                              // 选中的字最多带多少给 AI
   // stnai：酒馆里已经存了 NovelAI 的密钥（API 连接 → NovelAI），借酒馆自己的后台 /api/novelai/generate-image 画，手机里不用再填（12-05 Fan：「我们手机也支持NovelAI吗，大部分人用这个」）
-  var AL_BACKENDS = ['nai', 'stnai', 'openai', 'gemini'];
-  var AL_BK_CN = { nai: 'NovelAI 格式（官方 / 公益站）', stnai: '酒馆里存的 NovelAI', openai: 'OpenAI 格式', gemini: 'Gemini' };
-  var AL_HINT = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', stnai: '', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
-  var AL_MH = { nai: '留空＝nai-diffusion-4-5-full（公益站一般只有一个模型，填什么都行）', stnai: '留空＝nai-diffusion-4-5-full', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
+  // stcomfy（12-06，有玩家问本地的 ComfyUI；Fan：「那做吧」）：借酒馆「扩展 → 图像生成」里配好的 ComfyUI（地址、工作流、模型都在那里），
+  //   照酒馆自己的做法拿工作流、填 %prompt% 这些空、交给酒馆后台 /api/sd/comfy/generate 排队等图（浏览器直连 ComfyUI 常被跨域挡）
+  var AL_BACKENDS = ['nai', 'stnai', 'stcomfy', 'openai', 'gemini'];
+  var AL_BK_CN = { nai: 'NovelAI 格式（官方 / 公益站）', stnai: '酒馆里存的 NovelAI', stcomfy: '酒馆里配的 ComfyUI', openai: 'OpenAI 格式', gemini: 'Gemini' };
+  function alStBk(b) { return b === 'stnai' || b === 'stcomfy'; }   // 借酒馆的：手机里不填地址和密钥
+  var AL_HINT = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', stnai: '', stcomfy: '', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
+  var AL_MH = { nai: '留空＝nai-diffusion-4-5-full（公益站一般只有一个模型，填什么都行）', stnai: '留空＝nai-diffusion-4-5-full', stcomfy: '', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
   // 画风（每张都先放）：Anima / NovelAI 都认的质量词；玩家可以在设置里换
   var AL_STYLE = 'masterpiece, best quality, score_7, newest, year 2025';
   // 画风：存好几套，点一下切换（12-05 Fan：「可以储存几个画风自己自由切换那种吗…帮我存好几个画风哦」）。[名字, 画风标签（每张都先放）, 这一套另外不想要的]
@@ -22106,7 +22109,7 @@
   function alGlobal() { try { var v = getVariables({ type: 'global' }) || {}, o = v[AL_GV]; return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (e) { return null; } }
   // 先认酒馆里存的（换浏览器也在），没有再认这台浏览器的
   function alSaved() { var o = alGlobal(); if (!o) { try { o = JSON.parse(alLs(AL_LS) || 'null'); } catch (e) { o = null; } } return o && typeof o === 'object' ? alClean(o) : null; }
-  function alCfg() { var c = alSaved(); return c && (c.key || c.backend === 'stnai') ? c : null; }
+  function alCfg() { var c = alSaved(); return c && (c.key || alStBk(c.backend)) ? c : null; }
   function alAppOn() { try { return enabledApps().indexOf('album') !== -1 && !phoneOff(); } catch (e) { return false; } }
   // 没填画图设置的人点了「冲洗」/「📷 拍下来」：打开手机的画图设置，告诉他填好再点一次（12-05 Fan：「没填画图设置的人会提示他去填api 不是吗」）
   function alNeedCfg(again) {
@@ -22265,7 +22268,18 @@
     t = t.replace(/(\[+)([^\[\]]+)(\]+)/g, function (m, a, b, z) { return '(' + b.trim() + ':' + r2(Math.pow(0.95, Math.min(a.length, z.length))) + ')'; });
     t = t.replace(/(^|[\s,(])artist:\s*/g, '$1@');
     if (to === 'plain') t = alComfyOut(t, function (b) { return b; }).replace(/(^|[\s,(])@(?=[^\s,])/g, '$1');
+    if (to === 'comfy') t = t.replace(/(^|[\s,(])@(?=[^\s,])/g, '$1');   // 本地 ComfyUI（SDXL 二次元模型）：权重照留，画师只写名字
     return t;
+  }
+  // 酒馆「图像生成」扩展的设置（extension_settings.sd）；没有 = null
+  function alSdCfg() { try { var x = VIEW.SillyTavern && VIEW.SillyTavern.getContext ? VIEW.SillyTavern.getContext().extensionSettings : null; return x && x.sd && typeof x.sd === 'object' ? x.sd : null; } catch (e) { return null; } }
+  // 酒馆里的 ComfyUI 配好没有：'' ＝好了；不然是一句给玩家看的话
+  function alComfyWhy(sd) {
+    sd = sd || alSdCfg();
+    if (!sd) return '酒馆里没找到「图像生成」扩展的设置';
+    if (sd.source !== 'comfy') return '酒馆「图像生成」的来源现在不是 ComfyUI：扩展 → 图像生成，来源选 ComfyUI，填地址、选工作流和模型';
+    if (!sd.comfy_url || !sd.comfy_workflow) return '酒馆「图像生成」里 ComfyUI 的地址或工作流还空着';
+    return '';
   }
   // 酒馆里存没存 NovelAI 的密钥（只看有没有）：true / false / null（问不到）
   async function alNovelKey() {
@@ -22280,8 +22294,28 @@
   async function alDraw(c, prompt, neg, size, seed) {
     var url = c.url, w = size[0], h = size[1];
     seed = seed || Math.floor(Math.random() * 4294967295);
-    var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
+    var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'stcomfy' ? 'comfy' : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
     prompt = alSyntax(prompt, fmt); neg = alSyntax(neg, fmt);
+    if (c.backend === 'stcomfy') {   // 酒馆里配的 ComfyUI：拿工作流、填空（和酒馆自己画图一样的空），酒馆后台去排队等图，回来 { format, data(base64) }
+      var sd = alSdCfg(), why = alComfyWhy(sd); if (why) throw new Error(why + '，在那里先画出一张，再回来点');
+      var hd = alStHeaders() || { 'Content-Type': 'application/json' };
+      var wr = await alFetch('/api/sd/comfy/workflow', { method: 'POST', headers: hd, body: JSON.stringify({ file_name: sd.comfy_workflow }) }, 30000);
+      if (!wr.ok) throw new Error('酒馆读不到 ComfyUI 的工作流「' + sd.comfy_workflow + '」');
+      var wf = await wr.json(); if (typeof wf !== 'string') wf = JSON.stringify(wf);
+      var put = function (k, v) { wf = wf.split('"%' + k + '%"').join(JSON.stringify(v)); };
+      put('prompt', prompt); put('negative_prompt', neg); put('seed', seed); put('width', w); put('height', h);
+      put('denoise', sd.denoising_strength === undefined ? 1.0 : sd.denoising_strength);
+      put('clip_skip', isNaN(sd.clip_skip) ? -1 : -sd.clip_skip);
+      ['model', 'vae', 'sampler', 'scheduler', 'steps', 'scale'].forEach(function (k) { put(k, sd[k]); });
+      (Array.isArray(sd.comfy_placeholders) ? sd.comfy_placeholders : []).forEach(function (ph) { if (ph && ph.find) put(ph.find, String(ph.replace == null ? '' : ph.replace)); });
+      var PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';   // 工作流要头像的，给一个 1 像素的图（手机这边没有头像这回事）
+      put('user_avatar', PX); put('char_avatar', PX);
+      var cr = await alFetch('/api/sd/comfy/generate', { method: 'POST', headers: hd, body: JSON.stringify({ url: sd.comfy_url, prompt: '{"prompt": ' + wf + '}' }) }, 600000);
+      if (!cr.ok) { var et = ''; try { et = String(await cr.text()).replace(/\s+/g, ' ').slice(0, 160); } catch (e1) {} throw new Error('ComfyUI 没画出来' + (et ? '：' + et : '（HTTP ' + cr.status + '）') + '。ComfyUI 开着吗？酒馆后台的黑窗口里有详细原因'); }
+      var cj = await cr.json();
+      if (!cj || !cj.data) throw new Error('ComfyUI 没回图片');
+      return { data: 'data:image/' + (cj.format || 'png') + ';base64,' + cj.data, seed: seed };
+    }
     if (c.backend === 'stnai') {   // 酒馆后台替我们拿它存的密钥去 NovelAI 画，回来是一串 base64 的 PNG
       var sr = await alFetch('/api/novelai/generate-image', { method: 'POST', headers: alStHeaders() || { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: prompt, negative_prompt: neg, model: c.model || 'nai-diffusion-4-5-full', width: w, height: h, steps: 28, scale: 5, sampler: 'k_euler_ancestral', scheduler: 'karras', seed: seed }) }, 180000);
@@ -22764,14 +22798,16 @@
     return root;
   }
   function alSetInner(scope) {
-    var c = alSaved() || alClean({}), st = c.backend === 'stnai';
+    var c = alSaved() || alClean({}), st = alStBk(c.backend), cw = alComfyWhy(), sd = alSdCfg() || {};
     return '<p>正文里选中一段字，旁边会浮出「📷 拍下来」：AI 先把这一段写成画面，再交给这里填的画图服务画成照片，放进「相册」。点了才画，一次一张。地址、密钥和画风存在这个酒馆的设置里（换浏览器、用手机开同一个酒馆也在），不进卡、不进聊天。</p>' +
       '<div class="tk-f"><label>接口</label><div class="tk-pills" id="' + NS + '-' + scope + '-bk">' + AL_BACKENDS.map(function (b) { return '<span class="tk-pill' + (c.backend === b ? ' on' : '') + '" data-v="' + b + '">' + esc(AL_BK_CN[b]) + '</span>'; }).join('') + '</div></div>' +
-      '<p class="tk-hint al-stnh"' + (st ? '' : ' hidden') + '>用酒馆里存的 NovelAI 密钥（酒馆顶上「API 连接」→ NovelAI 那里填的），这里不用再填一遍。</p>' +
+      '<p class="tk-hint al-stnh"' + (c.backend === 'stnai' ? '' : ' hidden') + '>用酒馆里存的 NovelAI 密钥（酒馆顶上「API 连接」→ NovelAI 那里填的），这里不用再填一遍。</p>' +
+      '<p class="tk-hint al-stch"' + (c.backend === 'stcomfy' ? '' : ' hidden') + '>用酒馆「扩展 → 图像生成」里配的 ComfyUI：地址、工作流、模型都在那里改，那边能画出图，这里就能用。' +
+        (cw ? '<br><b class="al-bad">' + esc(cw) + '</b>' : '<br>现在：工作流「' + esc(String(sd.comfy_workflow || '')) + '」' + (sd.model ? ' · 模型「' + esc(String(sd.model)) + '」' : '')) + '</p>' +
       '<div class="al-netf"' + (st ? ' hidden' : '') + '>' +
       '<div class="tk-f"><label>地址 <small class="al-h" data-h="url">' + esc(AL_HINT[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-img-url"></div>' +
       '<div class="tk-f"><label>密钥 <small>站上 / 后台生成的 API key</small></label><input id="' + NS + '-' + scope + '-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-img-key"></div></div>' +
-      '<div class="tk-f"><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model"></div>' +
+      '<div class="tk-f al-modf"' + (c.backend === 'stcomfy' ? ' hidden' : '') + '><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model"></div>' +
       alStyleFld(scope, c) +
       '<div class="tk-f"><label>不想要的 <small>留空用默认</small></label><textarea id="' + NS + '-' + scope + '-neg" rows="2" placeholder="' + esc(AL_NEG) + '">' + esc(c.neg) + '</textarea></div>' +
       '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-' + scope + '-save">保存</button>' + (c.key || st ? '<button class="tk-btn" id="' + NS + '-' + scope + '-clear">清掉</button>' : '') + '</div>' +
@@ -22795,9 +22831,9 @@
         bk.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); });
         var v = p.getAttribute('data-v'), card = bk.closest('.tk-card, .al-root');
         if (card) {
-          var u = card.querySelector('.al-h[data-h=url]'), m = card.querySelector('.al-h[data-h=model]'), nf = card.querySelector('.al-netf'), sh = card.querySelector('.al-stnh');
+          var u = card.querySelector('.al-h[data-h=url]'), m = card.querySelector('.al-h[data-h=model]'), nf = card.querySelector('.al-netf'), sh = card.querySelector('.al-stnh'), ch = card.querySelector('.al-stch'), mf = card.querySelector('.al-modf');
           if (u) u.textContent = AL_HINT[v]; if (m) m.textContent = AL_MH[v];
-          if (nf) nf.hidden = v === 'stnai'; if (sh) sh.hidden = v !== 'stnai';
+          if (nf) nf.hidden = alStBk(v); if (sh) sh.hidden = v !== 'stnai'; if (ch) ch.hidden = v !== 'stcomfy'; if (mf) mf.hidden = v === 'stcomfy';
         }
       });
     });
@@ -22805,10 +22841,11 @@
     g('save').addEventListener('click', function () {
       var on = bk.querySelector('.tk-pill.on'), c0 = alSaved() || alClean({});
       var c = alClean({ backend: on ? on.getAttribute('data-v') : 'nai', url: g('url').value, key: g('key').value, model: g('model').value, neg: g('neg').value, styles: c0.styles, cur: c0.cur, stSeen: c0.stSeen });
-      if (c.backend === 'stnai') { c.url = ''; c.key = ''; }   // 密钥在酒馆里，这里不留
+      if (alStBk(c.backend)) { c.url = ''; c.key = ''; }   // 密钥 / 地址在酒馆里，这里不留
       else if (!c.key) { note('密钥还空着', 'bad'); return; }
       if (c.url && !/^https?:\/\//i.test(c.url)) { note('地址要以 http:// 或 https:// 开头', 'bad'); return; }
       if (!alSave(c)) { note('存不进去', 'bad'); return; }
+      if (c.backend === 'stcomfy') { var cw2 = alComfyWhy(); if (cw2) { note('存好了。不过' + cw2 + '，配好就能画', 'bad'); return; } }
       if (c.backend !== 'stnai') { note('存好了。去正文选中一段字试试「📷 拍下来」', 'ok'); if (after) after(); return; }
       // 酒馆里还没存 NovelAI 的密钥：先说一声（这时不刷新这一页，免得这句话一闪就没）
       alNovelKey().then(function (has) {
@@ -23106,6 +23143,7 @@
     // 画风串那一页：样图 + 名字 + 标签（等宽小字）+ 用这个 / 试画 / 改；正在用的那张卡描一圈桃红
     P + ' .al-stp.more{background:transparent;border-style:dashed;color:#B44A5E}',
     P + ' .al-sthint{margin:8px 2px 10px;font-size:12px;line-height:1.7;color:var(--ink2)}',
+    P + ' .al-stch .al-bad{color:#b5424f;font-weight:600}',
     P + ' .al-sthint code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;background:rgba(217,102,122,.08);color:#B44A5E;padding:0 4px;border-radius:4px}',
     P + ' .al-stadd{display:block;width:100%;margin:0 0 12px}',
     P + ' .al-stc{display:flex;gap:11px;margin:0 0 10px;padding:10px;border-radius:14px;background:#FFFDF8;box-shadow:0 2px 8px rgba(120,60,60,.10);border:1.5px solid transparent}',
