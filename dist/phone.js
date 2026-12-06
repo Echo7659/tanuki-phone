@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.18.0';
+  var VERSION = '1.19.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -21820,6 +21820,7 @@
   //        照片 → 酒馆文件 /user/files/tanuki-album-….webp（传不上去才放这台设备的 IndexedDB）；
   //        相册记录 / 人物长相 → 聊天变量 tanuki_phone.album / .looks（跟着这个故事走）。
   //  不自动画：只有玩家点了 📷 / 重画才发画图请求；同一时间只画一张（公益站一个账号一次只许一张）。
+  //  画风串（12-06）：一页管所有画风串，每一串一张样图（自带五套的样图在公开仓库 album/，自己的可以试画一张），见下面「画风串」一节。
   //  宿主要接的几行：APP_ORDER / APPS_ADDED_LATER / EXT_RESERVED 加 'album'、设置页插 albumSettingsHtml() + bindAlbumSettings()、
   //  phWake 里 albumArm()、teardown 里 albumDisarm()（正文上的选字监听和 📷 只归醒着的那份）。
   // ══════════════════════════════════════
@@ -21838,21 +21839,29 @@
   var AL_STYLE = 'masterpiece, best quality, score_7, newest, year 2025';
   // 画风：存好几套，点一下切换（12-05 Fan：「可以储存几个画风自己自由切换那种吗…帮我存好几个画风哦」）。[名字, 画风标签（每张都先放）, 这一套另外不想要的]
   // 12-05 拿祝其真的可乐腹肌同一个画面在公益站（Anima turbo）试过：画风词放最前、加权重才拉得开；不放「美少年」这类词（照片里也可能是女生）；
-  // 女性向那几套另外不想要粗犷那一路（「太硬了」）；不写画师名
+  // 女性向那几套另外不想要粗犷那一路（「太硬了」）
+  // 乙女CG 12-06 改成 2.5D 乙女（Fan：「还是没有2.5d帅哥乙女感」）：光写画法的几版在 NovelAI 上又亮又柔、换个写法到公益站又变糙汉，
+  //   最后用 Fan 给的串二改（「这个2改以后发出去」）：画师写法改成 @（NovelAI 那边换回 artist:），去掉重复的 faded tones，质量词并进我们的，加 otome game cg，另外不想要胡茬。
+  //   NovelAI 4.5 和公益站 Anima 都画过：低饱和、哑光皮肤、背景细。别的几套不写画师名，这一套是 Fan 定的。
+  // 只写画法不写五官：试过 delicate face、long eyelashes、pink lips，1boy 的厨房那张画成了女生
   var AL_SOFT_NEG = 'bara, hairy, thick eyebrows, rough lineart';
   var AL_STYLES = [
-    ['乙女CG', AL_STYLE + ', otome game cg, beautiful detailed eyes, soft lighting, soft shading, pastel colors, delicate lineart', AL_SOFT_NEG],
-    ['黑白漫画', AL_STYLE + ', manga, comic, (monochrome:1.3), (greyscale:1.3), (screentones:1.2), lineart, beautiful detailed eyes', AL_SOFT_NEG],
-    ['平涂淡彩', AL_STYLE + ', (flat color:1.3), (pastel colors:1.3), (no lineart:1.4), soft colors, beautiful detailed eyes', AL_SOFT_NEG],
-    ['水彩', AL_STYLE + ', (watercolor (medium):1.4), (traditional media:1.2), ink splatter, soft colors, beautiful detailed eyes', AL_SOFT_NEG],
-    ['厚涂原味', AL_STYLE, '']
+    ['乙女CG', AL_STYLE + ', year 2024, highres, (low saturation:1.2), (@zero q 0q:0.8), (@sakauchi0:1.1), (@jing_zhi_kaoxiang_yu_re_zhong:1.1), (@t0myu3:0.8), otome game cg, cinematographic composition, proper body proportions, (slightly faded tones:1.05), high quality background, (matte skin texture:1.3), exquisite features, body positioning, grounded figures, natural spatial relationship between characters',
+      AL_SOFT_NEG + ', stubble, chibi', 'otome'],
+    ['黑白漫画', AL_STYLE + ', manga, comic, (monochrome:1.3), (greyscale:1.3), (screentones:1.2), lineart, beautiful detailed eyes', AL_SOFT_NEG, 'manga'],
+    ['平涂淡彩', AL_STYLE + ', (flat color:1.3), (pastel colors:1.3), (no lineart:1.4), soft colors, beautiful detailed eyes', AL_SOFT_NEG, 'flat'],
+    ['水彩', AL_STYLE + ', (watercolor (medium):1.4), (traditional media:1.2), ink splatter, soft colors, beautiful detailed eyes', AL_SOFT_NEG, 'water'],
+    ['厚涂原味', AL_STYLE, '', 'plain']
   ];
+  // 自带的那套以前的写法：存档里还是原样（玩家没改过）就换成现在的；改过的不动
+  var AL_ST_OLD = { '乙女CG': [AL_STYLE + ', otome game cg, beautiful detailed eyes, soft lighting, soft shading, pastel colors, delicate lineart', AL_SOFT_NEG] };
+  var AL_ST_MAX = 30, AL_ST_LEN = 1500;              // 画风串最多存几套 / 一串最多多少字（别处复制来的画师串常常很长；12-06 起从 12 套、800 字放宽）
   var AL_GV = 'tanuki_phone_img';                     // 酒馆助手全局变量（存在这个酒馆的设置里）：同一个酒馆换浏览器、用手机开也在
   // 不想要的：手机框是我们界面画的，画里出现相机界面 / 屏幕会很怪（12-05 实测：提示词写 smartphone photo 会把快门、HDR、乱码字画进去）；
   // 未成年人相关的放在最后，公益站对这个零容忍（封号）
   var AL_NEG = 'worst quality, low quality, lowres, bad anatomy, bad hands, extra fingers, missing fingers, text, watermark, signature, jpeg artifacts, blurry, camera interface, user interface, phone screen, child, loli, shota';
   var AL_SIZE = { '竖': [832, 1216], '横': [1216, 832], '方': [1024, 1024] };
-  var _al = { gen: 0, busy: null, cam: null, sel: null, armed: false, timer: 0, err: '', set: '' };
+  var _al = { gen: 0, busy: null, cam: null, sel: null, armed: false, timer: 0, err: '', set: '', stTry: '', stDraft: null, stBack: '' };
 
   // ─── 画图设置（浏览器本地）───
   function alLs(k) { try { return VIEW.localStorage.getItem(k); } catch (e) { return null; } }
@@ -21864,8 +21873,14 @@
     c.key = alStr(o.key, 500); c.model = alStr(o.model, 120);
     c.neg = alStr(o.neg, 800);
     var seen = {}, st = Array.isArray(o.styles) ? o.styles : AL_STYLES.map(function (x) { return { n: x[0], s: x[1], g: x[2] }; });
-    c.styles = st.map(function (x) { return { n: alStr(x && x.n, 12), s: alStr(x && x.s, 800), g: alStr(x && x.g, 400) }; })
-      .filter(function (x) { if (!x.n || !x.s || seen[x.n]) return false; seen[x.n] = 1; return true; }).slice(0, 12);
+    c.styles = st.map(function (x) {
+      var y = { n: alStr(x && x.n, 12), s: alStr(x && x.s, AL_ST_LEN), g: alStr(x && x.g, 400) };
+      var was = AL_ST_OLD[y.n];
+      if (was && y.s === was[0] && y.g === was[1]) { AL_STYLES.forEach(function (b) { if (b[0] === y.n) { y.s = b[1]; y.g = b[2]; } }); return y; }
+      if (x && typeof x.p === 'string' && /^\/user\/files\/tanuki-album-[\w.\-]+$/.test(x.p)) y.p = x.p;
+      else if (x && typeof x.pi === 'string' && /^st-[\w-]{1,40}$/.test(x.pi)) y.pi = x.pi;
+      return y;
+    }).filter(function (x) { if (!x.n || !x.s || seen[x.n]) return false; seen[x.n] = 1; return true; }).slice(0, AL_ST_MAX);
     var old = alStr(o.style, 600);                    // 1.17.2 以前只有一格画风：自己填过的变成「我的画风」
     if (old && !Array.isArray(o.styles) && !seen['我的画风']) { c.styles.unshift({ n: '我的画风', s: old, g: '' }); o.cur = '我的画风'; }
     if (!c.styles.length) c.styles = [{ n: '厚涂原味', s: AL_STYLE, g: '' }];
@@ -22402,7 +22417,8 @@
   }
   function alHome() {
     var list = alList().slice().reverse(), c = alCfg(), h = alBusyHtml(), sc = alSaved() || alClean({});
-    if (c) h += '<div class="al-stbar"><span>画风</span>' + sc.styles.map(function (x) { return '<button type="button" class="al-stp' + (x.n === sc.cur ? ' on' : '') + '" data-al="style" data-n="' + esc(x.n) + '">' + esc(x.n) + '</button>'; }).join('') + '</div>';
+    if (c) h += '<div class="al-stbar"><span>画风</span>' + sc.styles.map(function (x) { return '<button type="button" class="al-stp' + (x.n === sc.cur ? ' on' : '') + '" data-al="style" data-n="' + esc(x.n) + '">' + esc(x.n) + '</button>'; }).join('') +
+      '<button type="button" class="al-stp more" data-al="styles">管理 ›</button></div>';
     if (!c) {
       h += '<div class="al-empty"><div class="al-emoji">📷</div><b>在正文里选中一段字，就能把那一刻拍下来</b>' +
         '<p>选中以后旁边会浮出一个「📷 拍下来」，点一下，AI 先把这一段写成画面，再交给画图的服务画成一张照片，放进这里。点开一张能看到那天发生了什么，也能回到那一楼。</p>' +
@@ -22458,7 +22474,8 @@
       '<div class="tk-pills" id="' + id('st') + '">' + c.styles.map(function (x) { return '<span class="tk-pill' + (x.n === c.cur ? ' on' : '') + '" data-n="' + esc(x.n) + '">' + esc(x.n) + '</span>'; }).join('') + '</div>' +
       '<input id="' + id('stn') + '" maxlength="12" value="' + esc(cur.n) + '" placeholder="画风的名字" autocomplete="off" name="tk-img-stn">' +
       '<textarea id="' + id('sts') + '" rows="3" placeholder="' + esc(AL_STYLE) + '">' + esc(cur.s) + '</textarea>' +
-      '<div class="tk-btns"><button class="tk-btn" id="' + id('stsave') + '">存这个画风</button><button class="tk-btn" id="' + id('stdel') + '">删掉这个画风</button></div></div>';
+      '<div class="tk-btns"><button class="tk-btn" id="' + id('stsave') + '">存这个画风</button><button class="tk-btn" id="' + id('stdel') + '">删掉这个画风</button>' +
+      '<button class="tk-btn" id="' + id('stmgr') + '">管理画风串（带样图）</button></div></div>';
   }
   function alSetBind(scope, after) {
     var g = function (k) { return DOC.getElementById(NS + '-' + scope + '-' + k); };
@@ -22510,12 +22527,13 @@
       });
     });
     g('stsave').addEventListener('click', function () {
-      var n = alStr(stn.value, 12), t = alStr(sts.value, 800); if (!n || !t) { note('画风要有名字，也要有标签', 'bad'); return; }
+      var n = alStr(stn.value, 12), t = alStr(sts.value, AL_ST_LEN); if (!n || !t) { note('画风要有名字，也要有标签', 'bad'); return; }
       var c2 = alSaved() || alClean({}), hit = false;
-      c2.styles = c2.styles.map(function (x) { if (x.n === n) { hit = true; return { n: n, s: t, g: x.g }; } return x; });
-      if (!hit) { if (c2.styles.length >= 12) { note('最多存 12 套，先删掉一套', 'bad'); return; } c2.styles.push({ n: n, s: t, g: '' }); }
+      c2.styles = c2.styles.map(function (x) { if (x.n === n) { hit = true; return x.s === t ? x : { n: n, s: t, g: x.g }; } return x; });
+      if (!hit) { if (c2.styles.length >= AL_ST_MAX) { note('最多存 ' + AL_ST_MAX + ' 套，先删掉一套', 'bad'); return; } c2.styles.push({ n: n, s: t, g: '' }); }
       c2.cur = n; alSave(c2); redo(); note(hit ? '「' + n + '」改好了' : '多了一套「' + n + '」，现在用它', 'ok');
     });
+    var mg = g('stmgr'); if (mg) mg.addEventListener('click', function () { _al.stBack = currentScreen; showScreen('albumstyles'); });
     g('stdel').addEventListener('click', function () {
       var c3 = alSaved() || alClean({}); if (c3.styles.length <= 1) { note('至少留一套', 'bad'); return; }
       var n = c3.cur; if (!phoneConfirm('删掉画风「' + n + '」？')) return;
@@ -22545,6 +22563,175 @@
     else if (act === 'del') alDelete(id);
     else if (act === 'zoom') b.classList.toggle('full');
     else if (act === 'style') { var n = b.getAttribute('data-n'); if (alPickStyle(n)) { alNote('画风换成「' + n + '」，下一张照这个画'); showScreen('album'); } }
+    // 画风串（下面「画风串」一节）
+    else if (act === 'styles') { _al.stBack = 'album'; showScreen('albumstyles'); }
+    else if (act === 'stnew') { if (_al.stDraft && _al.stDraft.k) _al.stDraft = null; showScreen('albumstyle', ''); }
+    else if (act === 'stedit') { _al.stDraft = null; showScreen('albumstyle', b.getAttribute('data-n') || ''); }
+    else if (act === 'stuse') { var un = b.getAttribute('data-n'); if (alPickStyle(un)) { alNote('画风换成「' + un + '」，下一张照这个画', 'success'); alStyles(); } }
+    else if (act === 'sttry') alStyleTry(b.getAttribute('data-n') || '');
+    else if (act === 'stsave') alStyleSave();
+    else if (act === 'stdel') alStyleDel();
+    else if (act === 'stcancel') { _al.stDraft = null; showScreen('albumstyles'); }
+  }
+
+  // ─── 画风串（12-06）───
+  // Fan：「青空老师借给我们用的，随便用，把保存图串的功能都做好」（借来一把 NovelAI 格式的画图 key）。
+  // 画风串一页（屏幕 albumstyles；相册首页那一排最后「管理」、画图设置里「管理画风串」都能进）：
+  //   每一串一张样图：自带的五套是我们拿借来的 key 画好的（同一个画面、同一个种子），放在公开仓库 album/<代号>.webp，手机从 jsDelivr 拿（三个域名轮着试）；
+  //   自己存的点「试画一张」，用自己填的画图服务画同一个画面，取上面 3:4 缩成 360×480 webp，传进酒馆文件（传不上去放这台设备的 IndexedDB），记在这一套的 p / pi。
+  //   正在用的那一串框出来；用这个 / 试画一张 / 改。新加、改是一页（屏幕 albumstyle）：名字、画风串、这一串另外不想要的；改的那一页能删。
+  //   别处看到的串直接贴：NovelAI 的 1.2::tag::、artist:，ComfyUI 的 (tag:1.2)、@画师都认，画的时候按接口换写法（alSyntax）。
+  //   自带的五套改过标签就不算原样，样图换成「还没有样图」；自己的改了标签，旧样图拿掉（酒馆文件一起删）。同一时间只画一张（和拍照共用一把锁）。
+  var AL_ST_PIC = {}; AL_STYLES.forEach(function (x) { if (x[3]) AL_ST_PIC[x[0]] = { code: x[3], s: x[1] }; });
+  var AL_ST_SCENE = '1boy, solo, adult, short black hair, white shirt, upper body, sitting by window, cafe, afternoon sunlight, holding coffee cup, gentle smile, looking at viewer, safe';
+  var AL_ST_SEED = 1206;
+  var AL_ST_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、头像、在线版加载器同一个顺序
+  function alStCdn(code, h) { return 'https://' + AL_ST_HOSTS[h || 0] + '/gh/' + SCRIPT_REPO + '@' + ((typeof SCRIPT_REF !== 'undefined' && SCRIPT_REF) || 'main') + '/album/' + code + '.webp'; }
+  function alH(s) { s = String(s || ''); var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  // 这一套的样图：自己试画的（酒馆文件 / IndexedDB）> 自带原样的（公开仓库）> 没有
+  function alStPicOf(x) { if (x.p) return { src: x.p }; if (x.pi) return { idb: x.pi }; var b = AL_ST_PIC[x.n]; return b && b.s === x.s ? { cdn: b.code } : null; }
+  function alStNoPic(t) { return '<span class="al-stno">' + esc(t || '还没有样图') + '</span>'; }
+  function alStImgHtml(x) {
+    var pc = alStPicOf(x);
+    if (!pc) return alStNoPic();
+    if (pc.src) return '<img alt="" src="' + esc(pc.src) + '" data-al-stbad="1">';
+    if (pc.cdn) return '<img alt="" src="' + esc(alStCdn(pc.cdn, 0)) + '" data-al-cdn="' + esc(pc.cdn) + '" data-h="0">';
+    return '<img alt="" data-al-stidb="' + esc(pc.idb) + '">';
+  }
+  // 样图拿不到：jsDelivr 换下一个域名；酒馆文件 / IndexedDB 里没有了就写一句
+  function alStFill(root) {
+    var gone = function (im, t) { var s = DOC.createElement('span'); s.className = 'al-stno'; s.textContent = t; if (im.parentNode) im.parentNode.replaceChild(s, im); };
+    root.querySelectorAll('img[data-al-cdn]').forEach(function (im) {
+      im.addEventListener('error', function () {
+        var h = (+im.getAttribute('data-h') || 0) + 1;
+        if (h < AL_ST_HOSTS.length) { im.setAttribute('data-h', String(h)); im.src = alStCdn(im.getAttribute('data-al-cdn'), h); } else gone(im, '样图没拿到');
+      });
+    });
+    root.querySelectorAll('img[data-al-stbad]').forEach(function (im) { im.addEventListener('error', function () { gone(im, '样图在别的设备上 / 被清掉了'); }); });
+    root.querySelectorAll('img[data-al-stidb]').forEach(function (im) {
+      var k = im.getAttribute('data-al-stidb');
+      alDbDo('readonly', function (s) { return s.get(k); }).then(function (d) { if (d) im.src = d; else gone(im, '样图在别的设备上'); });
+    });
+  }
+  function alStFind(c, n) { var st = (c && c.styles) || []; for (var i = 0; i < st.length; i++) if (st[i].n === n) return st[i]; return null; }
+
+  // 一页：所有画风串
+  function alStyles() {
+    var c = alSaved() || alClean({}), busy = _al.stTry || '';
+    var h = '<p class="al-sthint">每张照片都先放正在用的那一串。在别处看到的画风串直接贴进来：NovelAI 的 <code>1.2::tag::</code>、<code>artist:</code>，或者 <code>(tag:1.2)</code>、<code>@画师</code> 都认，画的时候按接口换成它认得的写法。</p>' +
+      '<button class="al-btn al-stadd" data-al="stnew">＋ 新加一个画风串</button>';
+    c.styles.forEach(function (x) {
+      var on = x.n === c.cur, b = busy === x.n, own = !!(x.p || x.pi);
+      h += '<div class="al-stc' + (on ? ' on' : '') + '"><div class="al-stimg">' + alStImgHtml(x) + (b ? '<div class="al-stwait"><i class="al-spin"></i><small>在画</small></div>' : '') + '</div>' +
+        '<div class="al-stm"><div class="al-stn"><b>' + esc(x.n) + '</b>' + (on ? '<span class="al-ston">正在用</span>' : '') + '</div>' +
+        '<p class="al-sttags">' + esc(x.s) + '</p>' + (x.g ? '<p class="al-stg">不想要：' + esc(x.g) + '</p>' : '') +
+        '<div class="al-stacts">' + (on ? '' : '<button class="al-btn sm" data-al="stuse" data-n="' + esc(x.n) + '">用这个</button>') +
+        '<button class="al-btn ghost sm" data-al="sttry" data-n="' + esc(x.n) + '"' + (busy ? ' disabled' : '') + '>' + (b ? '在画…' : own ? '重画样图' : '试画一张') + '</button>' +
+        '<button class="al-btn ghost sm" data-al="stedit" data-n="' + esc(x.n) + '">改</button></div></div></div>';
+    });
+    h += '<p class="al-tip">最多存 ' + AL_ST_MAX + ' 套。「试画一张」用你自己填的画图服务，会用掉一次额度；画的都是同一个画面（窗边拿着咖啡的男生），方便比较。</p>';
+    var root = alMount(alNav('画风串', c.styles.length + ' 套'), h, function () { showScreen(_al.stBack || 'album'); });
+    alStFill(root);
+    return root;
+  }
+  // 新加 / 改（n＝那一套的名字；空＝新加）。写到一半退出去草稿留着（_al.stDraft），「算了」才扔
+  function alStyleEdit(n) {
+    var c = alSaved() || alClean({}), x = n ? alStFind(c, String(n)) : null, k = x ? x.n : '';
+    if (!_al.stDraft || _al.stDraft.k !== k) _al.stDraft = { k: k, n: x ? x.n : '', s: x ? x.s : '', g: x ? x.g : '' };
+    var d = _al.stDraft, id = function (s) { return NS + '-al-' + s; };
+    var h = '<div class="al-card al-sted">' +
+      '<label class="al-fl" for="' + id('sn') + '">名字<small>最多 12 个字</small></label>' +
+      '<input id="' + id('sn') + '" maxlength="12" value="' + esc(d.n) + '" placeholder="比如：电影感、赛璐璐" autocomplete="off">' +
+      '<label class="al-fl" for="' + id('ss') + '">画风串<small>每张照片都先放这一串</small></label>' +
+      '<textarea id="' + id('ss') + '" rows="7" maxlength="' + AL_ST_LEN + '" placeholder="比如：masterpiece, best quality, (cinematic lighting:1.2), film grain ……或者从别处复制来的整串">' + esc(d.s) + '</textarea>' +
+      '<label class="al-fl" for="' + id('sg') + '">这一串另外不想要的<small>可以不写，跟在「不想要的」后面</small></label>' +
+      '<textarea id="' + id('sg') + '" rows="2" maxlength="400" placeholder="比如：bara, hairy">' + esc(d.g) + '</textarea>' +
+      '<div class="al-acts"><button class="al-btn" data-al="stsave">存下来</button>' +
+      (x && c.styles.length > 1 ? '<button class="al-btn ghost bad" data-al="stdel">删掉这一套</button>' : '') +
+      '<button class="al-btn ghost" data-al="stcancel">算了</button></div></div>';
+    var root = alMount(alNav(x ? '改画风串' : '新加画风串', x ? x.n : ''), h, function () { showScreen('albumstyles'); });
+    [['sn', 'n'], ['ss', 's'], ['sg', 'g']].forEach(function (f) {
+      var el = $('al-' + f[0]); if (!el) return;
+      el.addEventListener('input', function () { if (_al.stDraft) _al.stDraft[f[1]] = String(el.value || ''); });
+      el.addEventListener('keydown', function (ev) { ev.stopPropagation(); });   // 打字别被酒馆的快捷键接走
+    });
+    return root;
+  }
+  function alStyleSave() {
+    var d = _al.stDraft; if (!d) return;
+    var n = alStr(d.n, 12), s = alStr(d.s, AL_ST_LEN), g = alStr(d.g, 400);
+    if (!n || !s) { alNote('画风串要有名字，也要有标签', 'warning'); return; }
+    var c = alSaved() || alClean({});
+    if (alStFind(c, n) && n !== d.k) { alNote('已经有一套叫「' + n + '」了，换个名字', 'warning'); return; }
+    if (!d.k && c.styles.length >= AL_ST_MAX) { alNote('最多存 ' + AL_ST_MAX + ' 套，先删掉一套', 'warning'); return; }
+    var drop = '';
+    if (d.k) {
+      c.styles = c.styles.map(function (x) {
+        if (x.n !== d.k) return x;
+        var y = { n: n, s: s, g: g };
+        if (x.s === s && x.g === g) { if (x.p) y.p = x.p; if (x.pi) y.pi = x.pi; } else if (x.p) drop = x.p;   // 标签改了，旧样图不算数
+        return y;
+      });
+      if (c.cur === d.k) c.cur = n;
+    } else { c.styles.push({ n: n, s: s, g: g }); c.cur = n; }
+    if (!alSave(c)) { alNote('没存上，再试一次', 'warning'); return; }
+    if (drop) alUnfile(drop);
+    _al.stDraft = null;
+    alNote(d.k ? '「' + n + '」改好了' : '多了一套「' + n + '」，现在用它', 'success');
+    showScreen('albumstyles');
+  }
+  function alStyleDel() {
+    var d = _al.stDraft, c = alSaved() || alClean({}); if (!d || !d.k) return;
+    if (c.styles.length <= 1) { alNote('至少留一套', 'warning'); return; }
+    if (!phoneConfirm('删掉画风串「' + d.k + '」？')) return;
+    var gone = alStFind(c, d.k);
+    c.styles = c.styles.filter(function (x) { return x.n !== d.k; });
+    if (c.cur === d.k) c.cur = c.styles[0].n;
+    alSave(c); if (gone && gone.p) alUnfile(gone.p);
+    alNote('删掉了「' + d.k + '」', 'success'); _al.stDraft = null; showScreen('albumstyles');
+  }
+  // 试画一张：同一个画面、同一个种子，用自己填的画图服务；样图存成这一套的 p（酒馆文件）或 pi（IndexedDB）
+  function alStThumb(dataUrl) {
+    return new Promise(function (res) {
+      var im = DOC.createElement('img');
+      im.onload = function () {
+        try {
+          var w = im.naturalWidth, h = Math.min(im.naturalHeight, Math.round(w * 4 / 3)), cv = DOC.createElement('canvas'); cv.width = 360; cv.height = 480;
+          cv.getContext('2d').drawImage(im, 0, 0, w, h, 0, 0, 360, 480);
+          var out = cv.toDataURL('image/webp', 0.82); if (out.indexOf('data:image/webp') !== 0) out = cv.toDataURL('image/jpeg', 0.86);
+          res(out);
+        } catch (e) { res(dataUrl); }
+      };
+      im.onerror = function () { res(dataUrl); };
+      im.src = dataUrl;
+    });
+  }
+  async function alStyleTry(n) {
+    var c = alCfg(); if (!c) { alNeedCfg('点「试画一张」'); return; }
+    if (_al.busy || _al.stTry) { alNote('正在画别的，等那张画完再试', 'warning'); return; }
+    var x = alStFind(c, n); if (!x) return;
+    if (!phoneConfirm('照「' + n + '」试画一张？会用掉一次画图额度。画的是固定的一个画面（窗边拿着咖啡的男生），方便和别的画风比。')) return;
+    _al.stTry = n;
+    if (isOpen() && currentScreen === 'albumstyles') alStyles();
+    try {
+      var got = await alDraw(c, x.s + ', ' + AL_ST_SCENE, [c.neg || AL_NEG, x.g].filter(Boolean).join(', '), [832, 1216], AL_ST_SEED);
+      var thumb = await alStThumb(got.data), tag = alH(x.n + '|' + x.s + '|' + Date.now());
+      var path = await alUpload(thumb, 'st' + tag), pi = '';
+      if (!path) { pi = 'st-' + tag; await alDbDo('readwrite', function (s) { return s.put(thumb, pi); }); }
+      var c2 = alSaved() || alClean({}), old = null;
+      c2.styles = c2.styles.map(function (y) {
+        if (y.n !== n || y.s !== x.s) return y;
+        old = y; var z = { n: y.n, s: y.s, g: y.g }; if (path) z.p = path; else z.pi = pi; return z;
+      });
+      if (!old) { alNote('画好的时候这一套已经改过了，样图没换上', 'warning'); if (path) alUnfile(path); return; }
+      alSave(c2); if (old.p && old.p !== path) alUnfile(old.p);
+      alNote('「' + n + '」的样图画好了', 'success');
+    } catch (e) {
+      alNote('没画出来：' + ((e && e.message) || e), 'warning');
+    } finally {
+      _al.stTry = '';
+      if (isOpen() && currentScreen === 'albumstyles') alStyles();
+    }
   }
 
   // 桌面图标：奶油桃色底，一张斜放的拍立得（小山、小太阳）
@@ -22561,6 +22748,8 @@
   registerScreen('album', alHome);
   registerScreen('albumpic', alPic);
   registerScreen('albumset', alSetScreen);
+  registerScreen('albumstyles', alStyles);
+  registerScreen('albumstyle', alStyleEdit);
   // 换聊天：正在拍的那张作废（存档跟着聊天走，回来的图对不上这个聊天）
   try { eventOn(tavern_events.CHAT_CHANGED, function () { _al.gen++; _al.busy = null; _al.err = ''; alCamHide(); }); } catch (e) {}
 
@@ -22604,6 +22793,32 @@
     P + ' .al-stp{flex:none;border:1px solid rgba(180,74,94,.25);background:#fff;color:#8A4A58;border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}',
     P + ' .al-stp.on{background:linear-gradient(135deg,#F7A08C,#D9667A);color:#fff;border-color:transparent}',
     P + ' .al-stf input,' + P + ' .al-stf textarea{margin-top:6px}',
+    // 画风串那一页：样图 + 名字 + 标签（等宽小字）+ 用这个 / 试画 / 改；正在用的那张卡描一圈桃红
+    P + ' .al-stp.more{background:transparent;border-style:dashed;color:#B44A5E}',
+    P + ' .al-sthint{margin:8px 2px 10px;font-size:12px;line-height:1.7;color:var(--ink2)}',
+    P + ' .al-sthint code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;background:rgba(217,102,122,.08);color:#B44A5E;padding:0 4px;border-radius:4px}',
+    P + ' .al-stadd{display:block;width:100%;margin:0 0 12px}',
+    P + ' .al-stc{display:flex;gap:11px;margin:0 0 10px;padding:10px;border-radius:14px;background:#FFFDF8;box-shadow:0 2px 8px rgba(120,60,60,.10);border:1.5px solid transparent}',
+    P + ' .al-stc.on{border-color:#E88A93;box-shadow:0 2px 12px rgba(217,102,122,.22)}',
+    P + ' .al-stimg{position:relative;flex:none;width:84px;height:112px;border-radius:9px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:repeating-linear-gradient(135deg,#F6ECE6 0 8px,#FBF3EE 8px 16px)}',
+    P + ' .al-stimg img{width:100%;height:100%;object-fit:cover;display:block}',
+    P + ' .al-stno{padding:6px;font-size:10.5px;line-height:1.45;text-align:center;color:var(--ink2)}',
+    P + ' .al-stwait{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:rgba(255,253,248,.72);font-size:11px;color:#B44A5E}',
+    P + ' .al-stm{flex:1;min-width:0;display:flex;flex-direction:column}',
+    P + ' .al-stn{display:flex;align-items:center;gap:6px;min-width:0}',
+    P + ' .al-stn b{font-size:14px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .al-ston{flex:none;font-size:10px;line-height:16px;padding:0 7px;border-radius:999px;background:linear-gradient(135deg,#F7A08C,#D9667A);color:#fff}',
+    P + ' .al-sttags{margin:4px 0 0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;line-height:1.5;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}',
+    P + ' .al-stg{margin:3px 0 0;font-size:10.5px;color:#B44A5E;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .al-stacts{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:8px}',
+    P + ' .al-btn.sm{padding:5px 11px;font-size:11.5px}',
+    P + ' .al-btn[disabled]{opacity:.5;cursor:default}',
+    P + ' .al-sted .al-fl{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:12px 0 5px;font-size:12px;font-weight:700;color:#B44A5E}',
+    P + ' .al-sted .al-fl:first-child{margin-top:2px}',
+    P + ' .al-sted .al-fl small{font-weight:400;font-size:10.5px;color:var(--ink2)}',
+    P + ' .al-sted input,' + P + ' .al-sted textarea{display:block;width:100%;box-sizing:border-box;border:1px solid rgba(180,74,94,.22);border-radius:9px;padding:8px 10px;font:inherit;font-size:13px;line-height:1.6;background:#fff;color:var(--ink);outline:0;resize:vertical}',
+    P + ' .al-sted textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}',
+    P + ' .al-sted input:focus,' + P + ' .al-sted textarea:focus{border-color:#D9667A;box-shadow:0 0 0 3px rgba(217,102,122,.15)}',
     // 正文上浮出的「📷 拍下来」（不在手机面板里，挂在页面上）
     '#' + NS + '-albcam{position:fixed;z-index:2147483000;display:flex;align-items:center;gap:5px;height:34px;padding:0 13px 0 10px;border:0;border-radius:999px;background:linear-gradient(135deg,#F7A08C,#D9667A);color:#fff;font:600 13px/1 system-ui,sans-serif;box-shadow:0 6px 18px rgba(150,50,70,.35);cursor:pointer;user-select:none;-webkit-user-select:none;animation:' + NS + '-alpop .16s ease-out}',
     '#' + NS + '-albcam span{font-size:15px}',
