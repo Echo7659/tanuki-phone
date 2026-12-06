@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.19.0';
+  var VERSION = '1.19.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1363,6 +1363,23 @@
     var vp = visibleRect(), r = el.getBoundingClientRect();
     return { x: Math.max(4, Math.min(vp.w - r.width - 4, x)), y: Math.max(4, Math.min(vp.h - r.height - 4, y)) };
   }
+  // 酒馆在宽度不到 1000px 的屏上（平板竖屏、窄窗口）把 body 改成 position:fixed，它的 html 上又一直有 translateZ(0)：
+  //   这时 html 成了 fixed 元素的包含块、高度却是 0，按 right/bottom 摆的球和手机会跑到屏幕上方外面
+  //   （12-06 玩家报：平板只有横屏看得见手机，竖屏召唤了也看不见）。手机屏走 clientPlace，本来就不受影响。
+  // 按样式摆完量一下：出了屏幕，就照同样的右边距、下边距改用 left/top 摆回来；电脑上量着在屏幕里，什么都不动。
+  //   fit：放不下就把高度压到放得下（手机本身；矮的窄窗口里不然会压住球）
+  function anchorFix(el, right, bottom, fit) {
+    var r = el.getBoundingClientRect(), vp = visibleRect();
+    if (!r.width || !vp.w || (r.top >= 0 && r.bottom <= vp.h + 1 && r.left >= 0 && r.right <= vp.w + 1)) return;
+    el.style.animation = 'none';                    // 手机刚打开时在播弹出动画（缩放＋下移），量出来会偏十几像素：先停了量，摆好再放回去
+    r = el.getBoundingClientRect();
+    var h = r.height;
+    if (fit && vp.h - bottom - h < 4) { h = Math.max(320, vp.h - bottom - 4); el.style.height = h + 'px'; }
+    setClientPos(el, Math.max(4, vp.w - right - r.width), Math.max(4, vp.h - bottom - h));
+    el.style.animation = '';
+  }
+  // 上面那种情况（酒馆的窄屏布局）输入框占满整个宽度：球照电脑上那样离底 30 会压住发送键 → 抬到输入框上面，手机再摆在球上面
+  function ballLift() { return Math.max(30, Math.round(visibleRect().h - inputTop() + 12)); }
   function makeDraggable(el, handle, key, onTap, onLongPress) {
     handle.addEventListener('pointerdown', function (e) {
       if (e.button) return;
@@ -1396,7 +1413,7 @@
     var b = $('ball'); if (!b) return;
     var saved = loadPos(POS_BALL());
     if (saved) { var p = clampPos(saved.x, saved.y, b); setClientPos(b, p.x, p.y); snapSoon(3000); return; }
-    if (!isNarrow()) { clearPlace(b); return; }
+    if (!isNarrow()) { clearPlace(b); anchorFix(b, 24, ballLift()); return; }
     var vp = visibleRect();
     clientPlace(b, vp.w - 66, inputTop() - 124, 56, 56);
     snapSoon(3000);
@@ -1419,6 +1436,7 @@
       clearPlace(p); p.style.maxHeight = ''; p.style.maxWidth = ''; p.style.minHeight = '';
       var sp = loadPos(POS_PANEL);
       if (sp) { var cp = clampPos(sp.x, sp.y, p); setClientPos(p, cp.x, cp.y); }
+      else anchorFix(p, 24, ballLift() + 66, true);     // 和电脑上一样：手机底边在球上面 10px（30 + 56 + 10 = 96）
     }
     if (layoutOnly) {                                     // 屏幕大小变了（键盘收起、转屏）：只重新摆位置；页面不重画，正在填的字不能丢
       if (typeof redoPlace === 'function') redoPlace();   // 只有聊天里那个小 ↻ 是按气泡宽度量着放的：宽度变了再对一次
