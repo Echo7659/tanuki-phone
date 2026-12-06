@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.20.4';
+  var VERSION = '1.20.5';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -6555,9 +6555,10 @@
     var m = v.match(/^([^|｜]{1,24}?)\s*[|｜]\s*([\s\S]+)$/) || v.match(/^([^:：|｜\s][^:：|｜]{0,15}?)\s*[:：]\s*([\s\S]+)$/);
     var au = '', tx = v;
     if (m && !/^[\d\s.:]+$/.test(m[1])) { au = m[1]; tx = m[2]; }          // 「19:50 …」那是时间不是名字
+    else if (!m && (m = v.match(/^([^|｜]{25,400}?)\s*[|｜]\s*([^|｜\s][^|｜]{0,23})$/))) { au = m[2]; tx = m[1]; }   // 一大段话｜短名字：写反了（名字一格放不下 25 个字），直接换回来
     var r = au.match(/^(.+?)\s*(?:回复|→|->|➜|>)\s*@?(.+)$/);
     if (r) { au = r[1]; tx = '回复 ' + fdName(r[2]) + '：' + tx; }
-    return { au: fdName(au), tx: fdStr(tx) };
+    return { au: fdName(au), tx: fdStr(tx), rau: r ? '' : fdStr(au) };   // rau：名字那一格的原文（写反了要换回来时用，fdName 会截短）
   }
   function fdHotSplit(v) {
     var parts = fdStr(v).split(/\s*[|｜]\s*/), t = parts[0] || '', h = parts[1] || '';
@@ -6656,12 +6657,35 @@
     });
   }
   // 清洗：限长、去掉占位名和{{user}}本人的（{{user}}的话由玩家自己说）、去重
+  // 名字和内容写反了（12-06 玩家苏倩儿：微博「点进去评论显示的只有名字」——模型把「评：评论人｜内容」写成「评：内容｜评论人」，
+  //   名字那一格是一句话、内容那一格是个网名）。一批评论里有明显写反的、又没有明显写对的，就整批换回来；拿不准的不动
+  function fdNameScore(s) {
+    s = fdStr(s); var n = 0;
+    try { if (contactByName(s)) n += 3; } catch (e) {}
+    if (/[_＿]|\d$/.test(s)) n += 1;                       // 路人甲_今晚别出门、清风拂山岗_11
+    if (s.length <= 8) n += 1;
+    if (/[，。！？!?…~～；;、]/.test(s)) n -= 2;             // 带句读的是一句话
+    if (s.length > 14) n -= 1;
+    if (/\S\s+\S/.test(s)) n -= 1;
+    return n;
+  }
+  function fdUnswap(list) {
+    if (!list || list.length < 2) return;
+    var flip = 0, keep = 0;
+    list.forEach(function (c) {
+      if (!c || !c.au || !c.tx || /^回复 /.test(c.tx)) return;
+      var d = fdNameScore(c.tx) - fdNameScore(c.rau || c.au); if (d >= 2) flip++; else if (d <= -2) keep++;
+    });
+    if (!flip || keep) return;
+    list.forEach(function (c) { if (!c || !c.au || !c.tx || /^回复 /.test(c.tx) || c.tx.length > 24) return; var t = c.rau || c.au; c.au = fdName(c.tx); c.tx = t; c.rau = ''; });
+  }
   function fdTidy(out, opt) {
     var skip = ['{{user}}', 'user', '我', '你'].concat(opt.skip || []).map(function (x) { return fdStr(x).toLowerCase(); }).filter(Boolean);
     function who(n) { n = fdName(n); return FD_PLACEHOLDER.test(n) ? '' : n; }
     function mine(n) { return !!n && skip.indexOf(n.toLowerCase()) !== -1; }
     function cms(list) {
       var seen = {}, res = [];
+      fdUnswap(list);
       (list || []).forEach(function (c) {
         if (!c) return;
         var au = who(c.au), tx = fdClip(fdNone(c.tx), 200);
