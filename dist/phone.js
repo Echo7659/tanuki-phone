@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.6';
+  var VERSION = '1.21.7';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -6455,19 +6455,20 @@
     ins: {
       name: 'Instagram', detail: '帖子', postWord: '帖子', cmWord: '评论', say: '添加评论…',
       color: 'linear-gradient(45deg,#F9A13A 0%,#E1306C 52%,#7A3FC1 100%)', acc: '#E1306C', link: '#3567A8',
-      fields: ['文', '图', '签'], img: 'always', n: 6, anon: 'user_', likes: [[12, 500], [20, 6000]],
-      scene: '晒照片的地方：每条帖子是一张照片加一句配文，主要是熟人之间互相点赞留言，也有路人和小网红。',
-      post: '配文很短，0～40 字，可以中英夹杂、可以只有 emoji；每条都有图，图是重点；标签 0～4 个。',
-      comment: '很短：emoji、夸一句、熟人之间互相调侃，偶尔有陌生人来搭话。',
-      who: '关注列表里大多是认识的人，用的是一看就知道是谁的 ID；也有关注的摄影师、潮人和同城路人',
-      crowd: '晒日常切片的、健身打卡的、半张脸自拍的、文艺青年、深夜一句话 emo 的、中英夹杂装酷的、摄影博主、潮人等；帖子有单张图一句话、好几张轮播、只发 emoji、给少数人看的小号等',
+      fields: ['文', '图', '签'], img: 'always', n: 6, anon: 'user_', likes: [[12, 500], [80, 120000]],   // 12-07：路人那一档放大，网红的帖动辄几万赞
+      // 12-07 Fan：「INS 加上各种网红」——熟人之间的那一圈以后归微信里的朋友圈，INS 是熟人晒日常 + 关注的一堆网红
+      scene: '晒照片的地方：熟人晒日常切片，关注的网红晒精修大片、穿搭、旅行、探店和恰饭广告。',
+      post: '配文很短，0～40 字，可以中英夹杂、可以只有 emoji；每条都有图，图是重点；标签 0～4 个；网红的帖子常带地点、品牌和合作标签。',
+      comment: '很短：熟人之间 emoji、互损；网红帖子下面是粉丝的彩虹屁、问链接、求同款，偶尔有人阴阳怪气。',
+      who: '关注列表里有认识的人，也关注了一堆网红博主和明星：熟人用一眼就知道是谁的 ID，网红用自己经营的英文或拼音 ID',
+      crowd: '晒日常切片的熟人、半张脸自拍的、深夜一句话 emo 的；穿搭博主、健身网红、旅行博主、探店博主、美妆博主、宠物网红、小众摄影师、明星和他们的工作室号、带货恰饭的；帖子有单张图一句话、好几张轮播、精修大片、Vlog 截图、合作广告、给少数人看的小号等',
       ways: [
-        { scene: '用照片代替长篇大论，只挑最有氛围的一瞬定格。谁刚拍下光影刚好的街景、刚打完球的球鞋、半张没露全的脸？短得不能再短的配文里藏着什么没明说的心情？',
-          post: '图是主角；配文 0～30 字，中英夹杂、半句歌词或一两个 emoji，标签 0～3 个。',
-          comment: '极短：emoji、一句夸，熟人之间心照不宣地互损。' },
-        { scene: '半熟人社交的橱窗，每张图都有点「随手一拍，但是给特定的人看」的心思。谁和谁在评论区显得格外熟？哪个平时话少的人，用一张照片泄露了此刻在哪儿？',
-          post: '每条都有一张讲究构图或氛围的照片；配文克制，0～30 字，有时一个字都不写。',
-          comment: '短促的接话、起哄，或点到为止的一句试探。' }
+        { scene: '用照片代替长篇大论：熟人只挑最有氛围的一瞬，网红把生活修成杂志内页。谁刚拍下光影刚好的街景、半张没露全的脸？哪个网红今天又在海边、在新开的店、在推什么？',
+          post: '图是主角；配文 0～30 字，中英夹杂、半句歌词或一两个 emoji，标签 0～3 个；网红会带地点和品牌。',
+          comment: '极短：熟人 emoji、心照不宣地互损；网红帖下面一排彩虹屁和「求链接」。' },
+        { scene: '半熟人社交的橱窗旁边，挂着一整排网红的橱窗。谁和谁在评论区显得格外熟？哪个平时话少的人，用一张照片泄露了此刻在哪儿？哪个网红的精致生活底下，评论区里有人戳穿？',
+          post: '每条都有一张讲究构图或氛围的照片；熟人配文克制，0～30 字，有时一个字都不写；网红的配文像文案，带合作和打折码。',
+          comment: '熟人短促地接话、起哄、点到为止地试探；网红帖子下面粉丝刷屏、问同款，偶尔有人说「又恰饭」。' }
       ],
       ph: { tx: '写点配文…', img: '照片里拍了什么，比如：海边的落日和两双脚' },
       empty: '点右上角 ↻ 刷新，看看大家晒了什么；✎ 可以自己发一张。'
@@ -6529,9 +6530,41 @@
       ],
       ph: { ti: '标题（可以不填）', tx: '今天想说点什么…', img: '配图拍了什么（可不填），比如：TA回头的那一瞬' },
       empty: '点右上角 ↻ 刷新，看看大家今天又在为TA发什么疯；✎ 可以自己发一帖。'
+    },
+    // 12-07 Fan：朋友圈。入口在聊天 app 的会话列表页头上（微信叫「朋友圈」，WhatsApp / LINE 叫「动态」），不上桌面、不进作者的 app 开关（不在 FD_ORDER 里）。
+    //   熟人圈、真实生活：发的、赞的、评论的只有{{user}}通讯录里的人（circle: true，名单外的名字一律不收），没有路人、没有网红；
+    //   和微博 / 小红书 / 论坛（公共广场、网友）、INS（精修门面 + 网红）分开写。
+    //   12-07 Fan：「朋友圈大部分是文字，图少一点」→ img 'some'，提示词里说大多数只有文字
+    //   赞不是数字是人名（帖子里存 lks:[名字]，{{user}}自己赞了是 liked）；评论「名字 回复 名字：内容」照引擎原来的回复写法
+    moments: {
+      get name() { return mmName(); }, detail: '详情', get postWord() { return mmName(); }, cmWord: '评论', say: '评论',
+      color: '#07C160', acc: '#07C160', link: '#576B95',
+      fields: ['文', '图'], img: 'some', n: 5, anon: '', likes: [[0, 0], [0, 0]], circle: true,
+      cmMix: '都是{{user}}通讯录里认识{{user}}的人',
+      imgHint: '（大多数只有文字；拍了东西才写这一行，不配图就不写）',
+      who: '只有{{user}}通讯录里的人：家人、同学、同事、朋友、前任……名单上有谁就是谁。发、赞、评论的都是这些人，用的就是名单上的名字；没有路人、网友、博主、网红',
+      crowd: '加班到半夜吐槽的同事、晒娃的亲戚、晒猫晒饭的朋友、转发养生文章的长辈、一年发一次的潜水党、旅行打卡的、转发链接配一句评论的、深夜一句没头没尾的话、只想给某个人看的心思、微商广告等；有一句话、几行字、转发配评论、九宫格、定位打卡等',
+      scene: '熟人之间的小圈子：大家把自己的真实生活随手发出来，知道会被谁看见。',
+      post: '大多只有几句话：碎碎念、一句感慨、加班吐槽、深夜一句话、转发配一句评论；偶尔配一张图。',
+      comment: '熟人之间短短一句：调侃、接梗、关心一句；共同好友在评论区搭起话来，有人回复别人的评论。',
+      ways: [
+        { scene: '这是熟人之间的小广场：大家把今天的一点情绪、一点日常随手发出来，心里清楚会被谁看见。今天谁加班到深夜忍不住吐了句槽？谁家的娃、猫、饭又出镜了？谁发了一句没头没尾的话，像是只想给某一个人看？',
+          post: '多半只有几句话：碎碎念、一句感慨、加班吐槽、转发配一句评论；偶尔一条配一张随手拍。各人照自己的性子发，有人话多，有人惜字如金。',
+          comment: '熟人之间短短一句：调侃、接梗、「哈哈哈」、关心一句；共同好友在评论区遇上了会搭起话来，发帖的人也会回。' },
+        { scene: '亲戚、同事、老同学、旧情人都挤在同一个圈子里，每个人按下发送之前都想过一秒「谁会看到」。谁在晒新买的东西、晒旅行？谁转发了一篇文章，配了一句意味深长的话？长辈又转了什么？',
+          post: '照各人在剧情里的身份和处境写：长辈转文章、发祝福，同事发工作和团建，朋友发日常和吐槽；大多是文字，偶尔配图。',
+          comment: '评论看人：长辈点个赞加一句「好」，同事客客气气，老朋友毫不留情地互损。' },
+        { night: true, scene: '夜深了，圈子里还醒着的是另一拨人。谁发了一句白天不会说的话，明天会不会删？谁这个点还在加班、在医院、在路上？谁看到了，只敢默默点个赞？',
+          post: '更短、更私人：一句话、半句歌词、一个省略号；很少配图。',
+          comment: '寥寥几条：问一句「怎么了」，私下的话在评论里点到为止，也有人只点赞不说话。' }
+      ],
+      batch: '挑名单里最近有事可发的人，一人最多一条；每条换一种心情、一种写法：日常、加班、晒娃晒猫、旅行、深夜一句话、只想给某个人看的心思……大多数只有文字，偶尔一条配图（大概三四条里有一条带图就够了）',
+      cmLine: '每条写上点赞的人和 0～4 条评论：只有认识发帖人的人才会来，有的热闹、有的冷清；共同好友会在评论里互相搭话，也会回复别人',
+      ph: { tx: '这一刻的想法…', img: '配图拍了什么（可不填），比如：加班到十点的工位' },
+      empty: '点右上角 ↻ 刷新，看看大家最近发了什么；也可以点相机自己发一条。'
     }
   };
-  var FD_ORDER = ['weibo', 'xhs', 'ins', 'forum', 'fan'];
+  var FD_ORDER = ['weibo', 'xhs', 'ins', 'forum', 'fan'];   // 桌面和作者 app 开关里的信息流；朋友圈（moments）不在这里，入口在聊天 app 里（mmEntryHtml）
   var FD_MAX = 40;              // 每个平台最多留几条帖子
   var FD_CM_MAX = 80;           // 每条帖子最多留几条评论
 
@@ -6556,7 +6589,35 @@
   var FD_DRAFT = {};            // 没发出去的草稿（发帖页 / 评论框），换屏不丢
   var FD_HOTOPEN = false;       // 热搜展开没有
   var FD_EPOCH = 0;             // 换聊天就 +1：生成回来对不上就丢掉，免得写进别的聊天
-  try { eventOn(tavern_events.CHAT_CHANGED, function () { FD_EPOCH++; FD_FAIL = {}; FD_DRAFT = {}; FD_SCROLL = {}; FD_JUMP = null; try { FD_ME_MEMO = {}; FD_ME_ED = null; } catch (e2) {} }); } catch (e) {}
+  var MM_CM = null;             // 朋友圈：底下评论框开着的话 {id:帖子id, to:回复谁（'' ＝直接评论）}
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { FD_EPOCH++; FD_FAIL = {}; FD_DRAFT = {}; FD_SCROLL = {}; FD_JUMP = null; MM_CM = null; try { FD_ME_MEMO = {}; FD_ME_ED = null; } catch (e2) {} }); } catch (e) {}
+
+  // ─── 朋友圈（moments）：名字跟着聊天软件走；只认通讯录里的人 ───
+  function mmSkin() { try { return typeof chatSkin === 'function' ? chatSkin() : 'wechat'; } catch (e) { return 'wechat'; } }
+  function mmName() { return mmSkin() === 'wechat' ? '朋友圈' : '动态'; }
+  // 名字 → 通讯录里那个人的本名；不是通讯录里的人（路人、群里才有的人、{{user}}自己）就是 ''。「后端-钟复生」这种带前缀的也认（和宿主 contactLoose 一样）
+  function mmWho(n, deep) {
+    n = fdStr(n); if (!n) return '';
+    var all = []; try { all = allContacts(); } catch (e) {}
+    for (var i = 0; i < all.length; i++) {
+      var c = all[i]; if (!c || !c.name) continue;
+      if (c.name === n || (c.aliases && c.aliases.indexOf(n) !== -1)) return c.name;
+    }
+    var m = deep ? null : n.match(/^.{1,8}?[-－—·|｜]\s*(.{1,16})$/);
+    return m ? mmWho(m[1].trim(), true) : '';
+  }
+  // 「周言、林溪 , 陆飞」→ ['周言','林溪','陆飞']：只留通讯录里的人，去掉发帖人自己和重复的，最多 12 个
+  function mmLikers(v, au) {
+    var out = [];
+    fdStr(v).split(/[、,，;；\s\/|｜]+/).forEach(function (x) {
+      var n = mmWho(fdName(x)); if (n && n !== au && out.indexOf(n) === -1 && out.length < 12) out.push(n);
+    });
+    return out;
+  }
+  // 一批评论只留通讯录里的人（名字换成本名）
+  function mmKeepCms(list) {
+    return (list || []).map(function (c) { var n = mmWho(c && c.au); return n ? { au: n, tx: c.tx } : null; }).filter(Boolean);
+  }
 
   // ─── 小工具 ───
   function fdHas(pid, f) { return FEED_APPS[pid].fields.indexOf(f) !== -1; }
@@ -6594,6 +6655,7 @@
       id: String(p.id), au: fdStr(p.au) || '?', me: !!p.me, ti: fdStr(p.ti), tx: fdStr(p.tx), img: fdStr(p.img),
       tags: Array.isArray(p.tags) ? p.tags.map(fdStr).filter(Boolean) : [], bd: fdStr(p.bd),
       t: fdStr(p.t), d: fdStr(p.d), lk: +p.lk || 0, cn: +p.cn || 0, liked: !!p.liked, wait: !!p.wait,
+      lks: Array.isArray(p.lks) ? p.lks.map(fdStr).filter(Boolean).slice(0, 30) : [],   // 朋友圈：点赞的人（别的平台没有这一项）
       cm: (Array.isArray(p.cm) ? p.cm : []).filter(function (c) { return c && typeof c === 'object'; }).map(function (c, i) {
         return { id: fdStr(c.id) || p.id + 'c' + i, au: fdStr(c.au) || '?', me: !!c.me, tx: fdStr(c.tx), t: fdStr(c.t), d: fdStr(c.d), wait: !!c.wait };
       })
@@ -6788,6 +6850,7 @@
         fdPostHead(cur, L.v); last = cur.tx ? 'tx' : 'post'; continue;
       }
       if (L.k === 'cm') { var c = fdSplitCm(L.v); if (c.tx) (cur ? cur.cm : out.cm).push(c); last = 'cm'; continue; }
+      if (L.k === 'lk' && opt.loose) { out.lk = (out.lk ? out.lk + '、' : '') + L.v; last = 'lk'; continue; }   // 发布 / 发评论时的「赞：名字、名字」（朋友圈）：不挂在哪条帖子上
       if (L.k) {
         // 漏了「帖：」直接从别的项开始，或者上一条已经写到评论了又冒出新的标题/正文 → 当成新的一条
         if (!cur || (cur[L.k] && L.k !== 'tags' && (last === 'cm' || L.k === 'ti' || L.k === 'bd'))) open();
@@ -6886,14 +6949,14 @@
     (out.posts || []).forEach(function (p) {
       if (!p) return;
       var q = { au: who(p.au), ti: fdClip(fdNone(p.ti), 40), tx: fdClip(fdNone(p.tx), 800),
-        img: fdClip(fdNone(fdStr(p.img).replace(/^(图|配图)\s*[:：]\s*/, '')), 80), tags: fdTagList(p.tags), bd: fdClip(fdNone(fdStr(p.bd).replace(/[【】\[\]]/g, '')), 8), lk: fdStr(p.lk).slice(0, 16), cm: cms(p.cm) };
+        img: fdClip(fdNone(fdStr(p.img).replace(/^(图|配图)\s*[:：]\s*/, '')), 80), tags: fdTagList(p.tags), bd: fdClip(fdNone(fdStr(p.bd).replace(/[【】\[\]]/g, '')), 8), lk: fdStr(p.lk).slice(0, 160), cm: cms(p.cm) };   // lk 放宽到 160：朋友圈的赞是一串人名（数字的照样只读前面的数）
       if (mine(q.au) || !(q.tx || q.ti || q.img)) return;
       var k = q.au + '|' + q.ti + '|' + q.tx; if (seenP[k]) return; seenP[k] = 1;
       posts.push(q);
     });
     var hot = [];
     (out.hot || []).forEach(function (h) { var t = fdClip(fdStr(h && h.t).replace(/^#+|#+$/g, ''), 24); if (t) hot.push({ t: t, h: fdClip(h.h, 8) }); });
-    return { posts: posts, hot: hot.slice(0, 8), cm: cms(out.cm) };
+    return { posts: posts, hot: hot.slice(0, 8), cm: cms(out.cm), lk: fdStr(out.lk).slice(0, 300) };
   }
   // 总入口：什么都可能来，永远返回 {posts, hot, cm}，不抛错
   function fdParse(raw, opt) {
@@ -6944,8 +7007,20 @@
   }
   function fdBuild(pid, list) {
     var now = hhmm(), day = fdToday(), offs = [0, 3, 9, 17, 28, 44, 63, 85, 110, 140];
+    // 朋友圈：发帖人不是通讯录里的人整条不要；评论、点赞也只留通讯录里的人（名字换成本名）；赞不是数字，是人名
+    if (FEED_APPS[pid].circle) list = list.map(function (r) {
+      var au = mmWho(r.au); if (!au) return null;
+      return { au: au, ti: '', tx: [r.ti, r.tx].filter(Boolean).join('\n'), img: r.img, tags: [], bd: '', lk: '', lks: mmLikers(r.lk, au), cm: mmKeepCms(r.cm) };
+    }).filter(Boolean);
     return list.slice(0, 10).map(function (r, i) {
       var id = fdId('p') + i, back = offs[i] || 0;
+      if (r.lks) {                                                         // 朋友圈：赞是人名，没有赞数、没有路人
+        var step0 = Math.max(1, Math.round(back / 4));
+        var q = { id: id, au: r.au, ti: '', tx: r.tx, img: r.img, tags: [], bd: '', t: fdMinus(now, back), d: day, lk: 0, lks: r.lks, cm: [] };
+        if (!q.tx && !q.img) return null;
+        q.cm = r.cm.slice(0, 6).map(function (c, k) { return { id: id + 'c' + k, au: c.au, tx: c.tx, t: fdMinus(now, Math.max(0, back - (k + 1) * step0)), d: day }; });
+        return q;
+      }
       var p = { id: id, au: r.au || fdAnon(pid, id), ti: r.ti, tx: r.tx, img: fdHas(pid, '图') ? r.img : '', tags: fdHas(pid, '签') ? r.tags : [],
         bd: '', t: fdMinus(now, back), d: day, lk: 0, cm: [] };
       if (!fdHas(pid, '题') && p.ti) { p.tx = p.ti + (p.tx ? '\n' + p.tx : ''); p.ti = ''; }
@@ -6969,20 +7044,25 @@
   }
 
   // ══════ 提示词 ══════
-  async function fdPeopleLines(ctx, must) {
-    var picked = [], seen = {};
-    function add(c) { if (!c || !c.name || seen[c.name] || picked.length >= 6) return; seen[c.name] = 1; picked.push(c); }
-    (must || []).forEach(function (n) { if (n) add(contactByName(n)); });
+  // circle（朋友圈）：只从通讯录里挑（群里才有的人不算），带人设的最多 8 个；剩下的人只列名字和关系，让模型知道名单上还有谁
+  async function fdPeopleLines(ctx, must, circle) {
+    var picked = [], seen = {}, cap = circle ? 8 : 6;
+    function add(c) { if (!c || !c.name || seen[c.name] || picked.length >= cap) return; seen[c.name] = 1; picked.push(c); }
+    (must || []).forEach(function (n) { if (n) add(circle ? (mmWho(n) ? contactByName(mmWho(n)) : null) : contactByName(n)); });
     allContacts().forEach(function (c) {
       if (ctx && [c.name].concat(c.aliases || []).some(function (x) { return x && ctx.indexOf(x) !== -1; })) add(c);
     });
-    fdShuffle(CONTACTS.slice()).forEach(add);
+    fdShuffle((circle ? allContacts() : CONTACTS).slice()).forEach(add);
     var out = [];
     for (var i = 0; i < picked.length; i++) {
       var c = picked[i], per = '';
       try { per = await personaOf(c); } catch (e) {}
       per = fdOneLine(per || c.voice || '', 200);
       out.push('· ' + c.name + (c.relation ? '（' + c.relation + '）' : '') + '：' + (per || '照这个人在剧情里的样子写'));
+    }
+    if (circle) {
+      var rest = allContacts().filter(function (c) { return c && c.name && !seen[c.name]; }).slice(0, 40);
+      if (rest.length) out.push('· 名单上还有：' + rest.map(function (c) { return c.name + (c.relation ? '（' + c.relation + '）' : ''); }).join('、') + '（照这些人在剧情里的样子写）');
     }
     return out;
   }
@@ -7014,6 +7094,21 @@
   }
   function fdPromptHead(pid, task, people, ctx, cmOnly) {
     var a = FEED_APPS[pid], w = fdWay(pid);
+    // 朋友圈：熟人圈，没有路人那几行；名单就是全部的人
+    if (a.circle) return task + '\n\n' +
+      '【' + a.name + '】' + w.scene + '\n' +
+      '【这里都是谁】' + a.who + '\n' +
+      '【这里会碰到的】' + a.crowd + '（这些只是举几个例子，不用从里面挑；照名单上每个人自己的生活、处境和最近发生的事来写）\n' +
+      (cmOnly ? '' : '【' + a.postWord + '怎么写】' + w.post + '\n') +
+      '【' + a.cmWord + '怎么写】' + w.comment + '\n' +
+      '【现在】剧情里的' + storyDateStr() + ' ' + hhmm() + '\n\n' +
+      '【通讯录里的人（只有这些人会出现；各用各的口吻，名字照写）】\n' + (people.length ? people.join('\n') : '（通讯录是空的）') + '\n\n' +
+      OMNI_RULES('每个人') +
+      '- 发' + a.postWord + '、点赞、评论的只能是上面名单里的人，名字一字不差；名单以外的人一个都不写（没有路人、网友、博主、网红）\n' +
+      '- 每个人发不发、发什么、写给谁看，照这个人的性格、处境和最近发生的事想；不爱发' + a.postWord + '的人只点赞，或者干脆不出现\n' +
+      '- 点赞、评论的人得认识发帖人；彼此认识的人才会在评论区互相搭话\n' +
+      '- 写到{{user}}时，只写这个人亲眼见过或听说过的\n\n' +
+      (ctx ? '【主线剧情（最近发生的事——背景参考；内容可以从这里自然长出来，也可以是各人自己的日常）】\n' + ctx + '\n\n' : '');
     return task + '\n\n' +
       (a.idol ? fdIdolLine() : '') +
       '【' + a.name + '】' + (a.base || '') + w.scene + '\n' +
@@ -7042,9 +7137,16 @@
     return L.join('\n');
   }
   function fdCmText(list, pid) { return list.slice(-16).map(function (c) { return (c.me ? fdMeWho(pid) : c.au) + '：' + c.tx; }).join('\n') || '（还没有）'; }
-  function fdFormat(pid, posts) {
+  function fdFormat(pid, posts, likes) {
     var a = FEED_APPS[pid];
     var L = ['【输出格式】每项单独一行，行首是标记字和冒号，照下面的样子写' + (posts ? '，两条' + a.postWord + '之间空一行' : '') + '；只输出这些行。'];
+    if (a.circle) {                                                          // 朋友圈：赞是人名；评论可以回复别人
+      if (posts) L.push('帖：发帖人（名单上的名字）', '文：正文（可以写好几行）', '图：照片里拍了什么，一句话' + (a.imgHint || ''),
+        '赞：点赞的人，名字用、隔开（没人赞就不写这一行）');
+      else if (likes) L.push('赞：来点赞的人，名字用、隔开（没人赞就不写这一行）');
+      L.push((posts ? '评：评论人｜' : '评：名字｜') + a.cmWord + '内容', (posts ? '评：评论人' : '评：名字') + ' 回复 某某｜' + a.cmWord + '内容');
+      return L.join('\n');
+    }
     if (posts) {
       if (a.hot) L.push('热搜：话题｜热度（如 248万）');
       L.push('帖：发帖人');
@@ -7062,22 +7164,24 @@
   }
   async function fdFeedPrompt(pid) {
     _fdWay++;
-    var a = FEED_APPS[pid], ctx = mainContext(), people = await fdPeopleLines(ctx, []);
+    var a = FEED_APPS[pid], ctx = mainContext(), people = await fdPeopleLines(ctx, [], a.circle);
     var seen = fdData(pid).posts.slice(0, 8).map(function (p) { return '- ' + (p.me ? fdMeWho(pid) : p.au) + '：' + fdOneLine(p.ti || p.tx || p.img, 30); });
     return fdPromptHead(pid, '你在写这部小说里，{{user}}手机上的「' + a.name + '」刷出来的新内容。', people, ctx) +
       (seen.length ? '【之前刷到过的（这次写新的话题、新的人）】\n' + seen.join('\n') + '\n\n' : '') +
       '【这次要写】\n' +
       (a.hot ? '- ' + a.hotHint + '\n' : '') +
-      '- ' + a.n + ' 条新' + a.postWord + '：要好玩、要杂，每条换一种人、一种心情、一种写法，挑上一次没出现过的；带时下的梗和网络热话，反应可以夸张，好笑的、心酸的、离谱的都有，偶尔有刺耳的\n' +
+      '- ' + a.n + ' 条新' + a.postWord + '：' + (a.batch || '要好玩、要杂，每条换一种人、一种心情、一种写法，挑上一次没出现过的；带时下的梗和网络热话，反应可以夸张，好笑的、心酸的、离谱的都有，偶尔有刺耳的') + '\n' +
       (a.idol ? fdIdolCameo() : '') +
-      '- 每条下面 2～3 条' + a.cmWord + (a.cmMix ? '，' + a.cmMix : '') + '\n' +
+      '- ' + (a.cmLine || '每条下面 2～3 条' + a.cmWord + (a.cmMix ? '，' + a.cmMix : '')) + '\n' +
       '- {{user}}自己的' + a.postWord + '和' + a.cmWord + '由{{user}}自己发，这里写别人的\n\n' +
       fdFormat(pid, true);
   }
   async function fdReplyPrompt(pid, post, mine) {
     var a = FEED_APPS[pid], ctx = mainContext();
-    var people = await fdPeopleLines(ctx, [post.me ? '' : post.au].concat(post.cm.map(function (c) { return c.me ? '' : c.au; })));
-    var who = post.me ? '看到的熟人和路人来接话' : '发帖的' + post.au + '多半会回{{user}}，别的人也可以插一句';
+    var people = await fdPeopleLines(ctx, [post.me ? '' : post.au].concat(post.cm.map(function (c) { return c.me ? '' : c.au; })), a.circle);
+    var who = post.me ? '看到的' + (a.circle ? '朋友' : '熟人和路人') + '来接话' : '发帖的' + post.au + '多半会回{{user}}，别的人也可以插一句';
+    var to = a.circle ? /^回复\s*@?([^：:]{1,16})[：:]/.exec(mine.tx) : null;           // 朋友圈：{{user}}回复的是评论区里的某个人，那个人多半会回
+    if (to && mmWho(to[1])) who = to[1] + '多半会回{{user}}' + (post.me ? '，别的朋友也可以插一句' : '，发帖的' + post.au + '和别的朋友也可以插一句');
     return fdPromptHead(pid, '你在写{{user}}手机上「' + a.name + '」里，一条' + a.postWord + '下面的新回复。', people, ctx, true) +
       '【这条' + a.postWord + '】\n' + fdPostText(post, pid) + '\n\n' +
       '【' + a.cmWord + '区（按先后）】\n' + fdCmText(post.cm, pid) + '\n\n' +
@@ -7088,13 +7192,14 @@
   }
   async function fdReactPrompt(pid, post) {
     var a = FEED_APPS[pid], ctx = mainContext();
-    var people = await fdPeopleLines(ctx, post.cm.map(function (c) { return c.me ? '' : c.au; }));
-    return fdPromptHead(pid, '你在写{{user}}刚在「' + a.name + '」发的' + a.postWord + '下面的' + a.cmWord + '。', people, ctx, true) +
+    var people = await fdPeopleLines(ctx, post.cm.map(function (c) { return c.me ? '' : c.au; }), a.circle);
+    return fdPromptHead(pid, '你在写{{user}}刚在「' + a.name + '」发的' + a.postWord + '下面的' + (a.circle ? '赞和' : '') + a.cmWord + '。', people, ctx, true) +
       '【{{user}}的' + a.postWord + '】\n' + fdPostText(post, pid) + '\n\n' +
       (post.cm.length ? '【已有的' + a.cmWord + '】\n' + fdCmText(post.cm, pid) + '\n\n' : '') +
       '【这次要写】\n' +
-      '- 3～6 条' + a.cmWord + '：' + (a.cmMix || '熟人和路人都可以来') + '，各有各的口吻，接住' + a.postWord + '里说的事\n\n' +
-      fdFormat(pid, false);
+      (a.circle ? '- 谁来点赞，再写 2～5 条' + a.cmWord + '：' + a.cmMix + '，各有各的口吻，接住' + a.postWord + '里说的事；彼此认识的人会在评论里互相搭话、回复别人\n\n'
+        : '- 3～6 条' + a.cmWord + '：' + (a.cmMix || '熟人和路人都可以来') + '，各有各的口吻，接住' + a.postWord + '里说的事\n\n') +
+      fdFormat(pid, false, a.circle);
   }
 
   // ══════ 调模型：只在玩家点了才跑；忙着/没成都摆在屏幕上，带「再试一次」 ══════
@@ -7128,13 +7233,18 @@
   }
   function fdRefresh(pid) {
     var a = FEED_APPS[pid], ep = FD_EPOCH;
+    if (a.circle && !allContacts().length) { FD_FAIL[pid] = '通讯录里还没有人：先加几个联系人，' + a.name + '里才有人发。'; fdRedraw(); return Promise.resolve(); }   // 朋友圈只有通讯录里的人：一个人都没有就不白花一次请求
     return fdRun(pid, 'refresh', async function () {
       // watch：「围观的角色」顺便在末尾说一两句（宿主 §8c）；那一块在交回来之前就剪掉了，fdParse 拿到的和以前一样
       var raw = await phoneGenerate(await fdFeedPrompt(pid), { raw: true, watch: true, watchFrom: '刷' + a.name, feature: a.name + ' · 刷新', app: pid });
       if (ep !== FD_EPOCH) return '';
       if (!raw) return '这次没刷出来：AI 没有回话（多半是网络或接口的问题）。';
       var got = fdParse(raw, { skip: fdSkip(pid) }), posts = fdBuild(pid, got.posts);
-      if (!posts.length) { console.log('[手机·' + a.name + '] 没读出帖子，模型原文：\n' + raw); return '这次没刷出来：AI 回了话，但没读出' + a.postWord + '。再试一次通常就好。'; }
+      if (!posts.length) {
+        console.log('[手机·' + a.name + '] 没读出帖子，模型原文：\n' + raw);
+        if (a.circle && got.posts.length) return '这次没刷出来：AI 写的人都不在通讯录里（' + a.name + '只收通讯录里的人）。再试一次通常就好。';
+        return '这次没刷出来：AI 回了话，但没读出' + a.postWord + '。再试一次通常就好。';
+      }
       await fdSave(pid, function (f) {
         f.posts = posts.concat(f.posts);
         if (a.hot && got.hot.length >= 3) f.hot = got.hot.slice(0, 8);
@@ -7154,13 +7264,18 @@
       var raw = await phoneGenerate(await fdReactPrompt(pid, post), { raw: true, feature: ((FEED_APPS[pid] || {}).name || '动态') + ' · 评论', app: pid });
       if (ep !== FD_EPOCH) return '';
       if (!raw) return a.cmWord + '没刷出来：AI 没有回话（多半是网络或接口的问题）。';
-      var list = fdLoose(fdParse(raw, { loose: true, skip: fdSkip(pid) })).slice(0, 6);
-      if (!list.length) { console.log('[手机·' + a.name + '] 没读出评论，模型原文：\n' + raw); return a.cmWord + '没刷出来：AI 回了话，但没读出' + a.cmWord + '。再试一次通常就好。'; }
+      var got = fdParse(raw, { loose: true, skip: fdSkip(pid) }), list = fdLoose(got).slice(0, 6), lks = [];
+      if (a.circle) {                                                      // 朋友圈：只收通讯录里的人；赞是人名（「赞：」那一行，模型写成帖子时挂在帖子上的也认）
+        list = mmKeepCms(fdLoose(got)).slice(0, 6);
+        lks = mmLikers([got.lk].concat(got.posts.map(function (q) { return q.lk; })).join('、'), '');
+      }
+      if (!list.length && !lks.length) { console.log('[手机·' + a.name + '] 没读出评论，模型原文：\n' + raw); return a.cmWord + '没刷出来：AI 回了话，但没读出' + a.cmWord + '。再试一次通常就好。'; }
       var add = fdMkCms(pid, postId, list);
       await fdSave(pid, function (f) {
         var p = fdPostIn(f, postId); if (!p) return;
         p.cm = p.cm.concat(add).slice(-FD_CM_MAX); delete p.wait;
-        if (!p.lk) p.lk = fdLog(postId, 'me', 3, 40) + add.length;
+        if (a.circle) { var had = Array.isArray(p.lks) ? p.lks : []; p.lks = had.concat(lks.filter(function (n) { return had.indexOf(n) === -1; })).slice(0, 30); }
+        else if (!p.lk) p.lk = fdLog(postId, 'me', 3, 40) + add.length;
       });
       FD_JUMP = { key: key, to: 'bottom', at: Date.now() };
       return '';
@@ -7175,7 +7290,8 @@
       var raw = await phoneGenerate(await fdReplyPrompt(pid, post, mine), { raw: true, feature: ((FEED_APPS[pid] || {}).name || '动态') + ' · 回复', app: pid });
       if (ep !== FD_EPOCH) return '';
       if (!raw) return '回复没来：AI 没有回话（多半是网络或接口的问题）。';
-      var list = fdLoose(fdParse(raw, { loose: true, skip: fdSkip(pid) })).slice(0, 3);
+      var list = fdLoose(fdParse(raw, { loose: true, skip: fdSkip(pid) }));
+      list = (a.circle ? mmKeepCms(list) : list).slice(0, 3);             // 朋友圈：只收通讯录里的人
       if (!list.length) { console.log('[手机·' + a.name + '] 没读出回复，模型原文：\n' + raw); return '回复没来：AI 回了话，但没读出回复。再试一次通常就好。'; }
       var add = fdMkCms(pid, postId, list);
       await fdSave(pid, function (f) {
@@ -7241,7 +7357,8 @@
     fdSave(pid, function (f) { f.posts.unshift(post); }).then(function () {
       fdBoardPost(pid, post, '{{user}}', '');           // 宿主的小黑板（§8k）：{{user}}自己发的也记
       FD_SCROLL[pid] = 0;
-      showScreen('feedpost', pid + ':' + id);
+      if (a.circle) { FD_JUMP = { key: pid, to: 'top', at: Date.now() }; showScreen('feed', pid); }   // 朋友圈没有详情页：回到列表，新的这条在最上面
+      else showScreen('feedpost', pid + ':' + id);
       return fdAskReactions(pid, id);
     });
   }
@@ -7530,9 +7647,148 @@
     fan: function (pid, p) { return fdFanCard(pid, p, true) + fdFanCms(pid, p); }
   };
 
+  // ─── 朋友圈（moments，12-07）：封面 + 右下角{{user}}的头像和名字；每条 头像 / 名字 / 正文 / 图 / 时间 / ··（赞、评论）/ 浅灰框（♡ 赞的人、评论） ───
+  //   三种聊天软件共用一套样子，颜色和头像形状跟着各自的聊天软件（.fd-mmk-wechat / whatsapp / line）；没有详情页，评论框在列表底下（MM_CM）
+  //   入口在聊天 app 的会话列表页头上（宿主 renderHome 调 mmEntryHtml），‹ 回会话列表
+  var MM_SV = '<svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">';
+  var MM_IC = {
+    wechat: MM_SV + '<circle cx="12" cy="12" r="9"/><path d="M13.9 8.7l4.7 8.1M10.1 8.7h9.4M8.2 12l4.7-8.1M10.1 15.3 5.4 7.2M13.9 15.3H4.5M15.8 12l-4.7 8.1"/></g></svg>',
+    whatsapp: MM_SV + '<circle cx="12" cy="12" r="9" stroke-dasharray="4.4 2.6"/><circle cx="12" cy="12" r="4.4" fill="currentColor" stroke="none"/></g></svg>',
+    line: MM_SV + '<circle cx="12" cy="12" r="9"/><path d="M12 7.4V12l3.2 2"/></g></svg>',
+    cam: MM_SV + '<path d="M4 9a2 2 0 0 1 2-2h2.1l1.5-2.2h4.8L15.9 7H18a2 2 0 0 1 2 2v8.2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.9" r="3.4"/></g></svg>',
+    dots: '<svg viewBox="0 0 20 8" width="15" height="6" aria-hidden="true"><circle cx="5" cy="4" r="2.1" fill="currentColor"/><circle cx="15" cy="4" r="2.1" fill="currentColor"/></svg>'
+  };
+  // 会话列表页头上的入口（宿主 renderHome 放在通讯录前面，点了 showScreen('feed', 'moments')）
+  function mmEntryHtml() {
+    var nm = mmName();
+    return '<div class="tk-gear tk-mm-go" id="' + NS + '-mm" role="button" tabindex="0" title="' + nm + '" aria-label="' + nm + '">' + (MM_IC[mmSkin()] || MM_IC.wechat) + '<span>' + nm + '</span></div>';
+  }
+  // 页头挤不下（窄屏 + 钱包开着）：标题被截了才动——先收起「N 个聊天」，还挤就只留图标；放得下的地方样子不变
+  function mmFitNav(nav) {
+    var h2 = nav ? nav.querySelector('h2') : null; if (!h2 || !h2.clientWidth) return;
+    var cut = function () { return h2.scrollWidth > h2.clientWidth + 1; };
+    var sm = nav.querySelector('small'); if (sm && cut()) sm.style.display = 'none';
+    var lb = nav.querySelector('.tk-mm-go span'); if (lb && cut()) { lb.style.display = 'none'; lb.parentNode.classList.add('ico'); }
+  }
+  function fdAppCls(pid) { return 'fd-app fd-' + pid + (FEED_APPS[pid] && FEED_APPS[pid].circle ? ' fd-mmk-' + mmSkin() : ''); }
+  // 封面：这张卡的壁纸（没设就是卡的封面）；都没有就是一块渐变
+  function mmCover() {
+    var u = '';
+    try { var ws = typeof wallSources === 'function' ? wallSources() : []; u = ws && ws[0] ? ws[0] : ''; } catch (e) {}
+    if (!u) { try { u = typeof coverPath === 'function' ? safeUrl(coverPath()) : ''; } catch (e2) {} }
+    return u;
+  }
+  // {{user}}的头像：酒馆里你那一楼的头像（和微信聊天页里自己的小头像同一张）；拿不到就是名字的第一个字
+  function mmMeAv(cls) {
+    var me = fdMe('moments'), u = '';
+    if (!me.av) { try { u = typeof meAvatarUrl === 'function' ? meAvatarUrl() : ''; } catch (e) {} }
+    return fdMeAv(me.nm, me.av || u, cls);
+  }
+  // 「回复 某某：内容」→ 名字后面接「回复 某某：」；别的就是「：内容」
+  function mmCmBody(tx) {
+    var m = /^回复\s*@?([^：:]{1,16})[：:]\s*([\s\S]*)$/.exec(tx || '');
+    return m ? ' 回复 <b class="fd-mmnm">' + esc(m[1]) + '</b>：' + fdRich('moments', m[2]) : '：' + fdRich('moments', tx);
+  }
+  function mmState(text, kind, id, btn) {
+    return '<div class="fd-state fd-mmst ' + kind + '">' + (kind === 'busy' ? '<i class="fd-spin"></i>' : '') + '<span>' + esc(text) + '</span>' +
+      (btn ? '<button class="fd-btn" data-fd="' + (id ? 'mretry' : 'retry') + '" data-id="' + esc(id || '') + '">' + esc(btn) + '</button>' : '') + '</div>';
+  }
+  function mmPost(pid, p) {
+    var key = pid + ':' + p.id, busy = !!(FD_JOB && FD_JOB.key === key), fail = FD_FAIL[key], waitCm = fdWaitCm(p);
+    var likers = p.lks.slice(); if (p.liked) likers.push(fdMe(pid).nm);
+    var box = '';
+    if (likers.length) box += '<div class="fd-mmlk">' + FD_IC.heart + '<span>' + likers.map(function (n) { return '<b class="fd-mmnm">' + esc(n) + '</b>'; }).join('，') + '</span></div>';
+    if (p.cm.length) box += '<div class="fd-mmcs">' + p.cm.map(function (c) {
+      var who = fdAu(pid, c);
+      return '<div class="fd-mmc"' + (c.me ? '' : ' data-fd="mcm" data-id="' + esc(p.id) + '" data-to="' + esc(who) + '"') + '><b class="fd-mmnm">' + esc(who) + '</b>' + mmCmBody(c.tx) + '</div>';
+    }).join('') + '</div>';
+    var st = '';
+    if (busy) st = mmState(FD_JOB.what === 'react' ? '朋友们正在赶来…' : '正在等回复…', 'busy');
+    else if (fail) st = mmState(fail, 'bad', p.id, '再试一次');
+    else if (p.wait) st = mmState('还没有人来看。', 'wait', p.id, '叫大家来看看');
+    else if (waitCm) st = mmState('你的评论还没人回。', 'wait', p.id, '叫人回复');
+    return '<div class="fd-mm' + (MM_CM && MM_CM.id === p.id ? ' cmon' : '') + '" data-pid="' + esc(p.id) + '">' + (p.me ? mmMeAv('mm') : fdAv(p.au, false, 'mm', pid)) +
+      '<div class="fd-mmb"><div class="fd-mmn fd-mmnm">' + esc(fdAu(pid, p)) + '</div>' +
+      (p.tx ? '<div class="fd-mmt">' + fdRich(pid, p.tx) + '</div>' : '') +
+      (p.img ? fdPicImg(pid, p, 'mm', true) : '') +
+      '<div class="fd-mmf"><span class="fd-tm">' + esc(fdWhen(p)) + '</span>' +
+        '<div class="fd-mmpop" data-id="' + esc(p.id) + '"><span data-fd="mlike" data-id="' + esc(p.id) + '">' + FD_IC.heart + (p.liked ? '取消' : '赞') + '</span><i></i>' +
+          '<span data-fd="mcm" data-id="' + esc(p.id) + '" data-to="">' + FD_IC.cm + '评论</span></div>' +
+        '<span class="fd-mmdots" data-fd="mmenu" data-id="' + esc(p.id) + '" role="button" aria-label="赞 / 评论">' + MM_IC.dots + '</span></div>' +
+      (box ? '<div class="fd-mmbox">' + box + '</div>' : '') + st + '</div></div>';
+  }
+  function mmScreen(pid) {
+    var a = FEED_APPS[pid], f = fdData(pid), busy = !!(FD_JOB && FD_JOB.key === pid), fail = FD_FAIL[pid], cv = mmCover();
+    if (MM_CM && !fdFind(pid, MM_CM.id)) MM_CM = null;
+    var h = '<div class="' + fdAppCls(pid) + '">' +
+      '<div class="tk-nav"><div class="tk-back" data-fd="home">‹</div><h2>' + esc(a.name) + '</h2>' +
+        '<div class="tk-gear fd-nb fd-mmcam" data-fd="new" title="发' + esc(a.postWord) + '" aria-label="发' + esc(a.postWord) + '">' + MM_IC.cam + '</div>' +
+        '<div class="tk-gear fd-nb' + (busy ? ' on' : '') + '" data-fd="refresh" title="刷新" aria-label="刷新">↻</div></div>' +
+      '<div class="fd-wrap fd-mmwrap" id="' + NS + '-fd-wrap"><div class="fd-mmsheet">' +
+        '<div class="fd-mmtop"><div class="fd-mmcv"' + (cv ? ' style="background-image:url(\'' + cv + '\')"' : '') + '></div>' +
+          '<div class="fd-mmme"><b>' + esc(fdMe(pid).nm) + '</b>' + mmMeAv('mmbig') + '</div></div>';
+    if (busy) h += mmState('正在刷新' + a.name + '…', 'busy');
+    else if (fail) h += mmState(fail, 'bad', '', '再试一次');
+    if (f.posts.length) h += '<div class="fd-mmlist">' + f.posts.map(function (p) { return mmPost(pid, p); }).join('') + '</div>';
+    else if (!busy && !fail) h += '<div class="fd-mmempty"><b>' + esc(a.name) + '还空着</b><p>' + esc(a.empty) + '</p><button class="fd-btn" data-fd="refresh">刷新看看</button></div>';
+    h += '</div></div>';
+    if (MM_CM) h += '<div class="fd-bar fd-mmbar"><input id="' + NS + '-fd-in" placeholder="' + esc(MM_CM.to ? '回复' + MM_CM.to + '：' : a.say) + '" maxlength="280" autocomplete="off" name="tk-fd-cm">' +
+      '<button class="fd-go" data-fd="msend"' + (FD_JOB ? ' disabled' : '') + '>' + (FD_JOB ? '稍等' : '发送') + '</button></div>';
+    h += '</div>';
+    body().innerHTML = h;
+    fdBind(pid, '');
+    var inp = $('fd-in');
+    if (inp && MM_CM) {
+      var dk = 'c:' + pid + ':' + MM_CM.id;
+      inp.value = FD_DRAFT[dk] || '';
+      inp.addEventListener('input', function () { FD_DRAFT[dk] = inp.value; });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); mmSend(pid); }
+      });
+    }
+    fdPlaceScroll(pid, pid);
+  }
+  // ·· 点开 / 收起「赞 | 评论」那一小条；点别处收起（fdBind 里 mmTap）
+  function mmMenu(el) { var pop = el.parentNode ? el.parentNode.querySelector('.fd-mmpop') : null; if (pop) pop.classList.toggle('open'); }
+  function mmTap(root, e, t) {
+    root.querySelectorAll('.fd-mmpop.open').forEach(function (p) {
+      if (!t || t.getAttribute('data-fd') !== 'mmenu' || t.getAttribute('data-id') !== p.getAttribute('data-id')) p.classList.remove('open');
+    });
+    if (!t && MM_CM && !(e.target.closest && e.target.closest('.fd-mmbar'))) { MM_CM = null; fdRedraw(); return true; }   // 评论框开着、点了别处：收起（打了一半的字留在草稿里）
+    return false;
+  }
+  // 点赞不调模型：存了就重画（赞的人那一行跟着变）
+  function mmLike(pid, id) {
+    return Promise.resolve(fdSave(pid, function (f) { var p = fdPostIn(f, id); if (p) { if (p.liked) delete p.liked; else p.liked = true; } })).then(fdRedraw, fdRedraw);
+  }
+  // 打开底下的评论框：to ＝ 回复谁（点了别人的评论）；'' ＝直接评论
+  function mmOpenCm(pid, id, to) {
+    if (to && to === fdMe(pid).nm) to = '';
+    MM_CM = { id: id, to: to || '' };
+    fdRedraw();
+    var w = $('fd-wrap'), row = body() ? body().querySelector('.fd-mm.cmon') : null, inp = $('fd-in');
+    if (w && row) { var wr = w.getBoundingClientRect(), rr = row.getBoundingClientRect(); if (rr.bottom > wr.bottom) w.scrollTop += rr.bottom - wr.bottom + 8; }
+    if (inp) { try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); } }
+  }
+  // 发送：回复某人的写成「回复 某某：…」（和模型写的回复一个样子），然后照引擎原来的发评论走（一次请求）
+  function mmSend(pid) {
+    var inp = $('fd-in'); if (!inp || !MM_CM || FD_JOB) return;
+    var v = inp.value.trim(); if (!v) { inp.focus(); return; }
+    var id = MM_CM.id, to = MM_CM.to;
+    inp.value = (to ? '回复 ' + to + '：' : '') + v;
+    MM_CM = null;
+    fdSendComment(pid, id);
+  }
+
   // ─── 点击：整屏一个监听，看 data-fd ───
   function fdAct(pid, postId, act, id, el) {
     if (act === 'desk') showScreen('desk');
+    else if (act === 'home') showScreen('home');                        // 朋友圈：‹ 回聊天 app 的会话列表
+    else if (act === 'mmenu') mmMenu(el);                               // 朋友圈：··（赞 | 评论）/ 赞 / 评论框 / 发送 / 某一条的重试
+    else if (act === 'mlike') mmLike(pid, id);
+    else if (act === 'mcm') mmOpenCm(pid, id, el.getAttribute('data-to') || '');
+    else if (act === 'msend') mmSend(pid);
+    else if (act === 'mretry') fdRetry(pid, id);
     else if (act === 'feed') showScreen('feed', pid);
     else if (act === 'new') showScreen('feednew', pid);
     else if (act === 'me') showScreen('feedme', pid);                  // 12-03：我的名片
@@ -7561,7 +7817,9 @@
     var root = body().querySelector('.fd-app'); if (!root) return;
     root.addEventListener('click', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('[data-fd]') : null;
-      if (!t || !root.contains(t)) return;
+      if (t && !root.contains(t)) t = null;
+      if (FEED_APPS[pid] && FEED_APPS[pid].circle && mmTap(root, e, t)) return;   // 朋友圈：点别处收起 ·· 和评论框
+      if (!t) return;
       if (t.disabled) return;
       fdAct(pid, postId, t.getAttribute('data-fd'), t.getAttribute('data-id') || '', t);
     });
@@ -7583,6 +7841,7 @@
   // ══════ 三个屏：列表 feed(pid) / 帖子 feedpost('pid:帖子id') / 发帖 feednew(pid) ══════
   registerScreen('feed', function (pid) {
     var a = FEED_APPS[pid]; if (!a) { showScreen('desk'); return; }
+    if (a.circle) { mmScreen(pid); return; }                           // 朋友圈：自己那一套样子
     var f = fdData(pid), busy = !!(FD_JOB && FD_JOB.key === pid), fail = FD_FAIL[pid];
     var h = '<div class="fd-app fd-' + pid + '">' +
       fdNav(a.name, 'desk', fdMeBtn(pid) + '<div class="tk-gear fd-nb" data-fd="new" title="发' + a.postWord + '">✎</div>' +
@@ -7605,6 +7864,7 @@
   registerScreen('feedpost', function (key) {
     var k = String(key || ''), cut = k.indexOf(':'), pid = k.slice(0, cut), postId = k.slice(cut + 1);
     var a = FEED_APPS[pid]; if (!a) { showScreen('desk'); return; }
+    if (a.circle) { showScreen('feed', pid); return; }                 // 朋友圈没有详情页
     var p = fdFind(pid, postId); if (!p) { showScreen('feed', pid); return; }
     var busy = !!(FD_JOB && FD_JOB.key === k), fail = FD_FAIL[k], waitCm = fdWaitCm(p);
     var h = '<div class="fd-app fd-' + pid + '">' + fdNav(a.detail, 'feed') + '<div class="fd-wrap" id="' + NS + '-fd-wrap">' + FD_VIEW[pid](pid, p);
@@ -7630,14 +7890,14 @@
   registerScreen('feednew', function (pid) {
     var a = FEED_APPS[pid]; if (!a) { showScreen('desk'); return; }
     var d = FD_DRAFT[pid] || {}, ph = a.ph || {};
-    var h = '<div class="fd-app fd-' + pid + '">' + fdNav('发' + a.postWord, 'feed') + '<div class="fd-wrap" id="' + NS + '-fd-wrap"><div class="fd-card fd-form">';
+    var h = '<div class="' + fdAppCls(pid) + '">' + fdNav('发' + a.postWord, 'feed') + '<div class="fd-wrap" id="' + NS + '-fd-wrap"><div class="fd-card fd-form">';
     if (fdHas(pid, '版')) h += '<label>板块</label><div class="tk-pills" id="' + NS + '-fd-bd">' + (a.boards || []).map(function (b, i) {
       return '<span class="tk-pill' + ((d.bd ? d.bd === b : i === 0) ? ' on' : '') + '" data-fd="bd" data-v="' + esc(b) + '">' + esc(b) + '</span>';
     }).join('') + '</div>';
     if (fdHas(pid, '题')) h += '<label>标题</label><input id="' + NS + '-fd-ti" maxlength="40" autocomplete="off" name="tk-fd-ti" placeholder="' + esc(ph.ti || '') + '" value="' + esc(d.ti || '') + '">';
     h += '<label>' + (pid === 'ins' ? '配文' : '正文') + '</label><textarea id="' + NS + '-fd-tx" maxlength="800" autocomplete="off" name="tk-fd-tx" placeholder="' + esc(ph.tx || '') + '">' + esc(d.tx || '') + '</textarea>';
     if (fdHas(pid, '图')) h += '<label>配图' + (a.img === 'always' ? '' : '（可不填）') + '</label><input id="' + NS + '-fd-img" maxlength="80" autocomplete="off" name="tk-fd-img" placeholder="' + esc(ph.img || '写一句照片里拍了什么') + '" value="' + esc(d.img || '') + '">';
-    h += '<p class="fd-tip">' + (fdHas(pid, '图') ? '配图不用真图片：写一句画面描述，手机会做成一张图卡。' : '') + '发出去后大家会来' + a.cmWord + '（消耗 1 次回复）。</p>' +
+    h += '<p class="fd-tip">' + (fdHas(pid, '图') ? '配图不用真图片：写一句画面描述，手机会做成一张图卡。' : '') + (a.circle ? '发出去后通讯录里的朋友会来点赞、' : '发出去后大家会来') + a.cmWord + '（消耗 1 次回复）。</p>' +
       '<div class="tk-btns"><button class="tk-btn pri fd-pub" data-fd="publish">发布</button></div><div class="tk-note" id="' + NS + '-fd-note"></div></div></div></div>';
     body().innerHTML = h;
     fdBind(pid, '');
@@ -7897,6 +8157,66 @@
     P + ' .fd-form .fd-pub{background:var(--fd-acc);border-color:transparent}'
   );
   FD_ORDER.forEach(function (pid) { var a = FEED_APPS[pid]; APP_CSS.push(P + ' .fd-' + pid + '{--fd-acc:' + a.acc + ';--fd-link:' + a.link + '}'); });
+  // 朋友圈（12-07）：白底一张纸；颜色跟着聊天软件（微信绿 + 名字那种蓝 / WhatsApp 墨绿 / LINE 绿），微信是圆角方头像，另两个是圆的
+  APP_CSS.push(
+    P + ' .fd-moments{--fd-acc:#07C160;--fd-link:#576B95}',
+    P + ' .fd-mmk-whatsapp{--fd-acc:#00A884;--fd-link:#027A68}',
+    P + ' .fd-mmk-line{--fd-acc:#06C755;--fd-link:#2A7F4A}',
+    // 会话列表页头上的入口
+    P + ' .tk-mm-go{width:auto;padding:0 9px 0 6px;border-radius:14px;gap:3px;font-size:11.5px;font-weight:600;color:var(--ink2);white-space:nowrap}',
+    P + ' .tk-mm-go svg.ti{width:17px;height:17px}',
+    P + ' .tk-mm-go span{line-height:1}', P + ' .tk-mm-go.ico{width:28px;padding:0}',
+    P + ' .fd-mmcam svg.ti{width:19px;height:19px;display:block}',
+    P + ' .fd-mmwrap{gap:0}',
+    P + ' .fd-mmsheet{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 4px rgba(42,34,26,.10);min-width:0;padding-bottom:4px}',
+    // 封面 + 右下角{{user}}的名字和头像
+    P + ' .fd-mmtop{position:relative;height:150px;margin-bottom:36px}',
+    P + ' .fd-mmcv{position:absolute;inset:0;background:#B9C3CF linear-gradient(135deg,#A9BFD3,#D2C2E0) center/cover no-repeat}',
+    P + ' .fd-mmcv[style]{background-size:cover;background-position:center}',
+    P + ' .fd-mmcv::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.30))}',
+    P + ' .fd-mmme{position:absolute;right:12px;bottom:-28px;left:12px;display:flex;align-items:flex-end;justify-content:flex-end;gap:10px;min-width:0}',
+    P + ' .fd-mmme b{min-width:0;margin-bottom:34px;color:#fff;font-size:15px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .fd-av.mmbig{width:62px;height:62px;font-size:22px;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.18)}',
+    P + ' .fd-av.mm{width:38px;height:38px;font-size:15px}',
+    P + ' .fd-mmk-wechat .fd-av.mm,' + P + ' .fd-mmk-wechat .fd-av.mmbig{border-radius:6px}',
+    P + ' .fd-mmk-wechat .fd-av.mm .fd-me-pic,' + P + ' .fd-mmk-wechat .fd-av.mmbig .fd-me-pic{border-radius:inherit}',
+    // 一条
+    P + ' .fd-mm{display:flex;gap:10px;padding:12px 12px 11px;border-top:1px solid #F0F0F0}',
+    P + ' .fd-mmlist>.fd-mm:first-child{border-top:0}',
+    P + ' .fd-mm.cmon{background:#FAFAFA}',
+    P + ' .fd-mmb{flex:1;min-width:0}',
+    P + ' .fd-mmnm{color:var(--fd-link);font-weight:600}',
+    P + ' .fd-mmn{font-size:13.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .fd-mmt{font-size:13.5px;line-height:1.6;color:#191919;margin-top:3px;word-break:break-word;overflow-wrap:anywhere}',
+    P + ' .fd-mmt .fd-tg{color:var(--fd-link)}',
+    P + ' .fd-img.mm{width:60%;aspect-ratio:4/3;border-radius:4px;margin-top:7px;padding:7px}', P + ' .fd-img.mm span{font-size:10.5px;padding:3px 7px}',
+    P + ' .fd-img.mm.fd-pho{aspect-ratio:auto}',
+    // 时间 + ··（点开是一小条深色的「赞 | 评论」，从按钮左边弹出来）
+    P + ' .fd-mmf{position:relative;display:flex;align-items:center;justify-content:space-between;margin-top:7px;min-height:20px}',
+    P + ' .fd-mmf .fd-tm{margin:0}',
+    P + ' .fd-mmdots{flex:none;width:30px;height:19px;border-radius:4px;background:#F0F2F5;color:var(--fd-link);display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    P + ' .fd-mmdots:active{background:#E2E5EA}',
+    P + ' .fd-mmpop{position:absolute;right:38px;top:50%;height:32px;display:flex;align-items:center;padding:0 2px;border-radius:5px;background:#4C4C4C;color:#fff;font-size:12.5px;white-space:nowrap;z-index:2;',
+    'transform:translateY(-50%) scaleX(.3);transform-origin:right center;opacity:0;pointer-events:none;transition:transform .16s ease,opacity .16s ease}',
+    P + ' .fd-mmpop.open{opacity:1;transform:translateY(-50%) scaleX(1);pointer-events:auto}',
+    P + ' .fd-mmpop span{display:inline-flex;align-items:center;gap:5px;height:100%;padding:0 13px;cursor:pointer}',
+    P + ' .fd-mmpop svg{width:15px;height:15px}',
+    P + ' .fd-mmpop i{width:1px;height:16px;background:rgba(255,255,255,.2)}',
+    // 浅灰框：♡ 赞的人 / 评论
+    P + ' .fd-mmbox{position:relative;margin-top:9px;background:#F3F3F5;border-radius:4px;font-size:12.5px;line-height:1.55;color:#222}',
+    P + ' .fd-mmbox::before{content:"";position:absolute;left:12px;top:-5px;border:5px solid transparent;border-top:0;border-bottom-color:#F3F3F5}',
+    P + ' .fd-mmlk{display:flex;gap:5px;align-items:flex-start;padding:5px 9px;word-break:break-word}',
+    P + ' .fd-mmlk svg{flex:none;width:13px;height:13px;margin-top:3px;color:var(--fd-link)}',
+    P + ' .fd-mmlk+.fd-mmcs{border-top:1px solid #E6E6E9}',
+    P + ' .fd-mmcs{padding:4px 9px 5px}',
+    P + ' .fd-mmc{padding:1px 2px;margin:0 -2px;border-radius:3px;word-break:break-word;overflow-wrap:anywhere}',
+    P + ' .fd-mmc[data-fd]{cursor:pointer}', P + ' .fd-mmc[data-fd]:active{background:#E3E3E7}',
+    // 状态（忙 / 没成 / 在等）、空着、评论框
+    P + ' .fd-mmst{margin-top:8px;padding:7px 10px;font-size:11.5px;border-radius:8px}',
+    P + ' .fd-mmsheet>.fd-mmst{margin:0 12px 10px}',
+    P + ' .fd-mmempty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 18px 22px;text-align:center}',
+    P + ' .fd-mmempty b{font-size:14px;color:var(--ink)}', P + ' .fd-mmempty p{margin:0;font-size:12px;line-height:1.6;color:var(--ink2)}'
+  );
   // 12-03：她自己的头像（图盖在字上面，图打不开时字还在）、页头的小圆钮、名片页
   APP_CSS.push(
     P + ' .fd-av.fd-me-has{position:relative;overflow:hidden}',
@@ -24323,7 +24643,9 @@
 
   function renderHome() {
     var h = '<div class="tk-nav">' + (multiApp() ? '<div class="tk-back" id="' + NS + '-back">‹</div>' : '') + '<h2>' + chatAppName() + '</h2><small>' + (CONTACTS.length + GROUPS.length) + ' 个聊天</small>' +
-      (walletOn() ? '<div class="tk-gear tk-gic" id="' + NS + '-wal" title="钱包">' + iconHtml({ icon: TK_ICONS.wallet }, true) + '</div>' : '') + '<div class="tk-gear" id="' + NS + '-people" title="通讯录">' + TKI.person + '</div>' +
+      (walletOn() ? '<div class="tk-gear tk-gic" id="' + NS + '-wal" title="钱包">' + iconHtml({ icon: TK_ICONS.wallet }, true) + '</div>' : '') +
+      (typeof mmEntryHtml === 'function' && allContacts().length ? mmEntryHtml() : '') +   // 1.21.7 朋友圈（微信）/ 动态（WhatsApp、LINE）：信息流引擎的 moments，入口只在这里（apps_feed.fragment.js）
+      '<div class="tk-gear" id="' + NS + '-people" title="通讯录">' + TKI.person + '</div>' +
       '<div class="tk-gear" id="' + NS + '-gear" title="设置">' + TKI.gear + '</div></div><div class="tk-list">' + wizOfferHtml();
     if (!allContacts().length && !GROUPS.length) {
       h += '<div class="tk-empty"><div class="tk-empty-ico">\u{1F4D2}</div><b>这张卡的通讯录还是空的</b>' +
@@ -24375,6 +24697,8 @@
     $('gear').addEventListener('click', function () { showScreen('settings'); });
     $('people').addEventListener('click', function () { openPeople('home'); });
     var wl = $('wal'); if (wl) wl.addEventListener('click', openWallet);
+    if (typeof mmFitNav === 'function') mmFitNav(body().querySelector('.tk-nav'));   // 页头挤不下才收「N 个聊天」/ 入口的字
+    var mm = $('mm'); if (mm) { mm.addEventListener('click', function () { showScreen('feed', 'moments'); }); mm.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScreen('feed', 'moments'); } }); }
     var bk = $('back'); if (bk) bk.addEventListener('click', function () { showScreen('desk'); });
     var fl = $('flush'); if (fl) fl.addEventListener('click', function () { if (generating) return; fl.querySelector('b').textContent = '发送中…'; flushAll(); });
   }
@@ -29506,7 +29830,7 @@
       replyPrivate: replyPrivate, replyGroup: replyGroup, appNote: appNote, appNoteBlock: appNoteBlock, notesCfgOf: notesCfgOf, savePlayerCfg: savePlayerCfg,
       cfgDefaults: cfgDefaults, writeCardCfg: writeCardCfg, STORY_NOW_HEAD: STORY_NOW_HEAD, WATCH_PER_CALL: WATCH_PER_CALL,
       watchAdopt: watchAdopt, watchCancelAdopt: watchCancelAdopt, watchArm: watchArm, wAd: function () { return { id: _wAd.id, gen: _wAd.gen ? JSON.parse(JSON.stringify(_wAd.gen)) : null, everStart: _wAd.everStart, loose: _wAd.loose }; },
-      fdRefresh: typeof fdRefresh === 'function' ? fdRefresh : null, gmStart: typeof gmStart === 'function' ? gmStart : null, gmMutate: typeof gmMutate === 'function' ? gmMutate : null,
+      fdRefresh: typeof fdRefresh === 'function' ? fdRefresh : null,gmStart: typeof gmStart === 'function' ? gmStart : null, gmMutate: typeof gmMutate === 'function' ? gmMutate : null,
       gmGame: typeof gmGame === 'function' ? gmGame : null, vgAi: typeof vgAi === 'function' ? vgAi : null, gamesInjectionText: typeof gamesInjectionText === 'function' ? gamesInjectionText : null, tySetTarget: typeof tySetTarget === 'function' ? tySetTarget : null, tyStart: typeof tyStart === 'function' ? tyStart : null,
       tyStop: typeof tyStop === 'function' ? tyStop : null, callBoardLine: typeof callBoardLine === 'function' ? callBoardLine : null, swBoardMatch: typeof swBoardMatch === 'function' ? swBoardMatch : null,
       // 作者向导 / 桌面排列 / 模型拒绝 / 关于
