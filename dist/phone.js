@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.1';
+  var VERSION = '1.21.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -23613,7 +23613,7 @@
     P + ' .al-note{width:100%;box-sizing:border-box;border:1px dashed rgba(180,74,94,.25);border-radius:8px;background:transparent;padding:7px 9px;font:inherit;font-size:13.5px;line-height:1.65;color:var(--ink);resize:vertical}',
     P + ' .al-src{margin:8px 0 2px;font-size:12px;color:var(--ink2)}', P + ' .al-src summary{cursor:pointer}', P + ' .al-src p{margin:6px 0 0;white-space:pre-wrap;line-height:1.6}',
     P + ' .al-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
-    P + ' .al-setcard{margin-top:6px}', P + ' .al-h{font-weight:400}', P + ' .al-netf[hidden],' + P + ' .al-stnh[hidden]{display:none}', P + ' .al-stnh{margin:-2px 0 8px}',
+    P + ' .al-setcard{margin-top:6px}', P + ' .al-h{font-weight:400}', P + ' .al-netf[hidden],' + P + ' .al-stnh[hidden],' + P + ' .al-stch[hidden],' + P + ' .al-keyf[hidden],' + P + ' .al-modf[hidden],' + P + ' .al-cmbtn[hidden]{display:none}',   // .tk-f / .tk-btns 自带 display:flex，会盖掉 hidden（12-07 玩家柒七：NAI 也冒出「读模型」，一点就说连不上 ComfyUI） P + ' .al-stnh{margin:-2px 0 8px}',
     P + ' .al-stbar{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;margin:8px 0 2px;padding-bottom:2px}', P + ' .al-stbar::-webkit-scrollbar{display:none}',
     P + ' .al-stbar > span{flex:none;font-size:11.5px;color:var(--ink2)}',
     P + ' .al-stp{flex:none;border:1px solid rgba(180,74,94,.25);background:#fff;color:#8A4A58;border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}',
