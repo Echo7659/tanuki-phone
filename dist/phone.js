@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.9';
+  var VERSION = '1.21.10';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -119,7 +119,9 @@
     "【可爱】呐":"9j1gia.gif","【可爱】嗯嗯":"92ffxx.gif","【可爱】生气":"hwznad.gif","【可爱】委屈":"kdlm6b.gif",
     "【可爱】谢谢":"o3caur.gif","【可爱】心碎":"rhawk1.gif","【可爱】兴奋":"fcw3mi.gif","【可爱】爱你":"lv4svp.jpeg",
     "【可爱】鞠躬":"p8wg65.gif","【可爱】哇喔":"snpmwq.gif","【可爱】阴影":"5cjkx3.gif","【可爱】震惊":"d6rmkp.gif",
-    "暗中观察":"my92nd.gif","翻滚":"55p5hs.gif"
+    "暗中观察":"my92nd.gif","翻滚":"55p5hs.gif",
+    // euphoria461 老师整理捐赠的一组（12-08，网上流传的梗图；图在狸猫机仓库 stickers/）
+    "胆子真是肥嘟嘟的":"tp:eu01.webp","红温了":"tp:eu02.webp","啊？":"tp:eu03.webp","震惊猫猫":"tp:eu04.webp","恶语伤咪心":"tp:eu05.webp","吾腹腹":"tp:eu06.webp","干嘛……":"tp:eu07.webp","破防了":"tp:eu08.webp","呵呵":"tp:eu09.webp","若有所思":"tp:eu10.webp","我去！":"tp:eu11.webp","气鼓鼓":"tp:eu12.webp"
   };
   var STICKER_NAMES = Object.keys(STICKERS);
 
@@ -318,6 +320,10 @@
   // 表情包：主源 catbox，挂了自动换仓库里的备份（同一提交号）
   function stickerImg(name, extra) {
     var f = STICKERS[name]; if (!f) return '';
+    if (/^tp:/.test(f)) {   // 狸猫机自己仓库里的（stickers/），跟着脚本的提交号；第一个域名拿不到换下一个
+      var u0 = 'https://' + AVD_HOSTS[0] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/stickers/' + f.slice(3), u1 = u0.replace(AVD_HOSTS[0], AVD_HOSTS[1]);
+      return '<img src="' + esc(u0) + '" alt="' + esc(name) + '" loading="lazy" ' + (extra || '') + ' onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=\'' + u1 + '\'}">';
+    }
     var fb = 'https://cdn.jsdelivr.net/gh/' + STICKER_REPO + '@' + STICKER_REF + '/stickers/' + f;
     return '<img src="' + catUrl(f) + '" alt="' + esc(name) + '" loading="lazy" ' + (extra || '') +
       ' onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=\'' + fb + '\'}">';
@@ -5108,6 +5114,7 @@
   var ABOUT_CREDITS = [
     '💬 聊天以 ```chat 围栏写入正文、渲染成气泡，聊天里的日期与时间分割线 —— 方案来自 UWU 老师',
     '😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师',
+    '😀 另外 12 张网络梗图表情包 —— euphoria461 老师整理捐赠，感谢 euphoria461 老师',
     '🎙 语音引擎 —— 移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，感谢两位老师授权',
     '📞 语音 / 视频通话 —— 移植自好大鱼老师的《霖州》，好大鱼老师授权，感谢好大鱼老师',
     '🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器）'
@@ -14070,7 +14077,7 @@
     var roll = (k.phase === 'active' && !k.busy && lastThem) ? '<button type="button" class="tk-callroll" data-ca="reroll" title="让 TA 重说这一段" aria-label="让 TA 重说这一段">' + CALL_ICO('reroll') + '</button>' : '';
     var pip = !video ? '' : camOn ? '<div class="tk-callpip cam' + (_cam.face === 'environment' ? ' back' : '') + '">' +
       (_cam.multi ? '<button type="button" class="tk-pipflip" data-ca="flip" title="翻转摄像头" aria-label="翻转摄像头">' + CALL_ICO('flip') + '</button>' : '') +
-      '<button type="button" class="tk-pipoff" data-ca="cam" title="关摄像头" aria-label="关摄像头">' + CALL_ICO('camoff') + '</button></div>' : '<div class="tk-callpip">我</div>';
+      '</div>' : '<div class="tk-callpip">我</div>';   // 关摄像头只在底下一排（12-08 Fan：「画面上有两个关闭摄像头」）
     var btns = k.phase === 'ringing'
       ? '<div class="tk-callmid one"><button type="button" class="tk-callbtn hang" data-ca="hang"><i>' + CALL_ICO('hang') + '</i><span>取消</span></button></div>'
       : '<div class="tk-callmid"><button type="button" class="tk-callbtn" data-ca="mic"' + (k.busy ? ' disabled' : '') + '><i>' + CALL_ICO('mic') + '</i><span>说话</span></button>' +
@@ -14424,8 +14431,7 @@
     // 📷 开着摄像头：小窗 84×112、镜像；名字那一块垫高到小窗底下（字幕不钻到小窗下面），重说挪到左上
     P + ' .tk-callpip.cam{width:84px;height:112px;overflow:hidden;border-radius:14px;background:#000}', P + ' .tk-callpip video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}',
     P + ' .tk-callpip.cam.back video{transform:none}',   // 后置不镜像
-    P + ' .tk-pipflip{position:absolute;left:5px;bottom:5px;width:26px;height:26px;border:0;border-radius:50%;padding:0;background:rgba(20,16,26,.55);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}', P + ' .tk-pipflip svg{width:15px;height:15px}',
-    P + ' .tk-pipoff{position:absolute;right:5px;bottom:5px;width:26px;height:26px;border:0;border-radius:50%;padding:0;background:rgba(20,16,26,.55);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}', P + ' .tk-pipoff svg{width:15px;height:15px}',
+    P + ' .tk-pipflip{position:absolute;right:5px;bottom:5px;width:26px;height:26px;border:0;border-radius:50%;padding:0;background:rgba(20,16,26,.55);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}', P + ' .tk-pipflip svg{width:15px;height:15px}',
     P + ' .tk-call.cam .tk-calltop{width:100%;min-height:100px;padding:0 92px}', P + ' .tk-call.cam .tk-callroll{right:auto;left:12px}',
     P + ' .tk-callsum{flex:none;width:100%;max-height:34%;overflow-y:auto;font-size:12px;line-height:1.55;color:rgba(255,255,255,.82);padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)}',
     P + ' .tk-callsum b{display:block;font-size:10.5px;letter-spacing:.1em;color:rgba(255,226,232,.85);margin-bottom:3px}',
