@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.10';
+  var VERSION = '1.21.11';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1112,8 +1112,9 @@
     try { var tal = typeof tarotInjectionText === 'function' ? tarotInjectionText() : ''; if (tal) out += tal + '\n\n'; } catch (e) {}   // 塔罗（§4t）
     try { var bdl = typeof boudoirInjectionText === 'function' ? boudoirInjectionText() : ''; if (bdl) out += bdl + '\n\n'; } catch (e) {}   // 情趣衣橱（§4d）：穿着的那身，每轮都在，脱下就没有
     try { uninjectPrompts([INJ_ID]); } catch (e) {}
-    if (!out || cfg.inject === false || phoneOff()) return;
-    out = '<手机记录>\n' + out.trim() + '\n</手机记录>\n（以上是{{user}}手机里的聊天记录，角色可自然地知道并在正文中带出。）';
+    var alt = altInjText();   // 小号（1.21.11）：另起一段放在「{{user}}手机里的聊天记录」外面，不说是{{user}}
+    if ((!out && !alt) || cfg.inject === false || phoneOff()) return;
+    out = (out ? '<手机记录>\n' + out.trim() + '\n</手机记录>\n（以上是{{user}}手机里的聊天记录，角色可自然地知道并在正文中带出。）' + (alt ? '\n\n' : '') : '') + alt;
     try {
       injectPrompts([{ id: INJ_ID, position: 'in_chat', depth: 4, role: 'system', content: out, should_scan: true }]);
     } catch (e) { console.log('[狸猫机] 注入失败', e); }
@@ -3285,6 +3286,7 @@
   function chatLabel(chatId) {
     chatId = String(chatId || '');
     if (chatId.indexOf('g_') === 0) { var g = findGroup(chatId.slice(2)); return g ? g.name : '群聊'; }
+    var a = altOf(chatId); if (a) return a.c.name + '（小号）';   // 只在钱包的收支里
     var c = findContact(chatId); return c ? c.name : '';
   }
 
@@ -3648,7 +3650,8 @@
   var PF_SPARKS = '<svg class="tk-pf-sp" viewBox="0 0 60 40" aria-hidden="true"><path d="M44 4l1.8 5.2 5.2 1.8-5.2 1.8L44 18l-1.8-5.2-5.2-1.8 5.2-1.8z" fill="#fff"/></svg>';
   function pfHasReply(chatId) { var h = getHistory(chatId), u = false; for (var i = 0; i < h.length; i++) { if (h[i].sender === 'user') u = true; } var l = h[h.length - 1]; return u && l && l.sender !== 'user' && l.sender !== 'system' && !lastRoundGame(h); }
   // 最近一轮（最后一句 {{user}} 起到最后）里有小游戏的话（带 g，§4f）：↻ 不出、资料页的「重新生成」不出——重来会把游戏里的话一起删掉；游戏有自己的悔棋 / 再试一次
-  function lastRoundGame(h) { var i = h.length - 1; for (; i >= 0; i--) { if (h[i] && h[i].g) return true; if (h[i] && h[i].sender === 'user') break; } return false; }
+  // 小号加好友那一轮（系统字带 rq，1.21.11）也一样：重来会把「通过 / 没通过」那一行剪掉
+  function lastRoundGame(h) { var i = h.length - 1; for (; i >= 0; i--) { if (h[i] && (h[i].g || h[i].rq)) return true; if (h[i] && h[i].sender === 'user') break; } return false; }
   // 清空和 TA（或这个群）的聊天记录：只清这个会话（记录 / 攒着没发的 / 写进正文的水位线 / 未读），别的都不动
   function clearChatOf(chatId) {
     return updatePhone(function (p) {
@@ -3788,6 +3791,7 @@
     if (typeof skinPickerHtml === 'function') h += skinPickerHtml(id);   // TA 的气泡（小商城）
     if (typeof voiceProfileHtml === 'function') h += voiceProfileHtml(id);   // TA 的声音（§4v，配了语音才有）
     h += pfCardHtml(id);
+    if (own || (temp && !c.grp)) h += altPfHtml(id);   // 小号（1.21.11）：通讯录里的人、剧情里临时加的人才有（群、卡里写好的群成员没有）
     h += pfActionsHtml(id, own ? '<button class="tk-pf-act warn" id="' + NS + '-pe-del"><span>✕</span>从通讯录删掉</button>' : '');
     body().innerHTML = h + '</div>';
     var redraw = function () { var l = $('pf'), y = l ? l.scrollTop : 0; renderProfile(id); var l2 = $('pf'); if (l2) l2.scrollTop = y; };
@@ -3796,6 +3800,7 @@
     if (typeof bindSkinPicker === 'function') bindSkinPicker(id, redraw);
     if (typeof bindVoiceProfile === 'function') bindVoiceProfile(id, redraw);
     bindPfActions(id, '和「' + c.name + '」', false, redraw);
+    bindAltPf(id, redraw);
     var kp = $('pf-keep');
     if (kp) kp.addEventListener('click', function () {
       kp.disabled = true; kp.textContent = '正在存…';
@@ -3858,6 +3863,152 @@
     });
   }
   registerScreen('profile', renderProfile);
+  // ─── 小号（1.21.11，12-08 玩家喵喵：「许愿一个微信可以开小号去跟 char 聊，扮演陌生人~」；Fan：手机不要臃肿，能复用的都复用）───
+  //   资料页一行「用小号加 TA」（群没有）→ 填网名（必填）、头像（可选：相册选一张，不选就是网名第一个字）、一句验证消息 → 一次请求，TA 照自己的性子决定通不通过：
+  //   通过＝系统字「你已添加了 TA」＋ TA 的头一两句；不通过＝系统字「对方没有通过你的好友申请：『TA 回的那句』」（Fan：要有拒绝原因），能再申请，
+  //   下一次请求带上前几次的验证消息和 TA 回的话（TA 记得自己拒过这个人）。
+  //   聊天 id 'alt_<联系人 id>'，记录照私聊存在 h_alt_…（和大号分开）；攒消息 / 未读 / 表情包 / 红包 / 语音 / 照片 / 撤回 / 多选删除 / ↻ 都是私聊那一套。
+  //   小号本身存在聊天变量 alt[联系人 id] = { nick, av, st: ''（还没申请完）/ 'ok' / 'no', rj: [{ hi: 验证消息, why: TA 回的话 }]（最近 3 次被拒）}，只在这个聊天里。
+  //   回复也走 replyPrivate，提示词换成 altPrompt：对面是网名叫 X 的陌生网友，不叫真名、不提只有两人知道的事；不带大号的记录、不带小黑板，主线剧情只当 TA 自己的生活。
+  //   不进小黑板、不写进正文；正文那边只在 refreshInjection 里另起一段「TA 在和陌生网友 X 聊天」（放在「{{user}}手机里的聊天记录」外面，不说是{{user}}）
+  var ALT_P = 'alt_';
+  function altOf(aid) {
+    aid = String(aid || ''); if (aid.indexOf(ALT_P) !== 0) return null;
+    var cid = aid.slice(ALT_P.length), a = (phoneData().alt || {})[cid], c = a && a.nick ? findContact(cid) : null;
+    return c ? { aid: aid, cid: cid, c: c, nick: String(a.nick), av: a.av || '', st: a.st || '', rj: Array.isArray(a.rj) ? a.rj : [] } : null;
+  }
+  function altList() { return Object.keys(phoneData().alt || {}).map(function (k) { return altOf(ALT_P + k); }).filter(Boolean); }
+  function altMa(a) {   // 小号在聊天里的小头像（meMaHtml 在小号的聊天里换成它）
+    var u = catUrl(a.av);
+    return u ? '<div class="tk-ma tk-mine" style="background-image:url(\'' + u + '\')"></div>' : '<div class="tk-ma tk-mine ini">' + esc(a.nick.slice(0, 1)) + '</div>';
+  }
+  function altPfHtml(id) {
+    var a = altOf(ALT_P + id);
+    return '<div class="tk-card tk-pf-sec tk-pf-acts"><button class="tk-pf-act" id="' + NS + '-pf-alt"><span>@</span>' +
+      (a ? '打开小号聊天<small>小号「' + esc(a.nick) + '」' + (a.st === 'no' ? '，TA 还没通过' : '') + '</small>' : '用小号加 TA<small>换个陌生人的身份，TA 不知道是你</small>') + '</button>' +
+      (a ? '<button class="tk-pf-act warn" id="' + NS + '-pf-altdel"><span>✕</span>删掉小号<small>和小号的聊天一起删，大号不动</small></button>' : '') + '</div>';
+  }
+  function bindAltPf(id, redraw) {
+    var b = $('pf-alt'); if (b) b.addEventListener('click', function () { if (altOf(ALT_P + id)) { _pfBack = null; showScreen('chat', ALT_P + id); } else showScreen('altnew', id); });
+    var d = $('pf-altdel'); if (d) d.addEventListener('click', function () {
+      if (!phoneConfirm('删掉小号？\n和小号的聊天记录一起删，大号的聊天不动。')) return;
+      updatePhone(function (p) { if (p.alt) delete p.alt[id]; }).then(function () { return clearChatOf(ALT_P + id); }).then(redraw);
+    });
+  }
+  function renderAltNew(cid) {
+    var c = findContact(cid); if (!c) { showScreen('home'); return; }
+    var picked = '';
+    body().innerHTML = navHtml('用小号加 TA', c.name) + '<div class="tk-list"><div class="tk-card">' +
+      '<p>换一个陌生人的身份去加「' + esc(c.name) + '」，TA 不知道是你。和小号的聊天单独一条，只在这个聊天里。</p>' +
+      '<div class="tk-pe-head" id="' + NS + '-an-prev"></div>' +
+      '<div class="tk-f"><label>网名（必填）</label><input id="' + NS + '-an-nick" maxlength="16" autocomplete="off" placeholder="TA 看到的名字"></div>' +
+      '<p><b>头像</b></p><div class="tk-pills" id="' + NS + '-an-avm"><span class="tk-pill on" data-v="">网名的第一个字</span><span class="tk-pill" data-v="file">从相册选一张</span></div>' + fileInputHtml('an-file') +
+      '<div class="tk-f"><label>加好友时说的话</label><input id="' + NS + '-an-hi" maxlength="40" autocomplete="off" placeholder="你好，可以认识一下吗"></div>' +
+      '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-an-go">发送好友申请</button></div><div class="tk-note" id="' + NS + '-an-note"></div></div></div>';
+    var note = function (t) { var e = $('an-note'); e.textContent = t; e.className = 'tk-note' + (t ? ' bad' : ''); };
+    var prev = function () {
+      var n = $('an-nick').value.trim();
+      $('an-avm').querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', !q.dataset.v === !picked); });
+      $('an-prev').innerHTML = avBox({ name: n || '?', avatar: picked, from: 1, theme: '#9aa7b8' }) + '<div><b>' + esc(n || '小号') + '</b><p>TA 看到的是这个</p></div>';
+    };
+    prev();
+    $('back').addEventListener('click', function () { showScreen('profile', cid); });
+    $('an-nick').addEventListener('input', prev);
+    $('an-avm').addEventListener('click', function (e) { var p = e.target.closest('.tk-pill'); if (!p) return; if (p.dataset.v) $('an-file').click(); else { picked = ''; prev(); } });
+    $('an-file').addEventListener('change', async function () {
+      var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+      try { picked = await pickToData(f, 'avatar'); note(''); } catch (e) { note((e && e.message) || String(e)); }
+      prev();
+    });
+    $('an-go').addEventListener('click', async function () {
+      var nick = cleanText($('an-nick').value, 16), hi = cleanText($('an-hi').value, 40) || '你好';
+      if (!nick) { note('网名要填'); $('an-nick').focus(); return; }
+      if (generating) { note('手机正在回别的消息，等一下再发'); return; }
+      this.disabled = true;
+      await updatePhone(function (p) { p.alt = p.alt || {}; p.alt[cid] = { nick: nick, av: picked, st: '' }; });
+      showScreen('chat', ALT_P + cid); altAsk(ALT_P + cid, hi);
+    });
+  }
+  registerScreen('altnew', renderAltNew);
+  // 小号的聊天页（renderChat 转过来）：页头 TA 的名字后面一个小小的「小号」；还不是好友时，输入框写的是验证消息，➤ 就是发申请（表情包、＋ 先藏起来）
+  function altChat(aid) {
+    var a = altOf(aid), ok = a.st === 'ok', ask = function () { altAsk(aid); };
+    clearUnread(aid);
+    renderChatUI(a.c.name, avBox(a.c), aid, ok ? function () { queueText(aid); } : ask, ok ? function () { sendPrivate(aid); } : ask);
+    var h2 = body().querySelector('.tk-who h2'); if (h2) h2.insertAdjacentHTML('beforeend', '<span class="tk-altg">小号</span>');
+    if (ok) return;
+    ['plus', 'stkbtn'].forEach(function (k) { var e = $(k); if (e) e.style.display = 'none'; });
+    var i = $('in'); if (i) { i.placeholder = a.st === 'no' ? '再写一句验证消息，点 ➤ 重新申请' : '写一句验证消息，点 ➤ 发送好友申请'; phFit(i); }
+  }
+  // 发一次好友申请：验证消息照一条自己的气泡存（微信加上好友以后也是这样），TA 的决定是一行系统字（带 rq：这一轮不出 ↻，见 lastRoundGame）
+  async function altAsk(aid, text) {
+    var a = altOf(aid); if (!a || generating) return;
+    var t = text || takeInput(); if (!t) { var i0 = $('in'); if (i0) i0.focus(); return; }
+    var c = a.c, hi = { sender: 'user', text: t, time: hhmm(), d: stampD(), id: 'u' + Date.now() };
+    if (viewing(aid)) appendMsg(hi);
+    await histAppend(aid, [hi]);
+    setBusy(true); if (viewing(aid)) showTyping();
+    var r = ''; try { r = await phoneGenerate(await altPrompt(a, null, t), { board: false, feature: '小号加好友（' + c.name + '）' }); } catch (e) { console.log('[狸猫机] 小号加好友出错', e); }
+    hideTyping();
+    var ls = String(r || '').split('\n').map(function (l) { return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim(); }).filter(Boolean);
+    if (!ls.length) { setBusy(false); if (viewing(aid)) appendMsg({ sender: 'system', text: '申请没发出去，再发一次试试' }); return; }
+    var d0 = ls[0].replace(/^[\s【\[（(「“"*#]+/, ''), no = /^(不通过|拒绝|没通过)/.test(d0), why = '';
+    if (no) why = cleanText((d0.replace(/^(不通过|拒绝|没通过)[\s】\]）)」”"*]*[:：，,。]?\s*/, '') || ls[1] || '').replace(/^[「『“"]+|[」』”"]+$/g, ''), 30);
+    else if (/^(通过|同意|接受)/.test(d0)) ls.shift();
+    var adds = [{ sender: 'system', rq: 1, text: no ? '对方没有通过你的好友申请' + (why ? '：『' + why + '』' : '') : '你已添加了' + c.name + '，现在可以开始聊天了', time: hhmm(), d: stampD() }];
+    if (!no) ls.slice(0, 3).forEach(function (l) { var m = parseNpcLine(l, c); if (m && !/^(claim|redpacket)$/.test(m.kind || '')) adds.push(m); });
+    await histAppend(aid, adds);
+    await updatePhone(function (p) { var o = p.alt && p.alt[a.cid]; if (!o) return; o.st = no ? 'no' : 'ok'; if (no) o.rj = (Array.isArray(o.rj) ? o.rj : []).concat([{ hi: t, why: why }]).slice(-3); });
+    setBusy(false); refreshInjection();
+    if (viewing(aid)) showScreen('chat', aid); else noteArrival(aid);
+  }
+  // 小号的提示词：加好友那一次（hello）和之后的聊天共用——人设、此刻的状态、时钟、主线（只当 TA 自己的生活）、陌生网友那一段；
+  //   不带：大号的私聊记录、「和{{user}}的关系」那一栏、原卡的手机规则、开天眼铁律（那几条讲的都是{{user}}）
+  async function altPrompt(a, hist, hello) {
+    var c = a.c, n = c.name, app = chatAppName(), ctx = mainContext(); _lv.v = null;
+    var persona = await personaOf(c), online = cardOf(c.id) ? '' : await onlineStyleOf(c), live = liveVarsFor(c);
+    return '你正在扮演这个故事里的「' + n + '」，' + (hello ? '有人在' + app + '上加' + n + '为好友。' : '在' + app + '上和一个陌生网友私聊。') + '\n\n' +
+      '【' + n + '的人物档案】\n' + (persona || '照' + n + '在剧情里的样子写。') + '\n\n' +
+      (c.voice && persona !== c.voice ? '【说话方式速记】' + c.voice + '\n\n' : '') +
+      (online ? '【线上人设】\n' + online + '\n\n' : '') +
+      (live ? '【' + n + '此刻的状态（来自剧情变量）】\n' + live + '\n\n' : '') +
+      (storyClock().time ? '【手机时钟】现在是剧情里的 ' + storyDateStr() + ' ' + hhmm() + '（时间感以此为准：深夜像深夜，清晨像清晨）\n\n' : '') +
+      (ctx ? '【' + n + '最近的生活（主线剧情）】这是' + n + '自己的生活背景，' + n + '只知道自己在场的部分；这个网友不知道这些，网友没说过的事，' + n + '不会当成对方知道。\n' + ctx + '\n\n' : '') +
+      '【对面是陌生网友】\n' +
+      '- ' + (hello ? '加' + n + '好友' : '给' + n + '发消息') + '的是一个网名叫「' + a.nick + '」的陌生网友。' + n + '不知道对方是谁、没见过面，不知道对方长什么样、叫什么、在哪里。\n' +
+      '- 照对陌生人的分寸来，按' + n + '的性格：警惕、冷淡、敷衍、好奇、调情都行，不会一上来就对陌生人掏心掏肺。\n' +
+      '- 只用网名「' + a.nick + '」称呼对方。对方没说过的名字、身份、经历，' + n + '一概不知道，也不替对方说出来。\n' +
+      '- 网友要是自己说出了只有熟人才知道的事，' + n + '会起疑、会追问对方怎么知道的。\n\n' +   // 12-08 Fan：不提{{user}}，免得反过来提醒模型
+      (hello ? (a.rj.length ? '【「' + a.nick + '」之前加过' + n + '，' + n + '记得自己拒过】\n' +
+          a.rj.map(function (x, i) { return '- 第 ' + (i + 1) + ' 次：验证消息「' + x.hi + '」，' + n + '没通过' + (x.why ? '，回了一句「' + x.why + '」' : ''); }).join('\n') +
+          '\n拒过还来加：通不通过照' + n + '的性子来，有人更烦，有人反倒好奇。\n\n' : '') +
+        '【好友申请】验证消息：' + hello + '\n\n' +
+        '【输出规则】\n' +
+        '- 第一行只写「通过」或「不通过」：照' + n + '的性子、此刻的处境和这句验证消息决定\n' +
+        '- 不通过：第二行写' + n + '回给对方的一句话，短短一句，用' + n + '自己的口气（比如「不加陌生人」「你谁？」「在忙，别加了」）\n' +
+        '- 通过：从第二行起可以写' + n + '发给对方的头一两句（0～3 条，每条一行，像真人打字，不超过 35 字）\n'
+      // 加好友那几行系统字是玩家这边的说法（「对方没有通过你的…」），给 TA 看的换成 TA 这边的
+      : '【和「' + a.nick + '」的' + app + '聊天记录】\n' + histText(hist.map(function (m) {
+          return !m.rq ? m : { sender: 'system', text: m.text.indexOf('对方没有') === 0 ? n + '没通过「' + a.nick + '」的好友申请' + m.text.replace(/^[^：]*/, '') : n + '通过了「' + a.nick + '」的好友申请' };
+        }), 120, '「' + a.nick + '」') + '\n\n' +
+        '【输出规则】\n' +
+        '- 只写' + n + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
+        '- 每条不超过 35 字，像真人打字，不复述对方的话\n' +
+        '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30) + '\n' +
+        RICH_RULES.replace(/\{\{user\}\}/g, '对方') +
+        '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n') +
+      '【务必直接输出，严禁在开头输出"好的"等废话。】';
+  }
+  // 正文那边（refreshInjection）：通过了、聊过的小号各一段，带最近一来一回的大意（网友最后一句、TA 最后一句）；不提{{user}}、不提小号
+  function altInjText() {
+    return altList().map(function (a) {
+      var n = a.c.name, all = getHistory(a.aid).filter(function (m) { return m.sender !== 'system' && !m.g; }), h = [];
+      for (var i = all.length - 1; i >= 0 && h.length < 2; i--) if (!h.length || (h[0].sender === 'user') !== (all[i].sender === 'user')) h.unshift(all[i]);
+      if (a.st !== 'ok' || !h.length) return '';
+      return '【' + n + '的另一段网聊】' + n + '最近在' + chatAppName() + '上和一个网名叫「' + a.nick + '」的陌生网友聊天（' + n + '不知道对方是谁，没见过面）。最近聊到：' +
+        h.map(function (m) { return (m.sender === 'user' ? '「' + a.nick + '」' : n) + '：' + bbClip(msgToText(m), 30); }).join(' ／ ') + '。这是' + n + '自己手机上的事，旁人不知道。';
+    }).filter(Boolean).join('\n');
+  }
   function renderGroupProfile(gid) {
     var g = findGroup(gid); if (!g) { showScreen('home'); return; }
     var chatId = 'g_' + gid, pool = CONTACTS.concat(EXTRAS);
@@ -4270,6 +4421,9 @@
     P + ' .tk-tempbar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 10px 0;padding:7px 11px;border-radius:10px;background:var(--paper);font-size:11.5px;color:var(--ink2)}',
     P + ' .tk-tempbar b{color:var(--sky);cursor:pointer;white-space:nowrap;font-weight:600}',
     P + ' .tk-rel{font-size:10.5px;font-weight:400;color:var(--ink3);margin-left:4px}',
+    // 小号（1.21.11）：名字后面一个小小的描边标记（聊天列表、聊天页头，跟着字的颜色走）；小号的聊天里自己那边也显示头像（小号的）
+    P + ' .tk-altg{display:inline-block;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:4px;font-size:9.5px;font-weight:500;line-height:14px;opacity:.55;vertical-align:2px;white-space:nowrap}',
+    P + ':not(.tk-wa) .tk-screen[data-sid^="alt_"] .tk-chat .tk-msg.me .tk-ma{display:block}', P + ':not(.tk-wa) .tk-screen[data-sid^="alt_"] .tk-chat .tk-msg.me .tk-ma.ini{display:flex}',   // WhatsApp 那套两边都不显示头像，照旧
     P + ' .tk-item.tk-temp{cursor:default}', P + ' .tk-item .tk-keep{flex:none;min-width:0;height:30px;padding:0 10px;font-size:12px}',
     P + ' .tk-pe-head{display:flex;align-items:center;gap:10px}', P + ' .tk-pe-head .tk-av{width:52px;height:52px;border-radius:14px;flex:none}',
     P + ' .tk-pe-head .tk-av.ini{font-size:22px}', P + ' .tk-pe-head b{font-size:14px;color:var(--ink)}', P + ' .tk-pe-head p{margin:2px 0 0}',
@@ -18925,6 +19079,7 @@
     _meAv.t = now; _meAv.u = u; return u;
   }
   function meMaHtml() {
+    var al = currentScreen === 'chat' ? altOf(currentChatId) : null; if (al) return altMa(al);   // 小号的聊天里：小号的头像（1.21.11）
     var u = meAvatarUrl();
     if (u) return '<div class="tk-ma tk-mine" style="background-image:url(\'' + u + '\')"></div>';
     return '<div class="tk-ma tk-mine ini">' + esc(String(userName() || '我').slice(0, 1)) + '</div>';
@@ -24737,7 +24892,7 @@
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
     $('b-clear').addEventListener('click', async function () {
       if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、卡里的 app 存的东西都会清掉。')) return;
-      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok)$/.test(k)) delete p[k]; }); });   // xd / xh / xhl / xok：卡里的 app（§11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
+      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt)$/.test(k)) delete p[k]; }); });   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       _walPend = [];
       watchCancelAdopt();
@@ -24789,13 +24944,15 @@
         '<div class="tk-tm">' + (last ? esc(last.time || '') : '') + '</div></div>';
     });
     h += '<div class="tk-sec">联系人</div>';
-    allContacts().forEach(function (c) {
-      var hist = getHistory(c.id), last = hist[hist.length - 1];
-      var pv = last ? (last.sender === 'user' ? '我：' : '') + preview(last.kind ? msgToText(last) : last.text) : (c.relation || '');
-      h += '<div class="tk-item" data-a="chat" data-id="' + esc(c.id) + '">' + avBox(c) +
-        '<div><div class="tk-nm">' + esc(c.name) + cardDotHtml(c.id) + qtag(c.id) + '</div><div class="tk-pv">' + esc(pv) + '</div></div>' +
+    // 一条私聊；tag：小号那一条（1.21.11，紧跟在 TA 大号那一条后面，名字后面一个小小的「小号」）
+    var row = function (id, c, tag) {
+      var hist = getHistory(id), last = hist[hist.length - 1];
+      var pv = last ? (last.sender === 'user' ? '我：' : '') + preview(last.kind ? msgToText(last) : String(last.text || '')) : (tag ? '' : c.relation || '');
+      return '<div class="tk-item" data-a="chat" data-id="' + esc(id) + '">' + avBox(c) +
+        '<div><div class="tk-nm">' + esc(c.name) + (tag || cardDotHtml(id)) + qtag(id) + '</div><div class="tk-pv">' + esc(pv) + '</div></div>' +
         '<div class="tk-tm">' + (last ? esc(last.time || '') : '') + '</div></div>';
-    });
+    };
+    allContacts().forEach(function (c) { h += row(c.id, c); if (altOf(ALT_P + c.id)) h += row(ALT_P + c.id, c, '<span class="tk-altg">小号</span>'); });
     // 以前围观群挂在这里最下面；12-04 起搬成桌面上的「小狸Live」app（§8c）
     h += '</div>';
     body().innerHTML = h;
@@ -24819,7 +24976,8 @@
   function chatBackTo(screen, id, sid) { _chatBack = { s: screen, id: id, sid: sid }; }   // sid：回去那一页自己的 id（卡里的 app 那一页要，§11）
   function renderChatUI(title, avHtml, chatId, queueFn, sendFn) {
     var isG = chatId.indexOf('g_') === 0;
-    var gmOn = !isG && typeof gmChatOn === 'function' && gmChatOn();   // ＋ 里的「玩游戏」：只在私聊、小游戏装着的时候有（§4f，群聊没有游戏）
+    var al = altOf(chatId);                               // 小号的聊天（1.21.11）：没有「玩游戏」，点页头去 TA 本人的资料页
+    var gmOn = !isG && !al && typeof gmChatOn === 'function' && gmChatOn();   // ＋ 里的「玩游戏」：只在私聊、小游戏装着的时候有（§4f，群聊没有游戏）
     _redoChat = chatId;                                   // 「↻ 重新回」认的是这个会话（renderMessages 里就要用）
     _ms = null;                                           // 多选删除：重画聊天页就不在选了
     body().innerHTML =
@@ -24897,7 +25055,7 @@
       $('ph-text').value = ''; phPick = ''; phAuto = ''; if (typeof albumPickBind === 'function') albumPickBind($('more'), null, true); closeMore();
     });
     _redoChat = chatId;
-    var goPf = function () { openProfile(isG ? chatId.slice(2) : chatId, isG); };
+    var goPf = function () { openProfile(isG ? chatId.slice(2) : al ? al.cid : chatId, isG); };
     $('who').addEventListener('click', goPf);
     $('who').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goPf(); } });
     $('pfmore').addEventListener('click', goPf);
@@ -24926,6 +25084,7 @@
     syncSendBtn(chatId);
   }
   function renderChat(cid) {
+    if (altOf(cid)) return altChat(cid);                  // 小号的聊天（1.21.11）
     var c = findContact(cid); if (!c) return showScreen('home');
     clearUnread(cid);
     // 人物小卡（§8d）过期时，顶栏头像右上角一个小点（cardsRedraw 跟着换）
@@ -25255,13 +25414,14 @@
     await flushAll(cid);
   }
   async function replyPrivate(cid, ro) {
-    var c = findContact(cid);
+    var al = altOf(cid), c = al ? al.c : findContact(cid);   // 小号的聊天（1.21.11）：回话的是 TA 本人，提示词换成 altPrompt，不进小黑板、不写进正文
+    if (al && al.st !== 'ok') return setPending(cid, 0);   // 还不是好友（撤回验证消息会攒一条）：不回
     setBusy(true);
     try { if (!(ro && ro.noBuild)) await ensureCards([c], cid); } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
     var hist = await histSnap(cid), snap = hist.slice(), adds = [], opened = [];
     if (viewing(cid)) showTyping();
     try {
-      var reply = await generatePrivate(c, hist);
+      var reply = al ? await phoneGenerate(await altPrompt(al, hist), { board: false, feature: '小号私聊（' + c.name + '）', images: await freshPics(hist) }) : await generatePrivate(c, hist);
       typingAnchor();
       if (!reply && viewing(cid)) { appendMsg({ sender: 'system', text: c.name + '暂时没回，再发一条试试' }, true); }
       var lines = reply.split('\n').map(function (l) {
@@ -25279,9 +25439,9 @@
       }
       var mg = await histMerge(cid, snap, adds, opened);
       replyDone(cid, mg, adds.length);
-      await bbRound(cid, snap, adds);                   // 手机里的小黑板（§8k）：这个聊天最近的一来一回
+      if (!al) await bbRound(cid, snap, adds);          // 手机里的小黑板（§8k）：这个聊天最近的一来一回
       refreshInjection();
-      await appendFloorBubbles(cid, '与 ' + c.name + ' 的私聊', mg.end);
+      if (!al) await appendFloorBubbles(cid, '与 ' + c.name + ' 的私聊', mg.end);
     } catch (e) { hideTyping(); if (viewing(cid)) appendMsg({ sender: 'system', text: '发送失败，请重试' }); console.log('[狸猫机]', e); }
     setBusy(false);
   }
@@ -25607,11 +25767,11 @@
   }
 
   // ─── Prompt ───
-  function histText(hist, n) {
+  function histText(hist, n, me) {   // me：自己那边写成什么（小号的聊天写网名，1.21.11；不给就是{{user}}）
     return hist.slice(-n).map(function (m) {
       if (m.sender === 'system') return '（' + String(m.text || '') + '）';   // 小游戏的旁白行（SD 生成器也这样带）
       var t = m.kind ? msgToText(m) : (m.text || '').replace(/<bqb>(.*?)<\/bqb>/g, '[表情包：$1]');
-      return (m.sender === 'user' ? '{{user}}' : (m.senderName || '?')) + '：' + t;
+      return (m.sender === 'user' ? me || '{{user}}' : (m.senderName || '?')) + '：' + t;
     }).join('\n');
   }
   // 禁止开天眼（学 SB 的「信息隔离·铁律」，按这张卡的口径重写）：主线是喂给你看的背景，不是这个角色的记忆
@@ -26546,7 +26706,7 @@
   // 临时联系人的消息全被撤回了（那一楼重写 / 删了）→ 人也从列表里拿掉；翻糖配上的人留着
   function pruneDyn(p) {
     if (!Array.isArray(p.x_contacts)) return;
-    p.x_contacts = p.x_contacts.filter(function (c) { return c.from || (p['h_' + c.id] && p['h_' + c.id].length); });
+    p.x_contacts = p.x_contacts.filter(function (c) { return c.from || (p['h_' + c.id] && p['h_' + c.id].length) || (p.alt && p.alt[c.id]); });   // 开了小号的临时联系人留着（1.21.11）
   }
   // extra：{voice, theme, relation, from}——翻糖配上的人带着资料进来（from 有值的人不会被 pruneDyn 清掉）；
   // 正文来消息的陌生人带着正文 AI 写的一句「TA 是谁」（voice，规矩里的 who / [新联系人|…]）；grp：正文里写的群、手机里没有这个群时，替这个群建的临时聊天
@@ -29937,6 +30097,7 @@
       bbList: function () { return bbList(); }, bbAdd: bbAdd, bbBlock: bbBlock, bbRound: bbRound, BB: { MAX: BB_MAX, CHARS: BB_CHARS, LINE: BB_LINE },
       applyInbox: applyInbox, restoreInbox: restoreInbox, purgeInboxAbove: purgeInboxAbove, clearChatOf: clearChatOf, queueRich: queueRich, recallMsg: recallMsg,
       replyPrivate: replyPrivate, replyGroup: replyGroup, appNote: appNote, appNoteBlock: appNoteBlock, notesCfgOf: notesCfgOf, savePlayerCfg: savePlayerCfg,
+      altOf: altOf, altList: altList, altPrompt: altPrompt, altInjText: altInjText,   // 小号（1.21.11）
       cfgDefaults: cfgDefaults, writeCardCfg: writeCardCfg, STORY_NOW_HEAD: STORY_NOW_HEAD, WATCH_PER_CALL: WATCH_PER_CALL,
       watchAdopt: watchAdopt, watchCancelAdopt: watchCancelAdopt, watchArm: watchArm, wAd: function () { return { id: _wAd.id, gen: _wAd.gen ? JSON.parse(JSON.stringify(_wAd.gen)) : null, everStart: _wAd.everStart, loose: _wAd.loose }; },
       fdRefresh: typeof fdRefresh === 'function' ? fdRefresh : null,gmStart: typeof gmStart === 'function' ? gmStart : null, gmMutate: typeof gmMutate === 'function' ? gmMutate : null,
