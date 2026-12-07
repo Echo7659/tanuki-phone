@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.4';
+  var VERSION = '1.21.5';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -17179,7 +17179,9 @@
     el.addEventListener('click', skExClick);
     skExDraw();
   }
-  function skExClose() { var e = $('sk-ex'); if (e && e.parentNode) e.parentNode.removeChild(e); _skx = null; }
+  function skExClose() { var e = $('sk-ex'); if (e && e.parentNode) e.parentNode.removeChild(e); skExFree(); _skx = null; }
+  // 预览图的 blob 地址（超过 2MB 的那几张）：重排 / 关上时还回去
+  function skExFree() { if (_skx && _skx.obj) { var U = VIEW.URL || URL; _skx.obj.forEach(function (u) { try { U.revokeObjectURL(u); } catch (e) {} }); _skx.obj = []; } }
   function skExHtml() {
     var o = _skx.o, nm = skExMasks(true, skPlayGet(_skx.id))[0] || '';
     return '<div class="tk-sk-exbg" data-ex="close"></div><div class="tk-sk-exbox" role="dialog" aria-modal="true" aria-label="存成图片">' +
@@ -17201,21 +17203,25 @@
       '</div>' +
       '<div class="tk-sk-exbtns"><button type="button" class="tk-sk-exsave" data-ex="save" id="' + NS + '-sk-exsave">' + SK_SV.pic + '<span>保存图片</span></button>' +
       (skExCanShare() ? '<button type="button" class="tk-sk-exshare" data-ex="share" id="' + NS + '-sk-exshare">分享</button>' : '') + '</div>' +
-      '<p class="tk-sk-extip">手机上也可以长按上面的图片保存 · <button type="button" class="tk-sk-excopy" data-ex="copy">复制文字</button></p></div>';
+      '<p class="tk-sk-extip">下载没反应的话，长按上面的图片也能存进相册 · <button type="button" class="tk-sk-excopy" data-ex="copy">复制文字</button></p></div>';
   }
   function skExDraw() {
     if (!_skx) return;
     var p = skPlayGet(_skx.id), box = $('sk-exprev'), btn = $('sk-exsave'); if (!p || !box) return;
     var cvs = [];
     try { cvs = skExRender(p, _skx.o); } catch (e) { console.log('[狸猫机·' + SK_APP + '] 排图出错', e); }
-    _skx.cvs = cvs; _skx.urls = []; _skx.step = 0;
+    skExFree(); _skx.cvs = cvs; _skx.urls = []; _skx.step = 0; _skx.obj = [];
     if (!cvs.length) { box.innerHTML = '<p class="tk-sk-exerr">没排出来，换个样子试试</p>'; return; }
     var urls = [];
     box.innerHTML = cvs.map(function (cv, i) {
       var u = ''; try { u = cv.toDataURL('image/png'); } catch (e) {}
       if (!/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(u)) return '';
       urls.push(u);
-      return '<img class="tk-sk-eximg" alt="第 ' + (i + 1) + ' 张" src="' + u + '">';
+      // 长按存图（12-07）：Chromium 内核在进程间传地址的上限是 2MB，超过的 data 地址长按只震一下、不弹「保存图片」。
+      //   这样的大图（长图、好几千像素高的）预览改用很短的 blob 地址（酒馆页面那一侧的 URL 注册，图在那边的文档里）；保存 / 分享照旧用 data 地址
+      var src = u;
+      if (u.length > 2 * 1024 * 1024 - 64) { try { src = (VIEW.URL || URL).createObjectURL(skExBlob(u)); _skx.obj.push(src); } catch (e) { src = u; } }
+      return '<img class="tk-sk-eximg" alt="第 ' + (i + 1) + ' 张" src="' + src + '">';
     }).join('');
     _skx.urls = urls; _skx.step = 0;                       // 保存用的就是这几张（换了样子重排，一张张存的进度从头算）
     box.scrollTop = 0;
@@ -23174,11 +23180,33 @@
     if (y + bh > vh - 8) y = Math.max(8, r.top - bh - 10);
     b.style.left = Math.round(x) + 'px'; b.style.top = Math.round(y) + 'px';
   }
+  // 书摘扩展（12-07 Fan：「正文选一段生图好像和这个书摘按钮冲突」）：它在选区正下方 6px 弹自己的工具条，我们的「📷 拍下来」在下方 10px，
+  //   两个叠在一起、我们的还压在上面。它留了对外接口 BookExcerpt.addSelectionButton（接口文档：装了就往它的工具条里加按钮）：
+  //   装了书摘 → 「拍下来」挂进它的工具条（只在聊天里），我们自己的浮动按钮不出；没装 → 照旧。它比我们晚启动就等它喊 book-excerpt:ready 再挂；
+  //   手机收摊（albumDisarm）时摘下来、不再听 ready（它的文档要求：不然它重新加载时会把已经关掉的脚本的按钮登记回去）
+  var AL_BE_ID = 'tanuki-phone-shoot';
+  function alBE() { try { var be = VIEW.BookExcerpt; return be && be.apiVersion >= 1 && typeof be.addSelectionButton === 'function' ? be : null; } catch (e) { return null; } }
+  function alBEShoot(o) {
+    o = o || {};
+    if (!_live || !alAppOn()) return;
+    var txt = String(o.text || '').trim(), fl = o.mesId;
+    if (txt.length < 2) { alNote('多选几个字再拍', 'info'); return; }
+    if (fl == null || fl === '') { alNote('选同一楼里的一段再拍', 'info'); return; }
+    try { VIEW.getSelection().removeAllRanges(); } catch (e) {}
+    alShoot(txt, String(fl));
+  }
+  function alBEAdd() {
+    var be = alBE(); if (!be) return false;
+    try { be.addSelectionButton({ id: AL_BE_ID, label: '拍下来', icon: 'fa-solid fa-camera', where: 'chat', onClick: alBEShoot }); _al.be = true; return true; } catch (e) { console.log('[狸猫机·' + AL_APP + '] 挂进书摘工具条没成，用自己的按钮', e); return false; }
+  }
+  function alBERemove() { if (!_al.be) return; _al.be = false; try { var be = alBE(); if (be && typeof be.removeSelectionButton === 'function') be.removeSelectionButton(AL_BE_ID); } catch (e) {} }
+  function alBEReady() { if (_al.armed) alBEAdd(); }
   function alOnSel() {
     if (_al.timer) clearTimeout(_al.timer);
     _al.timer = setTimeout(function () {
       _al.timer = 0;
       if (!_live || !alAppOn()) { alCamHide(); return; }
+      if (alBE() && (_al.be || alBEAdd())) { alCamHide(); return; }   // 装了书摘：「拍下来」在它的工具条里
       var info = alSelInfo(); if (info) alCamShow(info); else alCamHide();
     }, 260);
   }
@@ -23188,6 +23216,7 @@
     DOC.addEventListener('selectionchange', alOnSel);
     DOC.addEventListener('click', alOnPicClick, true);
     var ch = DOC.getElementById('chat'); if (ch) { ch.addEventListener('scroll', alOnScroll, { passive: true }); _al.chatEl = ch; }
+    alBEAdd(); try { VIEW.addEventListener('book-excerpt:ready', alBEReady); } catch (e) {}
   }
   function albumDisarm() {
     if (!_al.armed) return; _al.armed = false;
@@ -23195,6 +23224,7 @@
     DOC.removeEventListener('click', alOnPicClick, true);
     if (_al.chatEl) { try { _al.chatEl.removeEventListener('scroll', alOnScroll); } catch (e) {} _al.chatEl = null; }
     if (_al.timer) { clearTimeout(_al.timer); _al.timer = 0; }
+    alBERemove(); try { VIEW.removeEventListener('book-excerpt:ready', alBEReady); } catch (e) {}
     alCamHide();
   }
 
