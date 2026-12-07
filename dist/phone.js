@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.2';
+  var VERSION = '1.21.3';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -3117,7 +3117,46 @@
   // ─── 各 app 共用的小工具（外卖 / 小游戏 / 聊天红包都用；原样搬自 SD 购物 app 的那几个）───
   function fmtCNY(n) { var v = Number(n) || 0; return '￥' + v.toLocaleString('en-US'); }
   function phoneUid(pre) { return pre + Date.now() + Math.floor(Math.random() * 1000); }
-  function phoneConfirm(msg) { try { return VIEW.confirm(msg); } catch (e) { return true; } }
+  // 确认：平常用浏览器的确认框。有的环境把确认框挡了（套壳的 app、勾过「不再让这个网页弹框」）：confirm 一眨眼就回「取消」，看着像点了没反应
+  //   （12-07 玩家茹若：删聊天记录、买气泡都点不动）。人点「取消」至少要零点几秒，所以瞬间回「取消」就当是被挡了，往后改用手机自己的小卡
+  //   （.tk-xask 那套样子）：这一下先不放行，小卡上点「好」＝把刚才点的那个按钮替玩家再点一次，那一次直接放行
+  var cfmOwn = false, cfmPass = null, cfmEl = null;
+  function cfmTrack(ev) { if (ev.isTrusted) cfmEl = ev.target; }
+  function cfmOff() { try { DOC.removeEventListener('click', cfmTrack, true); } catch (e) {} }
+  try { DOC.addEventListener('click', cfmTrack, true); window.addEventListener('pagehide', cfmOff); window.addEventListener('unload', cfmOff); } catch (e) {}
+  function phoneConfirm(msg) {
+    msg = String(msg == null ? '' : msg);
+    if (cfmPass && cfmPass.m === msg && Date.now() - cfmPass.t < 5000) { cfmPass = null; return true; }
+    if (!cfmOwn) {
+      var t0 = Date.now(), r;
+      try { r = VIEW.confirm(msg); } catch (e) { return true; }
+      if (r || Date.now() - t0 > 60) return !!r;
+      cfmOwn = true; console.log('[狸猫机] 浏览器的确认框弹不出来（被挡了），改用手机里的确认小卡');
+    }
+    var el = cfmEl, sc = DOC.querySelector('#' + NS + '-panel .tk-screen');
+    if (!sc || !isOpen()) return false;
+    var old = DOC.getElementById(NS + '-cfm'); if (old && old.parentNode) old.parentNode.removeChild(old);
+    var ln = msg.split('\n'), box = DOC.createElement('div'); box.className = 'tk-xask'; box.id = NS + '-cfm';
+    box.innerHTML = '<div class="tk-xask-card" role="dialog" aria-modal="true" aria-label="' + esc(ln[0]) + '"><div class="tk-xask-top"><b>' + esc(ln[0]) + '</b></div>' +
+      (ln.length > 1 ? '<p>' + esc(ln.slice(1).join(' ')) + '</p>' : '') +
+      '<div class="tk-xask-b"><button type="button" class="tk-btn pri" data-k="yes">好</button><button type="button" class="tk-btn" data-k="no">算了</button></div></div>';
+    box.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-k]') : null;
+      if (!b && ev.target !== box) return;
+      if (box.parentNode) box.parentNode.removeChild(box);
+      if (!b || b.getAttribute('data-k') !== 'yes') return;
+      while (el && typeof el.click !== 'function') el = el.parentNode;   // 点在按钮里的 svg 图标上：svg 没有 click()，往上找到按钮
+      if (el && el.isConnected) { cfmPass = { m: msg, t: Date.now() }; try { el.click(); } catch (e) {} }
+      else phoneToast('info', '再点一次刚才那个按钮就行');
+    });
+    sc.appendChild(box);
+    try { box.querySelector('.tk-btn').focus(); } catch (e) {}
+    return false;
+  }
+  // ☑ 多选删除用的两个小图：勾上的白勾（圆圈底色跟皮肤走）、删除前面的小垃圾桶（线条，跟字一个颜色）
+  var MS_TICK = 'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27M2.7 6.2l2.2 2.2 4.5-4.7%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%271.8%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")';
+  var MS_BIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 4.4h10.4M6.3 4.4V2.9h3.4v1.5M4.4 4.4l.6 8.3c.05.7.6 1.3 1.3 1.3h3.4c.7 0 1.25-.6 1.3-1.3l.6-8.3M6.8 7v4.4M9.2 7v4.4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   // 提示：酒馆的 toastr（有就用）+ 手机屏幕顶上一小条（手机盖住 toastr 时也看得见）
   function phoneToast(kind, msg, title) {
     try { var t = typeof toastr !== 'undefined' ? toastr : VIEW.toastr; if (t && t[kind]) t[kind](msg, title || ''); } catch (e) {}
@@ -3575,6 +3614,7 @@
     return '<div class="tk-card tk-pf-sec tk-pf-acts">' +
       '<button class="tk-pf-act" id="' + NS + '-pf-ins"><span>✎</span>插入正文<small>' + (un ? '还有 ' + un + ' 句没在正文里' : '都已经在正文里了') + '</small></button>' +
       (pfHasReply(chatId) ? '<button class="tk-pf-act" id="' + NS + '-pf-redo"><span>↻</span>重新回最近这一轮</button>' : '') +
+      (msCount(chatId) ? '<button class="tk-pf-act" id="' + NS + '-pf-msel"><span>☑&#xFE0E;</span>多选删除<small>回到聊天，勾上要删的几条</small></button>' : '') +
       '<button class="tk-pf-act warn" id="' + NS + '-pf-clear"><span>⌫</span>' + (chatId.indexOf('g_') === 0 ? '清空群聊记录' : '清空和 TA 的聊天记录') + '</button>' + (extra || '') + '</div>';
   }
   function bindPfActions(chatId, label, isGroup, redraw) {
@@ -3596,6 +3636,11 @@
     if (rd) rd.addEventListener('click', function () {
       if (generating || !phoneConfirm('让 TA 重新回一遍？')) return;
       _pfBack = null; showScreen(isGroup ? 'group' : 'chat', isGroup ? chatId.slice(2) : chatId); rerollLast(chatId, isGroup);
+    });
+    var msb = $('pf-msel');
+    if (msb) msb.addEventListener('click', function () {
+      if (generating) { phoneToast('info', '等 TA 回完再挑', phoneName()); return; }
+      _pfBack = null; showScreen(isGroup ? 'group' : 'chat', isGroup ? chatId.slice(2) : chatId); msEnter(chatId, null);
     });
     $('pf-clear').addEventListener('click', function () {
       if (!phoneConfirm('清空' + label + '的聊天记录？\n只清这一个聊天，手机里别的记录、钱包、人物小卡都不动。')) return;
@@ -3808,6 +3853,28 @@
     P + ' .tk-pf-hero .tk-pf-av .tk-av.g{font-size:36px}',
     // 聊天里：对方最近一轮最后一个气泡右边一个小 ↻（看得见 17px、点的范围 28px，和时间一个颜色；位置由 redoPlace() 量着放）
     P + ' .tk-mb.rd-on{position:relative}',
+    // ☑ 多选删除（12-07 Fan：「界面做好看一点不要做出来雷霆大按钮」）：每条消息左边一个 18px 的小圆圈，勾上＝皮肤主色 + 白勾；
+    //   底下细细一条（和输入栏同一个底色、同一条分隔线）：左「取消」、中间「已选 N 条」、右边一颗小小的淡红「删除」
+    P + '{--ms-on:var(--sky)}', P + '.tk-wx{--ms-on:#07C160}', P + '.tk-wa{--ms-on:#00A884}', P + '.tk-ln{--ms-on:#06C755}',
+    P + ' .tk-msel{-webkit-user-select:none;user-select:none}',
+    P + ' .tk-msel [data-hk]:not(.gm-l){position:relative;padding-left:30px;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    P + ' .tk-msel [data-hk]:not(.gm-l)::before{content:"";position:absolute;left:3px;top:50%;width:18px;height:18px;margin-top:-9px;box-sizing:border-box;border-radius:50%;' +
+      'border:1.5px solid rgba(0,0,0,.24);background:rgba(255,255,255,.9) center/12px 12px no-repeat;transition:background-color .12s,border-color .12s}',
+    P + ' .tk-msel [data-hk].ms-on:not(.gm-l)::before{border-color:var(--ms-on);background-color:var(--ms-on);background-image:' + MS_TICK + '}',
+    P + ' .tk-msel .tk-redo{display:none}',
+    P + ' .tk-msbar{flex:none;display:flex;align-items:center;gap:10px;min-height:50px;box-sizing:border-box;padding:8px 14px;background:var(--c-ibar,var(--paper));' +
+      'border-top:.5px solid var(--c-line,var(--line));color:var(--c-ink,var(--ink));animation:' + NS + '-msin .16s ease-out both}',
+    P + ' .tk-body>.tk-msbar{order:3}',
+    P + ' .tk-msbar button{margin:0;border:0;background:none;font:inherit;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:none;min-width:0;width:auto;height:auto}',
+    P + ' .tk-msbar .tk-msx{padding:7px 4px;font-size:14px;color:inherit;opacity:.7}', P + ' .tk-msbar .tk-msx:hover{opacity:1}',
+    P + ' .tk-msn{flex:1;min-width:0;text-align:center;font-size:12.5px;opacity:.55}',
+    P + ' .tk-msbar .tk-msdel{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 13px;border-radius:15px;font-size:13.5px;font-weight:600;color:#E5484D;background:rgba(229,72,77,.1);transition:background-color .12s,color .12s}',
+    P + ' .tk-msdel svg{width:14px;height:14px;display:block;pointer-events:none}', P + ' .tk-msdel span{pointer-events:none}',
+    P + ' .tk-msbar .tk-msdel:disabled{color:rgba(0,0,0,.26);background:rgba(0,0,0,.045);cursor:default}',
+    P + ' .tk-msbar .tk-msdel:not(:disabled):hover{background:rgba(229,72,77,.16)}',
+    P + ' .tk-msbar button:focus-visible{outline:2px solid var(--ms-on);outline-offset:2px}',
+    '@keyframes ' + NS + '-msin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-msbar{animation:none}}',
     P + ' .tk-redo{position:absolute;z-index:1;width:28px;height:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;outline:none}',
     P + ' .tk-redo i{display:flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;font-style:normal;font-size:12px;line-height:1;color:var(--ink3);transition:background .15s,color .15s}',
     P + ' .tk-redo:hover i{background:rgba(255,255,255,.8);color:var(--ink2)}', P + ' .tk-redo:focus-visible i{box-shadow:0 0 0 2px var(--sky)}',
@@ -23191,6 +23258,7 @@
   function alOnPicClick(e) {
     if (!_live) return;
     var t = e.target; if (!t || !t.closest) return;
+    if (t.closest('.tk-msel')) return;   // 聊天在多选删除：点照片是勾选，不打开
     var d = t.closest('[data-al-dev]');
     if (d) {
       e.preventDefault(); e.stopPropagation();
@@ -23974,7 +24042,7 @@
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
     $('b-clear').addEventListener('click', async function () {
-      if (!VIEW.confirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、卡里的 app 存的东西都会清掉。')) return;
+      if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、卡里的 app 存的东西都会清掉。')) return;
       await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok)$/.test(k)) delete p[k]; }); });   // xd / xh / xhl / xok：卡里的 app（§11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       _walPend = [];
@@ -24055,6 +24123,7 @@
     var isG = chatId.indexOf('g_') === 0;
     var gmOn = !isG && typeof gmChatOn === 'function' && gmChatOn();   // ＋ 里的「玩游戏」：只在私聊、小游戏装着的时候有（§4f，群聊没有游戏）
     _redoChat = chatId;                                   // 「↻ 重新回」认的是这个会话（renderMessages 里就要用）
+    _ms = null;                                           // 多选删除：重画聊天页就不在选了
     body().innerHTML =
       '<div class="tk-nav tk-cnav"><div class="tk-back" id="' + NS + '-back">‹</div>' +
         '<div class="tk-who" id="' + NS + '-who" role="button" tabindex="0" title="' + (isG ? '群资料' : '看 TA 的资料、换头像、人物小卡') + '"><span class="tk-avw">' + avHtml + '</span><h2>' + esc(title) + '</h2></div>' +
@@ -24148,9 +24217,10 @@
         if (!mine) return;
       }
       if (mine && row.dataset.mid && !row.classList.contains('gm-l') && e.target.closest('.tk-bub')) {   // 小游戏里的一步不撤回（游戏有自己的悔棋 / 不玩了）
-        if (VIEW.confirm('撤回这条消息？')) recallMsg(chatId, row.dataset.mid);
+        if (phoneConfirm('撤回这条消息？')) recallMsg(chatId, row.dataset.mid);
       }
     });
+    msBind(chatId);                                       // ☑ 多选删除：长按 / 右键进来
     var input = $('in');
     // 回车 = 攒一条（多条气泡），➤ = 把攒的一起发出去让对方回；Shift+回车换行
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); queueFn(); } });
@@ -24190,6 +24260,7 @@
     sepReset();
     area.innerHTML = hist.length ? hist.map(function (m) { return sepStep(m) + msgHtml(m); }).join('') : '<div class="tk-sys tk-nomsg"><span>还没有消息，说点什么吧</span></div>';
     syncRedo();
+    msReapply(chatId);
     area.scrollTop = area.scrollHeight;
   }
   // 对方最近一轮回复的最后一个气泡右边，一个小小的 ↻（12-03 Fan：原来那颗「↻ 重新回」药丸太大了）：只有图标、和时间一个颜色，
@@ -24227,7 +24298,7 @@
     var b = $('redo');
     redoPlace();
     mb.querySelectorAll('img').forEach(function (im) { if (!im.complete) im.addEventListener('load', redoPlace, { once: true }); });   // 表情包图片晚到：再对一次位置
-    var go = function () { if (generating || !VIEW.confirm('让 TA 重新回一遍？')) return; rerollLast(cid, isG); };
+    var go = function () { if (generating || !phoneConfirm('让 TA 重新回一遍？')) return; rerollLast(cid, isG); };
     b.addEventListener('click', function (e) { e.stopPropagation(); go(); });
     b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   }
@@ -24241,10 +24312,10 @@
     var ini = (!me && !au) ? esc(String(m.senderName || (c && c.name) || '?').slice(0, 1)) : '';
     var sn = (!me && m.senderName) ? '<div class="tk-sn" style="color:' + (c && /^#[0-9a-f]{6}$/i.test(String(c.theme || '')) ? c.theme : '#6a5d50') + '">' + esc(m.senderName) + '</div>' : '';
     if (m.kind === 'claim') {
-      return '<div class="tk-sys"><span>' + esc(me ? '你' : (m.senderName || '对方')) + '领取了' + (me ? '对方' : '你') + '的红包</span></div>';
+      return '<div class="tk-sys"' + msHk(m) + '><span>' + esc(me ? '你' : (m.senderName || '对方')) + '领取了' + (me ? '对方' : '你') + '的红包</span></div>';
     }
     if (m.kind === 'recall') {
-      return '<div class="tk-sys"><span>' + esc(me ? '你' : (m.senderName || '对方')) + '撤回了一条消息</span></div>';
+      return '<div class="tk-sys"' + msHk(m) + '><span>' + esc(me ? '你' : (m.senderName || '对方')) + '撤回了一条消息</span></div>';
     }
     var bqb = (m.text || '').match(/^<bqb>(.*?)<\/bqb>$/), inner;
     if (m.kind === 'redpacket') {
@@ -24263,7 +24334,7 @@
     else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '<i class="tk-tsp"></i></div>';
     // 通讯录里有这个人：小头像走共用的 maHtml（没头像＝名字第一个字 + TA 的颜色，小游戏、各 app 一个样子）；找不到的（群里的路人）照消息里记的
     var ma = me ? meMaHtml() : c ? maHtml(c, false) : '<div class="tk-ma' + (ini ? ' ini' : '') + '" style="' + av + '">' + ini + '</div>';
-    return '<div class="tk-msg' + (me ? ' me' : '') + (m.g ? ' gm-l' : '') + '" data-mid="' + esc(m.id || '') + '">' + ma + '<div class="tk-mb">' + sn + inner +
+    return '<div class="tk-msg' + (me ? ' me' : '') + (m.g ? ' gm-l' : '') + '" data-mid="' + esc(m.id || '') + '"' + msHk(m) + '>' + ma + '<div class="tk-mb">' + sn + inner +
       '<div class="tk-mt">' + esc(m.time || '') + '</div></div></div>';
   }
   // 气泡皮肤（小商城，apps_skins.fragment.js）：只挂普通文字气泡；没装 / 出错 = 原版
@@ -24583,6 +24654,207 @@
       });
     }
     renderMessages(chatId); syncSendBtn(chatId);
+  }
+  // ─── ☑ 多选删除（12-07 玩家茹若：「能不能批量删除选中的聊天记录」；Fan：「界面做好看一点不要做出来雷霆大按钮」）───
+  //   进来：长按一条消息（电脑上右键也行），或者资料页「多选删除」。每条消息左边一个小圆圈，点消息＝勾上 / 取消；输入栏换成细细一条「取消 · 已选 N 条 · 删除」。
+  //   双方的话、「领取了红包」「撤回了一条消息」那一行都能选；小游戏里一步一步的不算（游戏有自己的悔棋）。对方说的话没有 id，认 histKey（谁说的 + 什么时候 + 说了什么）+ 第几个一样的。
+  //   删的时候：自己发的、没人领的红包，钱退回零钱；攒着没发的条数跟着少；正文水位线 f_ 往前挪；已经写进正文的那几句，在正文里这个聊天的那几段里擦掉
+  //   （手机是正本、正文是誊抄本——skill 06 第 49 条；只走 safeFloorWrite 的 remove）。SD / SB 手机的多选删除是同一个思路
+  var _ms = null, _msSkip = 0;   // _ms = { cid, set: { '<histKey>§<第几个>': 1 } }；_msSkip：长按松手带出来的那一下 click 不算
+  function msKeyable(m) { return !!m && !m.g && m.sender !== 'system' && m.kind !== 'call'; }
+  function msHk(m) { return msKeyable(m) ? ' data-hk="' + esc(histKey(m)) + '"' : ''; }
+  function msCount(chatId) { return getHistory(chatId).filter(msKeyable).length; }
+  function msOn() { return !!(_ms && $('msbar')); }
+  function msRowOf(t) {
+    var area = $('chat'), r = t && t.closest ? t.closest('[data-hk]') : null;
+    return r && area && area.contains(r) && !r.classList.contains('gm-l') ? r : null;
+  }
+  function msIdOf(row) {
+    var k = row.getAttribute('data-hk'), n = 0, all = $('chat').querySelectorAll('[data-hk]');
+    for (var i = 0; i < all.length && all[i] !== row; i++) if (all[i].getAttribute('data-hk') === k) n++;
+    return k + '§' + n;
+  }
+  function msPick(h, sel) {   // 记录里哪几条被勾上了（下标）
+    var occ = {}, out = [];
+    h.forEach(function (m, i) { if (!msKeyable(m)) return; var k = histKey(m), c = occ[k] || 0; occ[k] = c + 1; if (sel[k + '§' + c]) out.push(i); });
+    return out;
+  }
+  function msSync() {
+    var n = _ms ? Object.keys(_ms.set).length : 0, l = $('msn'), d = $('msdel');
+    if (l) l.textContent = n ? '已选 ' + n + ' 条' : '点消息勾选';
+    if (d) d.disabled = !n;
+  }
+  function msReapply(chatId) {
+    var area = $('chat'); if (!area) return;
+    var on = msOn() && _ms.cid === chatId; area.classList.toggle('tk-msel', on);
+    if (!on) return;
+    var seen = {};
+    area.querySelectorAll('[data-hk]').forEach(function (r) { var k = r.getAttribute('data-hk'), n = seen[k] || 0; seen[k] = n + 1; r.classList.toggle('ms-on', !!_ms.set[k + '§' + n]); });
+    msSync();
+  }
+  function msEnter(chatId, row) {
+    if (generating) { phoneToast('info', '等 TA 回完再挑', phoneName()); return; }
+    var area = $('chat'), ib = body() && body().querySelector('.tk-inbar'); if (!area || !ib) return;
+    if (!msOn()) {
+      _ms = { cid: chatId, set: {} };
+      closeStickers(); closeMore(); redoRemove();
+      var bar = DOC.createElement('div'); bar.className = 'tk-msbar'; bar.id = NS + '-msbar';
+      bar.innerHTML = '<button type="button" class="tk-msx" id="' + NS + '-msx">取消</button><span class="tk-msn" id="' + NS + '-msn" aria-live="polite"></span>' +
+        '<button type="button" class="tk-msdel" id="' + NS + '-msdel">' + MS_BIN + '<span>删除</span></button>';
+      try { bar.style.paddingBottom = VIEW.getComputedStyle(ib).paddingBottom; } catch (e) {}   // 各套皮的输入栏底下留的高度不一样（微信那套要躲开横杠）
+      ib.style.display = 'none'; ib.parentNode.insertBefore(bar, ib.nextSibling);
+      $('msx').addEventListener('click', msExit);
+      $('msdel').addEventListener('click', msDelete);
+    }
+    if (row) _ms.set[msIdOf(row)] = 1;
+    msReapply(chatId);
+  }
+  function msExit() {
+    _ms = null;
+    var bar = $('msbar'); if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
+    var ib = body() && body().querySelector('.tk-inbar'); if (ib) ib.style.display = '';
+    var area = $('chat'); if (area) { area.classList.remove('tk-msel'); area.querySelectorAll('.ms-on').forEach(function (r) { r.classList.remove('ms-on'); }); }
+    syncRedo();
+  }
+  // renderChatUI 里装：长按（480ms，手指挪开 8px 以上不算）/ 右键进来；选着的时候点聊天区域只管勾选（领红包、放语音、撤回、看照片一律不动）
+  function msBind(chatId) {
+    var area = $('chat'); if (!area) return;
+    var lp = null, fired = false;
+    var off = function () { if (lp) { clearTimeout(lp.t); lp = null; } };
+    area.addEventListener('pointerdown', function (e) {
+      off(); fired = false;
+      if (msOn() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      var r = msRowOf(e.target); if (!r) return;
+      lp = { x: e.clientX, y: e.clientY, t: setTimeout(function () {
+        lp = null; fired = true;
+        try { var sl = VIEW.getSelection && VIEW.getSelection(); if (sl) sl.removeAllRanges(); } catch (x) {}
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch (x) {}
+        msEnter(chatId, r);
+      }, 480) };
+    });
+    area.addEventListener('pointermove', function (e) { if (lp && (Math.abs(e.clientX - lp.x) > 8 || Math.abs(e.clientY - lp.y) > 8)) off(); });
+    area.addEventListener('pointerup', function () { off(); if (fired) { fired = false; _msSkip = Date.now() + 450; } });
+    area.addEventListener('pointercancel', off);
+    area.addEventListener('scroll', off, { passive: true });
+    area.addEventListener('contextmenu', function (e) {
+      var r = msRowOf(e.target); if (!r) return;
+      e.preventDefault(); off();
+      if (!msOn()) { fired = false; msEnter(chatId, r); }
+    });
+    area.addEventListener('click', function (e) {
+      if (!msOn() || _ms.cid !== chatId) return;
+      e.stopPropagation(); e.preventDefault();
+      if (_msSkip && Date.now() < _msSkip) { _msSkip = 0; return; }
+      _msSkip = 0;
+      var r = msRowOf(e.target); if (!r) return;
+      var id = msIdOf(r);
+      if (_ms.set[id]) delete _ms.set[id]; else _ms.set[id] = 1;
+      r.classList.toggle('ms-on', !!_ms.set[id]); msSync();
+    }, true);
+  }
+  async function msDelete() {
+    if (!msOn()) return;
+    var cid = _ms.cid, sel = Object.assign({}, _ms.set), n = Object.keys(sel).length;
+    if (!n) return;
+    if (generating) { phoneToast('info', '等 TA 回完再删', phoneName()); return; }
+    if (!phoneConfirm('删掉选中的 ' + n + ' 条？\n只删这个聊天里的这几条；已经写进正文的，也从正文里擦掉。')) return;
+    var d = $('msdel'); if (d) d.disabled = true;
+    var r = null; try { r = await deleteMsgs(cid, sel); } catch (e) { console.log('[狸猫机] 多选删除出错', e); }
+    msExit();
+    if (viewing(cid)) { renderMessages(cid); syncSendBtn(cid); }
+    if (!r || !r.n) { phoneToast('warning', '没删成：这几条刚刚变过，再挑一次', phoneName()); return; }
+    var t = '删掉了 ' + r.n + ' 条';
+    if (r.back) t += '，红包里的 ' + fmtCNY(r.back) + ' 退回零钱';
+    var miss = r.story - r.scrubbed;
+    if (r.story) t += miss > 0 ? '。正文里还有 ' + miss + ' 句没擦到（那一楼被改过，或者整楼就是这几句），要的话在酒馆里手动删' : '，正文里的也擦掉了';
+    phoneToast(miss > 0 ? 'warning' : 'success', t, phoneName());
+  }
+  // 真的删：返回 { n: 删了几条, back: 退回多少钱, story: 其中写进过正文的几句, scrubbed: 正文里擦掉了几句 }
+  async function deleteMsgs(chatId, sel) {
+    var me = userName(), hist = getHistory(chatId), mark = phoneData()['f_' + chatId] || 0;
+    if (mark > hist.length) mark = 0;
+    var rows = [], back = 0, rps = {};
+    msPick(hist, sel).forEach(function (i) {
+      var m = hist[i];
+      if (i < mark) { var fr = fenceRow(m, me); if (fr) rows.push(fr); }
+      if (m.kind === 'redpacket' && m.sender === 'user') { if (m.id) rps['rp:' + m.id] = 1; if (m.paid && !m.opened) back += Number(m.amount) || 0; }
+    });
+    var n = 0;
+    await updatePhone(function (p) {
+      var h = Array.isArray(p['h_' + chatId]) ? p['h_' + chatId] : [], q = p['q_' + chatId] || 0, f = p['f_' + chatId] || 0;
+      if (f > h.length) f = 0;
+      var cut = {}; msPick(h, sel).forEach(function (i) { cut[i] = 1; });
+      var keep = [], cq = 0, cf = 0;
+      h.forEach(function (m, i) { if (!cut[i]) { keep.push(m); return; } n++; if (i >= h.length - q) cq++; if (i < f) cf++; });
+      if (!n) return;
+      p['h_' + chatId] = keep;
+      if (q - cq > 0) p['q_' + chatId] = q - cq; else delete p['q_' + chatId];
+      if (f - cf > 0) p['f_' + chatId] = f - cf; else delete p['f_' + chatId];
+      if (Object.keys(rps).length) bbDrop(p, function (e) { return !!rps[e.key]; });   // 小黑板上那个红包跟着撤
+    });
+    if (!n) return { n: 0, back: 0, story: 0, scrubbed: 0 };
+    if (back && walletOn()) walletCredit(back, '红包退回 · ' + chatLabel(chatId)); else back = 0;
+    try { refreshInjection(); syncBadge(); } catch (e) {}
+    var scrubbed = 0;
+    if (rows.length) { try { scrubbed = await scrubFloorRows(chatId, rows); } catch (e) { console.log('[狸猫机] 多选删除：擦正文里的那几句出错', e); } }
+    return { n: n, back: back, story: rows.length, scrubbed: scrubbed };
+  }
+  // 删掉的几句已经写进正文：在最近 150 楼里、这个聊天的那几段（时间行以「 · 与 X 的私聊」/「 · 群聊「X」」结尾）里，从新往旧、从下往上找一模一样的行剪掉；
+  //   一段剪空了连时间行一起剪；整个围栏剪空了连围栏一起剪。整楼就是这一个围栏（手机另起的那一楼）而且要剪空的，不动——楼不归手机删。返回擦掉了几句
+  async function scrubFloorRows(chatId, rows) {
+    var isG = chatId.indexOf('g_') === 0, g = isG ? findGroup(chatId.slice(2)) : null, c = isG ? null : findContact(chatId);
+    if (isG ? !g : !c) return 0;
+    var tail = ' · ' + fenceSafe(isG ? '群聊「' + g.name + '」' : '与 ' + c.name + ' 的私聊');
+    var need = {}, left = rows.length, done = 0, last = -1;
+    rows.forEach(function (r) { need[r] = (need[r] || 0) + 1; });
+    try { last = Number(getLastMessageId()); } catch (e) {}
+    if (!(last >= 0)) return 0;
+    var msgs = []; try { msgs = getChatMessages(Math.max(0, last - 150) + '-' + last) || []; } catch (e) { return 0; }
+    for (var k = msgs.length - 1; k >= 0 && left > 0; k--) {
+      var fm = msgs[k], txt = fm && fm.role === 'assistant' ? String(fm.message || '') : '';
+      if (txt.indexOf('```chat\n') === -1 || txt.indexOf(tail) === -1) continue;
+      var plan = scrubPlan(txt, tail, need); if (!plan) continue;
+      var removed = 0; plan.spans.forEach(function (sp) { removed += sp[1] - sp[0]; });
+      var own = /^```chat\n[\s\S]*\n```$/.test(txt);
+      if (await safeFloorWrite(Number(fm.message_id), txt, applySpans(txt, plan.spans), { mode: 'remove', spans: plan.spans, budget: removed, own: own, why: '多选删除：擦掉正文里删掉的那几句' })) {
+        Object.keys(plan.used).forEach(function (t) { need[t] -= plan.used[t]; left -= plan.used[t]; });
+        done += plan.n;
+      }
+    }
+    return done;
+  }
+  // 一楼里要剪哪几段：{ spans, n: 剪掉几句, used: { 那一行: 几次 } }；没有可剪的返回 null。need 不动（写成功了才由上面扣）
+  function scrubPlan(txt, tail, need) {
+    var want = Object.assign({}, need), used = {}, spans = [], n = 0, fences = [], at = 0;
+    while (true) {
+      var fs0 = txt.indexOf('```chat\n', at); if (fs0 < 0) break;
+      var cl0 = txt.indexOf('\n```', fs0 + 7); if (cl0 < 0) break;
+      fences.push([fs0, cl0]); at = cl0 + 4;
+    }
+    for (var f = fences.length - 1; f >= 0; f--) {
+      var fs = fences[f][0], cl = fences[f][1], b0 = fs + 8, L = [], off = b0;
+      (b0 <= cl ? txt.slice(b0, cl) : '').split('\n').forEach(function (x) { L.push({ s: off, e: off + x.length, t: x }); off += x.length + 1; });
+      var groups = [], cur = null;
+      L.forEach(function (l, i) {
+        if (l.t.charAt(0) === '#') { cur = { h: i, body: [], mine: l.t.length > tail.length && l.t.slice(-tail.length) === tail }; groups.push(cur); }
+        else if (cur && l.t.trim()) cur.body.push(i);
+      });
+      var cut = {}, fu = {}, fn = 0;
+      for (var gi = groups.length - 1; gi >= 0; gi--) {
+        var G = groups[gi]; if (!G.mine) continue;
+        for (var bi = G.body.length - 1; bi >= 0; bi--) { var li = G.body[bi], t = L[li].t; if (want[t] > 0) { want[t]--; fu[t] = (fu[t] || 0) + 1; cut[li] = 1; fn++; } }
+        if (G.body.length && G.body.every(function (x) { return cut[x]; })) cut[G.h] = 1;
+      }
+      if (!fn) continue;
+      if (L.every(function (l, i) { return cut[i] || !l.t.trim(); })) {   // 整个围栏剪空了：连围栏和它前面的空行一起剪
+        var a = fs; while (a > 0 && /\s/.test(txt.charAt(a - 1))) a--;
+        var z = cl + 4;
+        if (!txt.slice(0, a).trim() && !txt.slice(z).trim()) { Object.keys(fu).forEach(function (x) { want[x] += fu[x]; }); continue; }
+        spans.push([a, z]);
+      } else Object.keys(cut).forEach(function (li) { spans.push([L[li].s - 1, L[li].e]); });
+      Object.keys(fu).forEach(function (x) { used[x] = (used[x] || 0) + fu[x]; }); n += fn;
+    }
+    return n ? { spans: spans, n: n, used: used } : null;
   }
   async function replyGroup(gid) {
     var g = findGroup(gid), chatId = 'g_' + gid;
@@ -28878,7 +29150,7 @@
   if (phElect('刚加载') !== INST) { phBtnShow(false); var _w = phLive(); console.log('[狸猫机] ' + phLabel(INST) + ' 先歇着：' + (_w ? phLabel(_w) + ' 已经在跑了' : '另一份在跑')); }
   // 测试台用：页面上事先放了 __phoneTestHook 才把几个内部函数递出去；真酒馆里没有这个钩子，这一行什么都不做
   try {
-    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
+    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, scrubPlanT: scrubPlan, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
       catUrl: catUrl, safeUrl: safeUrl, cleanAvatar: cleanAvatar, cleanName: cleanName, cleanPeople: cleanPeople, cleanGroups: cleanGroups, slugId: slugId,
       baseCfg: baseCfg, authorCfg: function () { _author = null; return authorCfg(); }, cardKey: cardKey, scriptMode: scriptMode, fpMaterial: fpMaterial, fpPrompt: fpPrompt,
       contacts: function () { return CONTACTS; }, groups: function () { return GROUPS; }, extras: function () { return EXTRAS; },
