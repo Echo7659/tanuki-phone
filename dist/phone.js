@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.3';
+  var VERSION = '1.21.4';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1365,8 +1365,16 @@
   }
   function clearPlace(el) {
     el.style.width = ''; el.style.height = ''; el.style.left = ''; el.style.top = '';
-    el.style.right = ''; el.style.bottom = ''; el.style.transform = '';
+    el.style.right = ''; el.style.bottom = ''; el.style.transform = ''; el.style.transformOrigin = '';
   }
+  // ─── 手机大小（12-07 玩家「现实生活大爆炸中」：「平板上看有点小，我好像一个老年人」；Fan：「最好是平板和电脑都可以调」）───
+  //   平板 / 电脑上整只手机按比例放大缩小（CSS 的 scale 属性，和 transform 分开，摆位置的代码清 transform 不会清掉它）：字、气泡、按钮一起变，排版不动。
+  //   窄屏（手机）上手机本来就铺满屏幕，不缩放。存浏览器本地 tanuki_phone_size，平板和电脑各记各的；屏幕放不下就缩到放得下为止。
+  //   面板里按屏幕位置量着摆东西的地方（聊天里的 ↻、桌面拖图标、阅读翻页和划线小条）用 phoneK() 把量到的屏幕像素换回手机自己的像素
+  var SIZE_LS = 'tanuki_phone_size', SIZE_CHOICES = [90, 100, 110, 120, 135, 150];
+  function sizePref() { var n = 100; try { n = Number(VIEW.localStorage.getItem(SIZE_LS)) || 100; } catch (e) {} return SIZE_CHOICES.indexOf(n) >= 0 ? n : 100; }
+  function sizeFit() { var k = sizePref() / 100, vp = visibleRect(); if (vp.w > 0 && k > 1) k = Math.max(1, Math.min(k, (vp.w - 32) / 340)); return Math.round(k * 100) / 100; }
+  function phoneK() { var p = $('panel'); return p && !p.classList.contains('narrow') ? (parseFloat(p.style.scale) || 1) : 1; }
   function visibleRect() {
     var vv = VIEW.visualViewport;
     return { w: vv ? vv.width : (VIEW.innerWidth || 0), h: vv ? vv.height : (VIEW.innerHeight || 0) };
@@ -1407,9 +1415,16 @@
   function setClientPos(el, x, y) {
     el.style.transform = ''; el.style.right = 'auto'; el.style.bottom = 'auto';
     el.style.left = '0px'; el.style.top = '0px';
-    var r = el.getBoundingClientRect();
-    var sx = (el.offsetWidth && r.width) ? r.width / el.offsetWidth : 1, sy = (el.offsetHeight && r.height) ? r.height / el.offsetHeight : 1;
+    var own = parseFloat(el.style.scale) || 1; if (own !== 1) el.style.transformOrigin = '0 0';   // 手机大小：按左上角摆，自己的缩放不算进「外面整页缩放」的比例
+    var r = measureStill(el, function () { return el.getBoundingClientRect(); });
+    var sx = (el.offsetWidth && r.width) ? r.width / el.offsetWidth / own : 1, sy = (el.offsetHeight && r.height) ? r.height / el.offsetHeight / own : 1;
     el.style.left = ((x - r.left) / sx) + 'px'; el.style.top = ((y - r.top) / sy) + 'px';
+  }
+  // 量位置时，打开手机那一下的弹出动画（缩放＋下移）可能正在播：先拨到最后一帧量，量完拨回去接着播（12-07：不然记住的位置一打开就偏二十来像素）
+  function measureStill(el, fn) {
+    var an = []; try { an = el.getAnimations ? el.getAnimations() : []; } catch (e) {}
+    var at = an.map(function (a) { var t = a.currentTime; try { a.pause(); a.currentTime = a.effect.getComputedTiming().endTime; } catch (e) {} return t; });
+    try { return fn(); } finally { an.forEach(function (a, i) { try { a.currentTime = at[i]; a.play(); } catch (e) {} }); }
   }
   function clampPos(x, y, el) {
     var vp = visibleRect(), r = el.getBoundingClientRect();
@@ -1426,7 +1441,7 @@
     el.style.animation = 'none';                    // 手机刚打开时在播弹出动画（缩放＋下移），量出来会偏十几像素：先停了量，摆好再放回去
     r = el.getBoundingClientRect();
     var h = r.height;
-    if (fit && vp.h - bottom - h < 4) { h = Math.max(320, vp.h - bottom - 4); el.style.height = h + 'px'; }
+    if (fit && vp.h - bottom - h < 4) { h = Math.max(320, vp.h - bottom - 4); el.style.height = (h / (parseFloat(el.style.scale) || 1)) + 'px'; }
     setClientPos(el, Math.max(4, vp.w - right - r.width), Math.max(4, vp.h - bottom - h));
     el.style.animation = '';
   }
@@ -1480,12 +1495,15 @@
     p.style.display = 'flex';
     if (isNarrow()) {
       var vp = visibleRect(), w = Math.min(392, vp.w - 10), top = 6;
-      p.classList.add('narrow');
+      p.classList.add('narrow'); p.style.scale = ''; p.style.removeProperty('--tk-k');
       clientPlace(p, (vp.w - w) / 2, top, w, Math.max(360, inputTop() - top - 8));
       p.style.maxHeight = 'none'; p.style.maxWidth = 'none'; p.style.minHeight = '0';
     } else {
       p.classList.remove('narrow');
       clearPlace(p); p.style.maxHeight = ''; p.style.maxWidth = ''; p.style.minHeight = '';
+      var sk = sizeFit();
+      p.style.scale = sk === 1 ? '' : String(sk); p.style.transformOrigin = sk === 1 ? '' : '100% 100%';
+      if (sk === 1) p.style.removeProperty('--tk-k'); else p.style.setProperty('--tk-k', String(sk));
       var sp = loadPos(POS_PANEL);
       if (sp) { var cp = clampPos(sp.x, sp.y, p); setClientPos(p, cp.x, cp.y); }
       else anchorFix(p, 24, ballLift() + 66, true);     // 和电脑上一样：手机底边在球上面 10px（30 + 56 + 10 = 96）
@@ -1568,7 +1586,7 @@
     '@media (prefers-reduced-motion:reduce){' + B + ' *{animation:none!important}}',
 
     /* ── 手机壳：核桃木 ── */
-    P + '{position:fixed;right:24px;bottom:96px;width:340px;height:min(700px,calc(100vh - 120px));box-sizing:border-box;',
+    P + '{position:fixed;right:24px;bottom:96px;width:340px;height:min(700px,calc((100vh - 120px) / var(--tk-k,1)));box-sizing:border-box;',   // --tk-k：手机大小（放大了高度就按比例让出来）
     'z-index:2147483599;display:none;flex-direction:column;isolation:isolate;',
     '--ink:#2a221a;--ink2:#6a5d50;--ink3:#a2978b;--paper:rgba(255,250,240,.90);--line:rgba(42,34,26,.10);',
     '--rose:#F3C7CD;--rose-ink:#5a2a33;--sky:#5B93D6;--sky-soft:rgba(91,147,214,.16);--leaf:#6E9A3A;',
@@ -2631,9 +2649,9 @@
   }
   // 图标在它容器里排好的位置（不算正在播的让位动画）
   function deskSlot(box, it) {
-    var cr = box.getBoundingClientRect();
-    var l = cr.left + it.offsetLeft - box.scrollLeft, t = cr.top + it.offsetTop - box.scrollTop;
-    return { left: l, top: t, right: l + it.offsetWidth, bottom: t + it.offsetHeight, cx: l + it.offsetWidth / 2 };
+    var cr = box.getBoundingClientRect(), k = phoneK();           // offset 是手机自己的像素，换成屏幕像素和指针比
+    var l = cr.left + (it.offsetLeft - box.scrollLeft) * k, t = cr.top + (it.offsetTop - box.scrollTop) * k;
+    return { left: l, top: t, right: l + it.offsetWidth * k, bottom: t + it.offsetHeight * k, cx: l + it.offsetWidth * k / 2 };
   }
   function deskIds(box) { return [].slice.call(box.querySelectorAll('.tk-app')).map(function (x) { return x.dataset.app; }); }
   // 换位置前后量一遍：别的图标从旧位置滑到新位置（FLIP）
@@ -2643,9 +2661,10 @@
     var first = els.map(function (x) { return x.getBoundingClientRect(); });
     mutate();
     if (deskReduced()) return;
+    var k = phoneK();
     els.forEach(function (x, i) {
       if (x === skip) return;
-      var r = x.getBoundingClientRect(), dx = first[i].left - r.left, dy = first[i].top - r.top;
+      var r = x.getBoundingClientRect(), dx = (first[i].left - r.left) / k, dy = (first[i].top - r.top) / k;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
       x.style.transition = 'none'; x.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
       void x.offsetWidth;
@@ -2656,7 +2675,8 @@
     var desk = $('desk'); if (!desk) return false;
     var r = el.getBoundingClientRect(), dr = desk.getBoundingClientRect();
     var g = el.cloneNode(true); g.removeAttribute('id'); g.classList.add('tk-dghost'); g.setAttribute('aria-hidden', 'true');
-    g.style.width = r.width + 'px'; g.style.left = (r.left - dr.left) + 'px'; g.style.top = (r.top - dr.top) + 'px';
+    var k = phoneK();
+    g.style.width = (r.width / k) + 'px'; g.style.left = ((r.left - dr.left) / k) + 'px'; g.style.top = ((r.top - dr.top) / k) + 'px';
     desk.appendChild(g);
     el.classList.add('tk-hole');
     _deskDrag = { el: el, g: g, ox: ev.clientX - r.left, oy: ev.clientY - r.top };
@@ -2665,7 +2685,8 @@
   function deskDragMove(ev) {
     var d = _deskDrag, desk = $('desk'), dock = $('ddock'), grid = $('dgrid'); if (!d || !desk || !dock || !grid) return;
     var dr = desk.getBoundingClientRect();
-    d.g.style.left = (ev.clientX - dr.left - d.ox) + 'px'; d.g.style.top = (ev.clientY - dr.top - d.oy) + 'px';
+    var k = phoneK();
+    d.g.style.left = ((ev.clientX - dr.left - d.ox) / k) + 'px'; d.g.style.top = ((ev.clientY - dr.top - d.oy) / k) + 'px';
     var inDock = ev.clientY >= dock.getBoundingClientRect().top - 6;
     var box = inDock ? dock : grid;
     var items = [].slice.call(box.querySelectorAll('.tk-app')).filter(function (x) { return x !== d.el; });
@@ -12385,8 +12406,9 @@
   // ─── 语音设置（浏览器本地）───
   var VC_LS = 'tanuki_phone_tts';
   var VC_SB_LS = 'sbnyc_tts_cfg';                   // 我们别的卡（一掷千金 / 纸醉金迷 / 鎏金）的 🎙 设置：只在玩家点「用我在别的卡里填过的语音设置」时读一次
-  var VC_BACKENDS = ['fish', 'local', 'openai', 'gemini', 'minimax'];
-  var VC_BK_CN = { fish: 'Fish Audio', local: '本地服务', openai: 'OpenAI 兼容', gemini: 'Gemini', minimax: 'MiniMax' };
+  // eleven（12-07 玩家「现实生活大爆炸中」许愿 11labs）：api.elevenlabs.io 开了跨域（12-07 实测预检回 *），浏览器直连，和别的几家一样密钥只存这台浏览器
+  var VC_BACKENDS = ['fish', 'local', 'openai', 'gemini', 'minimax', 'eleven'];
+  var VC_BK_CN = { fish: 'Fish Audio', local: '本地服务', openai: 'OpenAI 兼容', gemini: 'Gemini', minimax: 'MiniMax', eleven: 'ElevenLabs' };
   var VC_SPEED = 0.9;                               // lab_tts 的 CARD_SPEED（鎏金 / 原版 0.9；Fan 10-14 听过 1 太快）
   var VC_FISH_RELAY_OLD = 'https://fish-audio-relay.twydtacs.workers.dev';   // 10-15 公益站关停：存过的当没填
   var VC_ROUTE_LS = 'tanuki_phone_tts_fish_route|';  // + Fish 地址：兼容端点走哪条（0 = /compat/v1/audio/speech，1 = /v1/audio/speech）
@@ -12440,7 +12462,7 @@
     Object.keys(th).slice(0, 200).forEach(function (id) {
       var i = String(id).replace(/[^\w一-龥-]/g, '').slice(0, 40), v = th[id], e = {};
       if (!i || !v || typeof v !== 'object' || Array.isArray(v)) return;
-      ['fish', 'local', 'openai', 'gemini', 'minimax'].forEach(function (b) { var x = vcIdClean(v[b]); if (x) e[b] = x; });
+      VC_BACKENDS.forEach(function (b) { var x = vcIdClean(v[b]); if (x) e[b] = x; });
       if (Object.keys(e).length) o.them[i] = e;
     });
     return o;
@@ -12479,6 +12501,34 @@
     if (r.status === 400 && /reference_id/i.test(detail)) return who + ' 要先填「默认音色」';
     if (r.status === 400) return who + ' 念不了这段（多半是内容限制）：' + detail;
     return who + ' 出声失败 HTTP ' + r.status;
+  }
+  // ElevenLabs 出错回 { detail: { status, message } }：额度、密钥、免费档被停、音色不对，各说各的
+  async function vcElevenErr(r) {
+    var d = {}; try { var j = await r.json(); d = (j && j.detail) || {}; if (typeof d === 'string') d = { message: d }; } catch (e) {}
+    var st = String(d.status || ''), msg = String(d.message || '').slice(0, 140);
+    if (st === 'quota_exceeded') return 'ElevenLabs 这个月的额度用完了';
+    if (st === 'detected_unusual_activity') return 'ElevenLabs 把这个免费账号的接口停了（它说检测到异常用法，开着代理 / VPN 的免费档常遇到；付费档没有这个限制）';
+    if (st === 'invalid_api_key' || st === 'missing_permissions' || r.status === 401 || r.status === 403) return st === 'missing_permissions' ? 'ElevenLabs 的密钥少了权限：新建密钥时勾上 Text to Speech 和 Voices（读）' : 'ElevenLabs 的密钥不对';
+    if (st === 'voice_not_found' || /voice/i.test(st)) return 'ElevenLabs 找不到这个音色：点「读我的音色」重新挑一个（音色库里的要先加到自己的 My Voices）';
+    if (st === 'model_not_found' || /model/i.test(st)) return 'ElevenLabs 不认这个型号：留空用默认的 eleven_multilingual_v2';
+    if (r.status === 429) return 'ElevenLabs 限流了（同时念的太多），等一会儿再试';
+    return 'ElevenLabs 出声失败 HTTP ' + r.status + (msg ? '：' + msg : '');
+  }
+  // 账号里的音色（自己的 + 自带的）：[{ id, name, tag }]
+  var _vcElList = null;
+  async function vcElevenVoices(c) {
+    var r = await vcFetch((String(c.url || '').replace(/\/+$/, '') || 'https://api.elevenlabs.io') + '/v1/voices', { headers: { 'xi-api-key': c.key } }, 20000);
+    if (!r.ok) throw new Error(await vcElevenErr(r));
+    var j = await r.json();
+    _vcElList = ((j && j.voices) || []).slice(0, 60).map(function (v) {
+      var lb = v.labels || {}, tag = [lb.gender === 'female' ? '女' : lb.gender === 'male' ? '男' : '', lb.accent || '', lb.age || ''].filter(Boolean).join(' · ');
+      return { id: vcIdClean(v.voice_id), name: vcStr(v.name, 40), tag: vcStr(tag, 40) };
+    }).filter(function (v) { return v.id; });
+    return _vcElList;
+  }
+  function vcElPicksHtml(id, cur) {
+    if (!_vcElList || !_vcElList.length) return '';
+    return '<div class="tk-pills tk-vpicks" id="' + NS + '-' + id + '">' + _vcElList.map(function (v) { return '<span class="tk-pill' + (cur === v.id ? ' on' : '') + '" data-v="' + esc(v.id) + '" title="' + esc(v.id) + '">' + esc(v.name) + (v.tag ? ' <small>' + esc(v.tag) + '</small>' : '') + '</span>'; }).join('') + '</div>';
   }
   function vcB64(b64) { var b = atob(b64), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }
   function vcHex(hex) { var o = new Uint8Array(hex.length / 2); for (var i = 0; i < o.length; i++) o[i] = parseInt(hex.substr(i * 2, 2), 16); return o; }
@@ -12542,6 +12592,18 @@
       var fct = fr.headers.get('content-type') || '';
       if (fct.indexOf('json') >= 0) { var fj = ''; try { fj = JSON.stringify(await fr.json()).slice(0, 160); } catch (e) {} throw new Error('Fish 没返回音频：' + fj); }
       return { ab: await fr.arrayBuffer(), mime: /audio/.test(fct) ? fct.split(';')[0] : 'audio/mpeg' };
+    }
+    // ── ElevenLabs：POST /v1/text-to-speech/{音色}，xi-api-key，回 mp3。语速它只认 0.7–1.2（夹进去）；eleven_v3 不传语速 ──
+    if (c.backend === 'eleven') {
+      var ev = voice || c.voice; if (!ev) throw new Error('ElevenLabs 要先选一个默认音色（设置 → 语音 →「读我的音色」）');
+      var em = c.model || 'eleven_multilingual_v2', vs = { stability: 0.5, similarity_boost: 0.75 };
+      if (!/v3/.test(em)) vs.speed = Math.max(0.7, Math.min(1.2, vcSpeedOf(c)));
+      var er = await vcFetch((url || 'https://api.elevenlabs.io') + '/v1/text-to-speech/' + encodeURIComponent(ev) + '?output_format=mp3_44100_128', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'audio/mpeg', 'xi-api-key': c.key },
+        body: JSON.stringify({ text: text, model_id: em, voice_settings: vs })
+      }, 60000);
+      if (!er.ok) throw new Error(await vcElevenErr(er));
+      return { ab: await er.arrayBuffer(), mime: 'audio/mpeg' };
     }
     // ── OpenAI 兼容（官方 / 硅基流动 / 中转；mp3 二进制）──
     if (c.backend === 'openai') {
@@ -13039,10 +13101,10 @@
 
   // ══════ 设置页「语音」一块（宿主 renderSettings 里插一行 voiceSettingsHtml() + bindVoiceSettings()）══════
   var VC_HINT = {
-    url: { fish: '留空＝直连 fish.audio 官网；自己架了中转才填', local: '默认 http://127.0.0.1:9880', openai: '中转站填中转地址；留空走官方', gemini: '留空走官方', minimax: '国内的密钥留空；海外 minimax.io 的密钥填 https://api.minimax.io' },
-    key: { fish: '<a href="https://fish.audio/app/api-keys/" target="_blank" rel="noopener">fish.audio 后台 → API Keys</a> 新建一个贴进来', openai: 'API Key', gemini: 'API Key', minimax: 'API Key' },
-    model: { fish: '留空＝s2.1-pro-free（Fish 说免费到 2026 年 11 月底，之后可能要 API 额度）', local: '说话人 / 音色名，留空走默认', openai: '留空＝tts-1', gemini: '留空＝gemini-2.5-flash-preview-tts', minimax: '留空＝speech-02-turbo' },
-    voice: { fish: '没单独配声音的人都用它。点下面一个，或者去 <a href="https://fish.audio/zh-CN/discovery" target="_blank" rel="noopener">fish.audio 音色库</a> 点一个音色，网址末尾那串就是', openai: 'alloy / echo / nova 等（留空＝nova）', gemini: 'Kore / Puck 等（留空＝Kore）', minimax: '音色 ID，比如 female-tianmei（留空＝female-shaonv）' }
+    url: { fish: '留空＝直连 fish.audio 官网；自己架了中转才填', local: '默认 http://127.0.0.1:9880', openai: '中转站填中转地址；留空走官方', gemini: '留空走官方', minimax: '国内的密钥留空；海外 minimax.io 的密钥填 https://api.minimax.io', eleven: '留空走官方' },
+    key: { fish: '<a href="https://fish.audio/app/api-keys/" target="_blank" rel="noopener">fish.audio 后台 → API Keys</a> 新建一个贴进来', openai: 'API Key', gemini: 'API Key', minimax: 'API Key', eleven: '<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io → API Keys</a> 新建一个（权限勾上 Text to Speech 和 Voices 读）' },
+    model: { fish: '留空＝s2.1-pro-free（Fish 说免费到 2026 年 11 月底，之后可能要 API 额度）', local: '说话人 / 音色名，留空走默认', openai: '留空＝tts-1', gemini: '留空＝gemini-2.5-flash-preview-tts', minimax: '留空＝speech-02-turbo', eleven: '留空＝eleven_multilingual_v2（中文也念得好）；想快一点换 eleven_flash_v2_5，想更有感情试 eleven_v3' },
+    voice: { fish: '没单独配声音的人都用它。点下面一个，或者去 <a href="https://fish.audio/zh-CN/discovery" target="_blank" rel="noopener">fish.audio 音色库</a> 点一个音色，网址末尾那串就是', openai: 'alloy / echo / nova 等（留空＝nova）', gemini: 'Kore / Puck 等（留空＝Kore）', minimax: '音色 ID，比如 female-tianmei（留空＝female-shaonv）', eleven: '没单独配声音的人都用它。填好密钥点「读我的音色」挑一个，或者贴音色 ID' }
   };
   var _vcFlash = null;
   function vcPills(id, cur, opts) { return '<div class="tk-pills" id="' + NS + '-' + id + '">' + opts.map(function (o) { return '<span class="tk-pill' + (cur === o[0] ? ' on' : '') + '" data-v="' + o[0] + '">' + o[1] + '</span>'; }).join('') + '</div>'; }
@@ -13057,11 +13119,12 @@
       '<p>填好以后，TA 发来的语音条点一下就能听到，打电话时 TA 的话也会念出来。不填也照样能用：语音条显示文字，电话照样打。</p>' +
       (canImport ? '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vc-imp">用我在别的卡里填过的语音设置</button></div>' : '') +
       '<div class="tk-f"><label>用哪家</label>' + vcPills('vc-bk', c.backend, VC_BACKENDS.map(function (b) { return [b, VC_BK_CN[b]]; })) + '</div>' +
-      vcFld('fish local openai gemini minimax', '<label>地址 <small class="tk-vh" data-h="url"></small></label><input id="' + NS + '-vc-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-tts-url">') +
-      vcFld('fish openai gemini minimax', '<label>密钥 <small class="tk-vh" data-h="key"></small></label><input id="' + NS + '-vc-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-tts-key">') +
-      vcFld('fish local openai gemini minimax', '<label>型号 <small class="tk-vh" data-h="model"></small></label><input id="' + NS + '-vc-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-tts-model">') +
-      vcFld('fish openai gemini minimax', '<label>默认音色 <small class="tk-vh" data-h="voice"></small></label><input id="' + NS + '-vc-voice" value="' + esc(c.voice) + '" autocomplete="off" name="tk-tts-voice">') +
+      vcFld('fish local openai gemini minimax eleven', '<label>地址 <small class="tk-vh" data-h="url"></small></label><input id="' + NS + '-vc-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-tts-url">') +
+      vcFld('fish openai gemini minimax eleven', '<label>密钥 <small class="tk-vh" data-h="key"></small></label><input id="' + NS + '-vc-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-tts-key">') +
+      vcFld('fish local openai gemini minimax eleven', '<label>型号 <small class="tk-vh" data-h="model"></small></label><input id="' + NS + '-vc-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-tts-model">') +
+      vcFld('fish openai gemini minimax eleven', '<label>默认音色 <small class="tk-vh" data-h="voice"></small></label><input id="' + NS + '-vc-voice" value="' + esc(c.voice) + '" autocomplete="off" name="tk-tts-voice">') +
       vcFld('fish', vcFishPicksHtml('vc-picks', c.voice)) +
+      vcFld('eleven', '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vc-elread">读我的音色</button></div><div id="' + NS + '-vc-elbox">' + vcElPicksHtml('vc-elpicks', c.voice) + '</div>') +
       vcFld('local', '<label>参考音频路径 <small>GPT-SoVITS：服务器上那个 wav 的路径，比如 D:/voice/a.wav</small></label><input id="' + NS + '-vc-ref" value="' + esc(c.refAudio) + '" autocomplete="off">') +
       vcFld('local', '<label>参考音频那句话 <small>和参考音频逐字对应，对不上克隆出来会怪</small></label><input id="' + NS + '-vc-prompt" value="' + esc(c.promptText) + '" autocomplete="off">') +
       vcFld('minimax', '<label>GroupId <small>新密钥不用填，老密钥报错才填</small></label><input id="' + NS + '-vc-group" value="' + esc(c.groupId) + '" autocomplete="off">') +
@@ -13093,6 +13156,7 @@
     function check(f, what) {
       if (f.backend !== 'local' && !f.key) { note('先填密钥再' + what + '（本地服务才可以不填）', 'bad'); return false; }
       if (f.backend === 'fish' && !f.voice) { note('Fish 要选一个默认音色：点上面推荐的一个，或者贴 fish.audio 音色页网址末尾那串', 'bad'); return false; }
+      if (f.backend === 'eleven' && !f.voice) { note('ElevenLabs 要选一个默认音色：点「读我的音色」挑一个，或者贴音色 ID', 'bad'); return false; }
       return true;
     }
     ['vc-bk', 'vc-call', 'vc-auto', 'vc-proxy', 'vc-picks'].forEach(function (id) {
@@ -13110,7 +13174,25 @@
         });
       });
     });
-    $('vc-voice').addEventListener('input', function () { var v = this.value.trim(), g = $('vc-picks'); if (g) g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q.dataset.v === v); }); });
+    $('vc-voice').addEventListener('input', function () { var v = this.value.trim(); ['vc-picks', 'vc-elpicks'].forEach(function (id) { var g = $(id); if (g) g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q.dataset.v === v); }); }); });
+    // ElevenLabs：「读我的音色」把账号里的音色排成一排，点一个＝默认音色
+    function elBind() {
+      var g = $('vc-elpicks'); if (!g) return;
+      g.querySelectorAll('.tk-pill').forEach(function (pl) { pl.addEventListener('click', function () { $('vc-voice').value = pl.dataset.v; g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); }); }); });
+    }
+    elBind();
+    var elr = $('vc-elread');
+    if (elr) elr.addEventListener('click', function () {
+      var f = readForm(); if (!f.key) { note('先填 ElevenLabs 的密钥', 'bad'); return; }
+      elr.disabled = true; note('在读你账号里的音色…');
+      vcElevenVoices(f).then(function (vs) {
+        var bx = $('vc-elbox'); if (bx) bx.innerHTML = vcElPicksHtml('vc-elpicks', $('vc-voice').value.trim());
+        elBind();
+        if (!vs.length) { note('账号里一个音色都没有：去 elevenlabs.io 的 Voices 加一个再读', 'bad'); return; }
+        if (!$('vc-voice').value.trim()) { $('vc-voice').value = vs[0].id; var f0 = $('vc-elpicks') && $('vc-elpicks').querySelector('.tk-pill'); if (f0) f0.classList.add('on'); }
+        note('读到 ' + vs.length + ' 个音色，点一个当默认，再点「试听」', 'ok');
+      }, function (e) { note('没读到：' + vcErrText(e), 'bad'); }).then(function () { elr.disabled = false; });
+    });
     showFor(pill('vc-bk') || 'fish');
     $('vc-save').addEventListener('click', function () {
       var f = readForm(); if (!check(f, '保存')) return;
@@ -13161,7 +13243,7 @@
     var b = tc.backend, cur = vcVoiceFor(id, b), local = b === 'local';
     return '<div class="tk-card tk-pf-sec" id="' + NS + '-vp"><div class="tk-pf-h"><h3>TA 的声音</h3><small>' + esc(VC_BK_CN[b]) + ' · 整张卡都用</small></div>' +
       '<div class="tk-f"><label>' + (local ? '参考音频路径' : '音色 ID') + '（留空＝用设置里的默认' + (local ? '参考音频' : '音色') + '）</label><input id="' + NS + '-vp-id" value="' + esc(cur) + '" autocomplete="off" placeholder="' + esc(tc.voice || (local ? tc.refAudio : VC_BUILTIN_VOICE[b] || '') || '') + '"></div>' +
-      (b === 'fish' ? vcFishPicksHtml('vp-picks', cur) : '') +
+      (b === 'fish' ? vcFishPicksHtml('vp-picks', cur) : b === 'eleven' ? vcElPicksHtml('vp-picks', cur) : '') +
       '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vp-try">试听</button><button class="tk-btn pri" id="' + NS + '-vp-save">保存</button></div>' +
       '<div class="tk-note" id="' + NS + '-vp-note"></div></div>';
   }
@@ -13173,7 +13255,7 @@
     $('vp-try').addEventListener('click', function () {
       var tc = vcCfg(); if (!tc) return;
       var v = vcIdClean(inp.value) || vcVoiceFor(id, tc.backend) || tc.voice;
-      if (tc.backend === 'fish' && !v) { note('先填一个音色 ID', 'bad'); return; }
+      if ((tc.backend === 'fish' || tc.backend === 'eleven') && !v) { note('先填一个音色 ID', 'bad'); return; }
       vcWake(true); vcStopAll(); note('合成中…');
       vcTts(tc, VC_TRY, id, v).then(vcPlayOnce).then(function () { note(''); }, function (e) { note('试听没成：' + vcErrText(e), 'bad'); });
     });
@@ -21853,13 +21935,13 @@
   function rdPageOf(el) {
     var flow = $('rd-flow'); if (!flow || !el || !_rd.W) return 0;
     var fr = flow.getBoundingClientRect(), r = el.getClientRects(), x = r.length ? r[0].left : el.getBoundingClientRect().left;
-    return Math.max(0, Math.floor((x - fr.left + 1) / _rd.W));
+    return Math.max(0, Math.floor(((x - fr.left) / rdK() + 1) / _rd.W));
   }
   function rdPageCount() {
     var flow = $('rd-flow'); if (!flow) return 1;
     var end = flow.lastElementChild; if (!end) return 1;
     var fr = flow.getBoundingClientRect(), rs = end.getClientRects(), x = rs.length ? rs[rs.length - 1].left : end.getBoundingClientRect().left;
-    return Math.max(1, Math.floor((x - fr.left + 1) / _rd.W) + 1);
+    return Math.max(1, Math.floor(((x - fr.left) / rdK() + 1) / _rd.W) + 1);
   }
   // keep：位置是按某一句定的（换字号、刷新以后接着读），记着的那一句不换；不然＝玩家翻过来的，记这一页第一句
   function rdGoPage(k, anim, keep) {
@@ -21891,7 +21973,9 @@
       rdFoot(); rdSavePosSoon();
     }
   }
-  function rdTopIn(el, stg) { return el.getBoundingClientRect().top - stg.getBoundingClientRect().top + stg.scrollTop; }
+  // 手机大小（宿主 phoneK）：getBoundingClientRect 量到的是屏幕像素，_rd.W / scrollTop / style 是手机自己的像素
+  function rdK() { return typeof phoneK === 'function' ? phoneK() : 1; }
+  function rdTopIn(el, stg) { return (el.getBoundingClientRect().top - stg.getBoundingClientRect().top) / rdK() + stg.scrollTop; }
   // 这一屏第一句：翻页＝第一个起头在这一页的句子；滑动＝第一个露出来的句子
   function rdCurSentence() {
     var S = _rd.spans; if (!S.length) return 0;
@@ -22001,12 +22085,13 @@
         top = Math.min(top, q.top); bot = Math.max(bot, q.bottom); l = Math.min(l, q.left); rt = Math.max(rt, q.right);
       });
     }
-    var bw = bar.offsetWidth, bh = bar.offsetHeight, below = false, y;
-    if (top === Infinity) { y = sr.bottom - rr.top - bh - 10; }
-    else if (top - rr.top - bh - 12 > sr.top - rr.top) y = top - rr.top - bh - 10;
-    else { below = true; y = Math.min(bot - rr.top + 10, sr.bottom - rr.top - bh - 4); }
-    var cx = top === Infinity ? rr.width / 2 : ((l + rt) / 2 - rr.left);
-    var x = Math.max(8, Math.min(rr.width - bw - 8, cx - bw / 2));
+    var bw = bar.offsetWidth, bh = bar.offsetHeight, below = false, y, K = rdK();
+    var T = function (v) { return (v - rr.top) / K; }, rw = rr.width / K;   // 换成手机自己的像素（相对 root）
+    if (top === Infinity) { y = T(sr.bottom) - bh - 10; }
+    else if (T(top) - bh - 12 > T(sr.top)) y = T(top) - bh - 10;
+    else { below = true; y = Math.min(T(bot) + 10, T(sr.bottom) - bh - 4); }
+    var cx = top === Infinity ? rw / 2 : ((l + rt) / 2 - rr.left) / K;
+    var x = Math.max(8, Math.min(rw - bw - 8, cx - bw / 2));
     bar.style.left = Math.round(x) + 'px'; bar.style.top = Math.round(y) + 'px';
     bar.classList.toggle('below', below);
     var car = bar.querySelector('.tk-rd-caret'); if (car) car.style.left = Math.round(Math.max(14, Math.min(bw - 14, cx - x))) + 'px';
@@ -23925,6 +24010,10 @@
           '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机；剧情里来的消息一直画成正文里的气泡，不开手机也看得见。这一项对所有卡都一样。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.ball !== false ? ' on' : '') + '" id="' + NS + '-ball-on">显示</span><span class="tk-pill' + (c.ball === false ? ' on' : '') + '" id="' + NS + '-ball-off">不显示，只用「' + esc(BTN) + '」按钮</span></div>' +
         '</div>' +
+        (isNarrow() ? '' : '<div class="tk-card"><h3>手机大小</h3>' +
+          '<p>平板、电脑上看着小，就放大一点：字、气泡、按钮一起变大。只存在这台浏览器里，平板和电脑各调各的；手机上本来就铺满屏幕，不用调。</p>' +
+          '<div class="tk-pills" id="' + NS + '-size">' + SIZE_CHOICES.map(function (n) { return '<span class="tk-pill' + (sizePref() === n ? ' on' : '') + '" data-v="' + n + '">' + n + '%</span>'; }).join('') + '</div>' +
+          '<p class="tk-hint" id="' + NS + '-sizenote" hidden></p></div>') +
         phoneCardHtml() +
         '<div class="tk-card"><h3>手机专用 API</h3>' +
           '<p>留空 = 用酒馆当前接的模型。填了就走这里，手机聊天不占正文的额度。</p>' +
@@ -24021,6 +24110,15 @@
         var pi = $('plotinfo'); if (pi) pi.textContent = storyInfo();
       });
     });
+    var szb = $('size'), szNote = function () { var n = $('sizenote'); if (!n) return; var got = Math.round(sizeFit() * 100), want = sizePref(); n.hidden = got >= want; n.textContent = got < want ? '这块屏幕放不下 ' + want + '%，现在是放得下的最大 ' + got + '%' : ''; };
+    if (szb) szb.querySelectorAll('.tk-pill').forEach(function (pl) {
+      pl.addEventListener('click', function () {
+        try { VIEW.localStorage.setItem(SIZE_LS, pl.dataset.v); } catch (e) {}
+        szb.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); });
+        setOpen(true, true); szNote();
+      });
+    });
+    szNote();
     $('ball-on').addEventListener('click', function () { var f = readForm(); f.ball = true; saveCfg(f); $('ball-on').classList.add('on'); $('ball-off').classList.remove('on'); applyOff(); });
     $('ball-off').addEventListener('click', function () { var f = readForm(); f.ball = false; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff(); });
     $('fl-on').addEventListener('click', function () { var f = readForm(); f.floor = true; saveCfg(f); $('fl-on').classList.add('on'); $('fl-off').classList.remove('on'); });
@@ -24278,9 +24376,10 @@
     var mb = b.parentNode, row = mb && mb.closest ? mb.closest('.tk-msg') : null; if (!row) return;
     var bubs = mb.querySelectorAll('.tk-bub'), bub = bubs.length ? bubs[bubs.length - 1] : mb;
     var mr = mb.getBoundingClientRect(), br = bub.getBoundingClientRect(), lr = row.getBoundingClientRect(), pad = (REDO_T - REDO_G) / 2;
-    var below = mr.bottom - br.bottom, left = br.right - mr.left + 3, bottom = below - pad, wrap = false;
-    if (mr.left + left + REDO_T > lr.right) {                     // 右边放不下：气泡右下角下面（图标的右边对齐气泡右边，顶边离气泡底边 9px）
-      wrap = true; left = br.right - mr.left - REDO_T + pad; bottom = below - 9 - REDO_G - pad;
+    var k = phoneK();                                             // 手机大小：量到的是屏幕像素，摆用手机自己的像素
+    var below = (mr.bottom - br.bottom) / k, left = (br.right - mr.left) / k + 3, bottom = below - pad, wrap = false;
+    if (mr.left + (left + REDO_T) * k > lr.right) {               // 右边放不下：气泡右下角下面（图标的右边对齐气泡右边，顶边离气泡底边 9px）
+      wrap = true; left = (br.right - mr.left) / k - REDO_T + pad; bottom = below - 9 - REDO_G - pad;
     }
     b.style.left = Math.round(left) + 'px'; b.style.bottom = Math.round(bottom) + 'px';
     b.classList.toggle('wrap', wrap);
