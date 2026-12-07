@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.7';
+  var VERSION = '1.21.8';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -13734,6 +13734,7 @@
     var I = {
       call: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l1.5 4-2.2 1.6a13 13 0 0 0 6.1 6.1L16 13.5l4 1.5v4a1.6 1.6 0 0 1-1.8 1.6C10.4 19.9 4.1 13.6 3.4 5.8A1.6 1.6 0 0 1 5 4z"/></svg>',
       vcall: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3"/></svg>',
+      camoff: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3M2.5 3.5l17 17"/></svg>',
       mic: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#3a2f3e" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>',
       hang: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M6.6 3.2c.5-.2 1.1 0 1.4.5l1.8 2.7c.3.5.2 1.1-.2 1.5L8 9.3a12.8 12.8 0 0 0 6.7 6.7l1.4-1.6c.4-.4 1-.5 1.5-.2l2.7 1.8c.5.3.7.9.5 1.4l-.7 2.1c-.2.6-.8 1-1.4.9C9.6 18.9 5.1 14.4 4.6 5.8c0-.6.4-1.2 1-1.4l1-.2z" transform="rotate(135 12 12)"/></svg>',
       reroll: '<svg width="15" height="15" viewBox="0 0 1024 1024" aria-hidden="true"><path fill="currentColor" d="M512 85.333333c102.869333 0 199.509333 36.693333 275.029333 100.437334l93.866667-94.037334a21.333333 21.333333 0 0 1 36.437333 15.061334V384a21.333333 21.333333 0 0 1-21.333333 21.333333h-276.693333a21.333333 21.333333 0 0 1-15.104-36.394666l122.325333-122.496a341.333333 341.333333 0 1 0 118.314667 341.632 42.666667 42.666667 0 1 1 83.2 18.901333A426.794667 426.794667 0 0 1 512 938.666667C276.352 938.666667 85.333333 747.648 85.333333 512S276.352 85.333333 512 85.333333z"/></svg>'
@@ -13742,6 +13743,80 @@
   }
   var _call = null, _callEl = null, _callTick = null, _callPop = false, _callTok = 0, _vcGen = 0;
   function callCn(mode) { return mode === 'video' ? '视频通话' : '语音通话'; }
+
+  // ── 📷 视频通话开摄像头（1.21.8，12-07 Fan：「用户视频通话的时候，打完字以后，发送的时候默默拍一张，这样会不会更有沉浸感」）──
+  // 开着时玩家每说一句，从小窗截这一刻的一帧（相册的 alShrink 缩成长边 768 的 jpeg），跟这一句交给 phoneGenerate({ images })；只带这一张，
+  //   用完就丢：不存相册、不进通话记录、不进聊天变量。模型不收图 → phoneGenerate 自己去掉图再发一次。
+  // 能不能用：VIEW.isSecureContext 且有 getUserMedia（http 网址打开的酒馆没有）。平时不提，点了键才在通话屏上说为什么（Fan：「他们点开摄像头的时候才解释为什么」）。
+  // 这台浏览器记着选择（tanuki_phone_cam：'1' 开过 → 以后视频通话接通自动开、不再问；'0' 关了 → 不自动开）。
+  // 平时一行都不跑：只有视频通话里点了键（或记着要开）的那一通，才有一个看门的计时器——挂断 / 换聊天 / 这份脚本没了 → track 全停；手机合上 → 先停，打开了再接上。
+  var CAM_LS = 'tanuki_phone_cam', _cam = { s: null, v: null, busy: null, dog: null, told: false };
+  var CAM_ASK = '打开摄像头？\n打开摄像头以后，你每次发送都会带上这一刻的画面，发给你接的 AI（用中转站的话，中转那边也看得到）。画面不存相册、不进聊天记录。';
+  var CAM_WHY = {
+    insecure: '开不了摄像头：浏览器只在 https 或者本机打开的酒馆里才让网页用摄像头，你现在用的是 http 网址。',
+    none: '开不了摄像头：这个浏览器（或者套着的 app）不让网页用摄像头。',
+    denied: '摄像头没有权限：点地址栏左边的小图标，把摄像头改成允许，再点一次。',
+    nocam: '没找到摄像头：这台设备上没有能用的摄像头。',
+    busy: '摄像头正被别的程序用着，关掉那边再点一次。',
+    fail: '摄像头没打开，过一会儿再点一次试试。'
+  };
+  function camWhyNot() {
+    try { if (!VIEW.isSecureContext) return 'insecure'; var md = VIEW.navigator.mediaDevices; return md && typeof md.getUserMedia === 'function' ? '' : 'none'; } catch (e) { return 'none'; }
+  }
+  function camKill(s) { try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
+  function camStop() {
+    var s = _cam.s, v = _cam.v; _cam.s = _cam.v = null;
+    if (s) camKill(s);
+    if (v) { try { v.srcObject = null; if (v.parentNode) v.parentNode.removeChild(v); } catch (e) {} }
+  }
+  function camDog() {
+    if (_cam.dog) return;
+    _cam.dog = VIEW.setInterval(function () {   // 挂在酒馆页上：脚本的 iframe 被拿掉了它也还在，照样能把摄像头停掉
+      var k = _call, alive; try { alive = typeof phAlive !== 'function' || phAlive(); } catch (e) { alive = false; }
+      if (!alive || !k || !k.cam) { camStop(); VIEW.clearInterval(_cam.dog); _cam.dog = null; return; }
+      if (!isOpen()) { if (_cam.s) { camStop(); drawCall(); } } else if (!_cam.s && !_cam.busy) camStart(k);
+    }, 700);
+  }
+  // 开：成功回 ''，开不了回原因（CAM_WHY 的键）；'gone' = 等权限的时候挂断了 / 手机合上了
+  function camStart(k) {
+    if (_cam.s || _cam.busy) return _cam.busy || Promise.resolve('');
+    var why = camWhyNot(); if (why) { k.cam = false; return Promise.resolve(why); }
+    k.cam = true; camDog();
+    _cam.busy = VIEW.navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }).then(function (s) {
+      _cam.busy = null;
+      if (_call !== k || !k.cam || !isOpen()) { camKill(s); return 'gone'; }
+      var v = DOC.createElement('video'); v.muted = true; v.autoplay = true; v.setAttribute('playsinline', ''); v.srcObject = s;
+      _cam.s = s; _cam.v = v; vcLsPut(CAM_LS, '1');
+      s.getVideoTracks().forEach(function (t) { t.onended = function () { if (_cam.s === s) { camStop(); k.cam = false; drawCall(); } }; });   // 拔掉了 / 权限收回了
+      drawCall(); return '';
+    }, function (e) {
+      _cam.busy = null; k.cam = false; drawCall();
+      var n = String((e && e.name) || '');
+      console.log('[狸猫机] 摄像头没打开：' + n + ' ' + String((e && e.message) || ''));
+      return /NotAllowed|PermissionDenied|Security/.test(n) ? 'denied' : /NotFound|Overconstrained/.test(n) ? 'nocam' : /NotReadable|TrackStart/.test(n) ? 'busy' : 'fail';
+    });
+    return _cam.busy;
+  }
+  // 通话屏上的键：开 / 关。第一次开先问一句（phoneConfirm）；开不了就在通话屏的小字里说为什么
+  function camToggle() {
+    var k = _call; if (!k || k.mode !== 'video' || k.phase !== 'active' || _cam.busy) return;
+    if (k.cam) { k.cam = false; camStop(); vcLsPut(CAM_LS, '0'); drawCall(); return; }
+    var why = camWhyNot();
+    if (!why && vcLs(CAM_LS) == null && !_cam.told) { if (!phoneConfirm(CAM_ASK)) return; _cam.told = true; }
+    k.note = '';
+    (why ? Promise.resolve(why) : camStart(k)).then(function (r) { if (r && CAM_WHY[r] && _call === k) callNote(CAM_WHY[r] + '视频通话照样能打，只是' + k.name + '看不见你。'); });
+    drawCall();
+  }
+  // 发送这一刻的一帧：小窗的画面原样（不镜像）→ 长边 768 的 jpeg；没画面就 ''
+  function camSnap() {
+    var v = _cam.v; if (!v || !_cam.s || !v.videoWidth || v.readyState < 2 || typeof alShrink !== 'function') return Promise.resolve('');
+    try { var cv = DOC.createElement('canvas'); cv.width = v.videoWidth; cv.height = v.videoHeight; cv.getContext('2d').drawImage(v, 0, 0); return alShrink(cv.toDataURL('image/jpeg', 0.9), 768, 0.85, 'image/jpeg'); } catch (e) { return Promise.resolve(''); }
+  }
+  function camBlock(name) {
+    return '【{{user}}此刻的镜头】这一次附上的图，是{{user}}说这句话时视频通话镜头里的样子，也就是' + name + '此刻在通话里看到的对方。' +
+      '像真的在视频通话里一样自然地接话：表情、身后的环境、穿着打扮，值得提就随口带一句，不值得就不提；不要说「我看到一张照片 / 图片」，也不要把画面整段描述一遍。' +
+      '要是其实没收到图，就当画面卡了一下，照常说话，不编{{user}}的样子。';
+  }
   function callDur(sec) {
     sec = Math.max(0, Math.round(sec));
     var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -13865,7 +13940,7 @@
       '- 不要复述{{user}}刚说的话'
     ]).join('\n');
   }
-  async function callPrompt(k, op, says) {
+  async function callPrompt(k, op, says, img) {
     var c = findContact(k.cid) || { id: k.cid, name: k.name };
     var kind = callCn(k.mode), invite = op === 'invite', video = k.mode === 'video', what = video ? '画面与台词' : '台词';
     var lines = k.lines.slice();
@@ -13891,6 +13966,7 @@
       invite ? '' : '【通话记录（' + kind + ' · 双方已说的话' + (video ? '与画面' : '') + '）】\n' + (tr || '（刚接通）'),
       '【一致性】\n- 称呼、语气、分寸以人物档案和私聊里已经形成的关系为准——接起电话还是同一个人。',
       callRules(c.name, k.mode, invite) + (vcCueOn() ? '\n' + CALL_CUE_RULE : ''),
+      img ? camBlock(c.name) : '',
       '【这一次】' + instr
     ].filter(Boolean).join('\n\n');
   }
@@ -13969,23 +14045,26 @@
     if (_callTick) { clearInterval(_callTick); _callTick = null; }
     if (_callEl && _callEl.parentNode) _callEl.parentNode.removeChild(_callEl);
     _callEl = null; _callPop = false;
+    if (_cam.s || _cam.v) camStop();             // 📷 挂断 / 换聊天 / 页面关掉：摄像头一起停
   }
   function callNote(t) { if (_call) _call.note = t || ''; var n = _callEl && _callEl.querySelector('.tk-callnote'); if (n) n.textContent = t || ''; }
   function drawCall() {
     var k = _call; if (!k) return;
     var el = callScreenEl(); if (!el) return;
     var c = findContact(k.cid) || { name: k.name };
-    var video = k.mode === 'video' && k.phase === 'active';
-    el.className = 'tk-call' + (video ? ' video' : '') + (k.lines.length ? ' talking' : '') + (_vcq.running ? ' speaking' : '');
+    var video = k.mode === 'video' && k.phase === 'active', camOn = video && !!_cam.v;
+    el.className = 'tk-call' + (video ? ' video' : '') + (camOn ? ' cam' : '') + (k.lines.length ? ' talking' : '') + (_vcq.running ? ' speaking' : '');
     var subs = callSubsHtml(k.lines);
     if (k.busy && k.phase === 'active') subs += '<div class="tk-sub tk-subwait"><i></i><i></i><i></i></div>';
     var lastThem = k.lines.length && k.lines[k.lines.length - 1].w === 'them';
     var roll = (k.phase === 'active' && !k.busy && lastThem) ? '<button type="button" class="tk-callroll" data-ca="reroll" title="让 TA 重说这一段" aria-label="让 TA 重说这一段">' + CALL_ICO('reroll') + '</button>' : '';
-    var pip = video ? '<div class="tk-callpip">我</div>' : '';
+    var pip = !video ? '' : camOn ? '<div class="tk-callpip cam"><button type="button" class="tk-pipoff" data-ca="cam" title="关摄像头" aria-label="关摄像头">' + CALL_ICO('camoff') + '</button></div>' : '<div class="tk-callpip">我</div>';
     var btns = k.phase === 'ringing'
       ? '<div class="tk-callmid one"><button type="button" class="tk-callbtn hang" data-ca="hang"><i>' + CALL_ICO('hang') + '</i><span>取消</span></button></div>'
       : '<div class="tk-callmid"><button type="button" class="tk-callbtn" data-ca="mic"' + (k.busy ? ' disabled' : '') + '><i>' + CALL_ICO('mic') + '</i><span>说话</span></button>' +
+        (video ? '<button type="button" class="tk-callbtn" data-ca="cam"' + (_cam.busy ? ' disabled' : '') + '><i>' + CALL_ICO(k.cam ? 'camoff' : 'vcall') + '</i><span>' + (k.cam ? '关摄像头' : '开摄像头') + '</span></button>' : '') +
         '<button type="button" class="tk-callbtn hang" data-ca="hang"><i>' + CALL_ICO('hang') + '</i><span>挂断</span></button></div>';
+    var typed = _callPop && el.querySelector('.tk-callpop textarea'); typed = typed ? typed.value : '';   // 摄像头开好了要重画：正在写的那句别丢
     var pop = _callPop ? '<div class="tk-callscrim"><div class="tk-callpop" role="dialog" aria-label="说话"><textarea rows="4" maxlength="500" placeholder="想说什么…（可以换行）"></textarea>' +
       '<div class="tk-callpbtn"><button type="button" data-ca="popno">算了</button><button type="button" class="yes" data-ca="popok">发送</button></div></div></div>' : '';
     el.innerHTML = callBgHtml(c) + '<div class="tk-callbody">' + roll + pip +
@@ -13993,7 +14072,8 @@
       '<div class="tk-callsubs">' + subs + '</div>' + (k.phase === 'ringing' ? '<div class="tk-cwait">等 TA 接…</div>' : '') +
       '<div class="tk-callnote" aria-live="polite">' + esc(k.note || '') + '</div>' + btns + '</div>' + pop;
     var box = el.querySelector('.tk-callsubs'); if (box) box.scrollTop = box.scrollHeight;
-    if (_callPop) { var ta = el.querySelector('textarea'); if (ta) setTimeout(function () { try { ta.focus(); } catch (e) {} }, 30); }
+    if (camOn) { var pv = el.querySelector('.tk-callpip.cam'); pv.insertBefore(_cam.v, pv.firstChild); if (_cam.v.paused) { try { _cam.v.play().catch(function () {}); } catch (e) {} } }   // 同一个 <video> 挪进新画的小窗
+    if (_callPop) { var ta = el.querySelector('textarea'); if (ta && typed) ta.value = typed; if (ta) setTimeout(function () { try { ta.focus(); } catch (e) {} }, 30); }
     if (k.phase === 'active' && !_callTick) {
       _callTick = setInterval(function () {
         if (!_call || !_callEl) { clearInterval(_callTick); _callTick = null; return; }
@@ -14010,6 +14090,7 @@
     else if (a === 'popno') { _callPop = false; drawCall(); }
     else if (a === 'popok') { var ta = _callEl && _callEl.querySelector('textarea'), txt = ta ? ta.value : ''; _callPop = false; callSay(txt); }
     else if (a === 'reroll') callReroll();
+    else if (a === 'cam') camToggle();
     else if (a === 'close') callUiRemove();
   }
 
@@ -14058,17 +14139,18 @@
     drawCall(); vcRingStart(); vcWatchOn();
     callAsk('invite', '');
   }
-  async function callAsk(op, says) {
+  async function callAsk(op, says, snap) {
     var k = _call; if (!k) return;
     var tok = ++_callTok; k.tok = tok;
     var to = null, out;
     try {
-      var prompt = await callPrompt(k, op, says);
+      var img = snap ? await snap : '';             // 📷 这一句的那一帧（只在这里，不存）
+      var prompt = await callPrompt(k, op, says, img);
       if (_call !== k || k.tok !== tok) return;
       _vcTrace.push('gen:' + op);
       var rep = {};   // phoneGenerate 自己认出来的短拒绝（它已经弹了拒绝小卡）：这里只要知道「是被拒了」，通话屏上那句提示照实说
       out = await Promise.race([
-        phoneGenerate(prompt, { feature: callFeature(k, op), noWatch: true, report: rep, chat: k.cid }).then(function (t) { return { text: t, refused: !t && (rep.attempts || []).some(function (a) { return a && a.refused; }) }; }, function (e) { return { err: e }; }),
+        phoneGenerate(prompt, { feature: callFeature(k, op), noWatch: true, report: rep, chat: k.cid, images: img ? [img] : null }).then(function (t) { return { text: t, refused: !t && (rep.attempts || []).some(function (a) { return a && a.refused; }) }; }, function (e) { return { err: e }; }),
         new Promise(function (res) { to = setTimeout(function () { res({ timeout: true }); }, 300000); })
       ]);
     } catch (e) { out = { err: e }; }
@@ -14108,6 +14190,7 @@
       }
       k.phase = 'active'; k.startAt = Date.now();
       op = 'accepted';
+      if (k.mode === 'video' && vcLs(CAM_LS) === '1') camStart(k);   // 开过摄像头的：接通就开（开不了不说，点键才说）
     }
     var nl = parseCallText(text, k.mode, k.name);
     if (!nl.length) {                            // 接了但没开口：照样接通；说话轮回了个空：这一句不算
@@ -14127,8 +14210,9 @@
     ls.forEach(function (l) { k.lines.push({ w: 'me', k: 'line', t: l.slice(0, 500) }); });
     k.busy = true; k.note = '';
     vcSpeechStop();                              // 打断 TA 正在念的
+    var snap = k.cam ? camSnap() : null;         // 📷 发送这一刻拍一帧
     drawCall(); callSave(k, 'active');
-    callAsk('turn', ls.join('\n'));
+    callAsk('turn', ls.join('\n'), snap);
   }
   // 重说：弹掉 TA 最近一段，带着{{user}}最后那句的语境原地重来
   function callReroll() {
@@ -14317,13 +14401,17 @@
     P + ' .tk-callnote{flex:none;min-height:15px;max-width:100%;font-size:11.5px;line-height:1.4;color:rgba(255,226,232,.88);text-align:center}',
     P + ' .tk-callmid{flex:none;display:flex;justify-content:space-between;align-items:center;width:100%;padding:2px 34px 0}', P + ' .tk-callmid.one{justify-content:center}',
     P + ' .tk-callbtn{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;color:rgba(255,255,255,.9);font-size:11px;cursor:pointer;padding:0;font-family:inherit}',
-    P + ' .tk-callbtn i{width:56px;height:56px;border-radius:50%;background:rgba(255,252,250,.94);box-shadow:0 3px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-style:normal}',
+    P + ' .tk-callbtn i{width:56px;height:56px;border-radius:50%;background:rgba(255,252,250,.94);box-shadow:0 3px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-style:normal;color:#3a2f3e}',
     P + ' .tk-callbtn.hang i{background:#e5484d}', P + ' .tk-callbtn[disabled]{opacity:.45;cursor:default}',
     P + ' .tk-callbtn:focus-visible i{outline:2px solid #f3c7cd;outline-offset:3px}',
     P + ' .tk-callroll,' + P + ' .tk-callx{position:absolute;top:0;right:12px;z-index:5;width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px;font-family:inherit;padding:0}',
     P + ' .tk-call.video .tk-callroll{right:82px}',
     P + ' .tk-callpip{position:absolute;top:0;right:12px;width:60px;height:82px;border-radius:12px;background:rgba(30,26,36,.82);border:1px solid rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;' +
       'font-size:18px;font-weight:600;color:rgba(255,255,255,.75);z-index:4;box-shadow:0 3px 12px rgba(0,0,0,.35)}',
+    // 📷 开着摄像头：小窗 84×112、镜像；名字那一块垫高到小窗底下（字幕不钻到小窗下面），重说挪到左上
+    P + ' .tk-callpip.cam{width:84px;height:112px;overflow:hidden;border-radius:14px;background:#000}', P + ' .tk-callpip video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}',
+    P + ' .tk-pipoff{position:absolute;right:5px;bottom:5px;width:26px;height:26px;border:0;border-radius:50%;padding:0;background:rgba(20,16,26,.55);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}', P + ' .tk-pipoff svg{width:15px;height:15px}',
+    P + ' .tk-call.cam .tk-calltop{width:100%;min-height:100px;padding:0 92px}', P + ' .tk-call.cam .tk-callroll{right:auto;left:12px}',
     P + ' .tk-callsum{flex:none;width:100%;max-height:34%;overflow-y:auto;font-size:12px;line-height:1.55;color:rgba(255,255,255,.82);padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12)}',
     P + ' .tk-callsum b{display:block;font-size:10.5px;letter-spacing:.1em;color:rgba(255,226,232,.85);margin-bottom:3px}',
     P + ' .tk-callscrim{position:absolute;inset:0;background:rgba(10,8,14,.42);display:flex;align-items:center;justify-content:center;z-index:50}',
@@ -14342,7 +14430,7 @@
     if (typeof VIEW.__voiceTestHook === 'function') VIEW.__voiceTestHook({ vcCfg: vcCfg, vcSaved: vcSaved, vcClean: vcClean, ttsCfgOf: ttsCfgOf, vcVoiceFor: vcVoiceFor, vcSpoken: vcSpoken, vcSpokenCall: vcSpokenCall,
       vcRefused: vcRefused, parseCallText: parseCallText, callRules: callRules, callPrompt: callPrompt, callMemo: callMemo, callMsgText: callMsgText, voiceInjectionText: voiceInjectionText,
       call: function () { return _call; }, trace: function () { return _vcTrace.slice(); }, ctx: function () { return _vctx; }, vb: function () { return _vb; }, cacheKeys: function () { return Object.keys(_vbCache); },
-      teardown: vcTeardown, watch: function () { return !!_vcWatch; }, unlock: function () { return !!_vcUnlock; }, CALL_SCENE: CALL_SCENE, setSceneOn: function (v) { CALL_SCENE_ON = !!v; } });
+      cam: function () { return _cam; }, camBlock: camBlock, teardown: vcTeardown, watch: function () { return !!_vcWatch; }, unlock: function () { return !!_vcUnlock; }, CALL_SCENE: CALL_SCENE, setSceneOn: function (v) { CALL_SCENE_ON = !!v; } });
   } catch (e) {}
   // <<< fragment:voice
 
