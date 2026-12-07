@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.5';
+  var VERSION = '1.21.6';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1492,7 +1492,7 @@
     if (b) b.classList.toggle('tuck', phoneOpen && isNarrow());      // 手机尺寸：面板几乎占满屏，球压在内容上碍事，开着时先藏起来（右上角 ✕ 和底下那条横杠都能合上）
     if (!open) { p.style.display = 'none'; _deskEdit = false; if (_deskDrag) deskDragAbort(); snapSoon(2500); return; }
     unsnap();
-    p.style.display = 'flex';
+    p.style.display = 'flex'; shellApply();
     if (isNarrow()) {
       var vp = visibleRect(), w = Math.min(392, vp.w - 10), top = 6;
       p.classList.add('narrow'); p.style.scale = ''; p.style.removeProperty('--tk-k');
@@ -1788,7 +1788,7 @@
   // bubble：气泡皮肤 { mine: 代号, them: { 联系人id: 代号 } }（apps_skins.fragment.js；代号只查格式，认不认得出在画气泡时查）
   // notes：作者给每个 app 写的一两句 { app id: 这张卡里它是什么样 }（1.10.0，下面 appNoteBlock；空 = 什么都不加）
   // iconPack：用哪套图标包（'' = 自带的）；icons：单独换的图 { app id / settings / ball: 图 }（1.14.0，下面「图标包 + 自己换的图标」）
-  var CFG_FIELDS = ['apps', 'appsOff', 'chat', 'color', 'wall', 'wallet', 'contacts', 'extras', 'groups', 'watch', 'swipe', 'bubble', 'tts', 'notes', 'iconPack', 'icons', 'floorSkin'];
+  var CFG_FIELDS = ['apps', 'appsOff', 'chat', 'color', 'wall', 'wallet', 'contacts', 'extras', 'groups', 'watch', 'swipe', 'bubble', 'tts', 'notes', 'iconPack', 'icons', 'floorSkin', 'shell'];
   // 装哪些 app（12-03 Fan：新手机默认全部都有）：
   //   哪一层都没存过 → 全部都在；存过 appsOff（设置里点灭过）→ 全部减去点灭的；
   //   老卡只存过 apps、没有 appsOff → 照作者当时存的那张单子，再加上那张单子存下以后才做出来的每一个 app（APPS_ADDED_LATER）。
@@ -1875,6 +1875,7 @@
   //   卡的作者自己画过图标包、那套配着正文气泡（ICON_PACKS 的 floor）→ 他的卡上默认就是那套、不用买（creatorFloor）
   var FLOOR_SKINS = [
     ['sketch', '黑白猫手绘', 12, '奶油纸、深棕墨线，每个气泡歪一点点；照着张伟老师那张房客卡的冰箱状态栏画的，字体也是那块冰箱的', ''],
+    ['puppy', '蜡笔小狗', 12, '张伟老师画的黑白蜡笔小狗：TA 的第一条上趴一只小狗，你的贴一截爪印胶带；群里每个人右边一样小花样', '新款'],
     ['comic', '漫画对白', 9, '粗黑描边、硬阴影和小尖尾巴，像漫画格子里的对白', '新款'],
     ['washi', '手账胶带', 12, '牛皮纸、虚线边，角上贴一截和纸胶带', '新款'],
     ['cloud', '云朵心事', 8, '软软的白云，尾巴是两颗小圆点', '新款'],
@@ -1883,6 +1884,12 @@
     ['quote', '复古信笺', 14, '象牙信纸、双线边框和一枚引号，宋体', '新款']
   ];
   var FLOOR_BY = {}; FLOOR_SKINS.forEach(function (x) { FLOOR_BY[x[0]] = x; });
+  // 手机外壳（12-07）：[代号, 名字, 价钱, 一句话, 标签]；'' = 核桃木（原来那个，免费，不在表里）。挂在手机最外层：class tk-shell-<代号>（样子在 APP_CSS，跟 PUP_* 那几张图放在一起）
+  //   谁拥有：tanuki_phone_skins.shells（全局，跨卡）；用哪套：这张卡的设置 shell（叠层，作者写进卡里的这张卡上不用买）；画师自己的卡上默认穿他那套（creatorShell）
+  var SHELL_SKINS = [
+    ['puppy', '蜡笔小狗', 10, '张伟老师画的黑白蜡笔手机壳，顶上趴着一只小狗；和「蜡笔小狗」气泡是一套', '新款']
+  ];
+  var SHELL_BY = {}; SHELL_SKINS.forEach(function (x) { SHELL_BY[x[0]] = x; });
   function pickCfg(a, withName) {
     var o = {}; if (!a || typeof a !== 'object') return o;
     if (Array.isArray(a.apps)) { var on = a.apps.map(String); o.apps = APP_ORDER.filter(function (id) { return id === 'chat' || on.indexOf(id) !== -1; }); }   // 聊天是手机的本体，永远在
@@ -1902,6 +1909,7 @@
     if (a.notes && typeof a.notes === 'object' && !Array.isArray(a.notes)) o.notes = notesCfgOf(a.notes);   // 每个 app 的一两句（1.10.0）
     if (typeof a.iconPack === 'string') { var ip = icpId(a.iconPack); if (ip || !a.iconPack.trim()) o.iconPack = ip; }   // 图标包 / 单独换的图标（1.14.0）
     if (typeof a.floorSkin === 'string') { var fsk = FLOOR_BY[a.floorSkin] ? a.floorSkin : ''; if (fsk || !a.floorSkin.trim()) o.floorSkin = fsk; }   // 正文气泡皮肤（12-05）
+    if (typeof a.shell === 'string') { var shk = SHELL_BY[a.shell] ? a.shell : ''; if (shk || !a.shell.trim()) o.shell = shk; }   // 手机外壳（12-07）
     if (a.icons && typeof a.icons === 'object' && !Array.isArray(a.icons)) o.icons = iconsCfgOf(a.icons);
     if (withName && typeof a.name === 'string') { var n = cleanName(a.name); if (n) o.name = n; }
     if (withName && a.order) { var od = orderCfgOf(a.order); if (od) o.order = od; }   // 桌面的默认排列：只有作者那几层有（玩家自己排的存在全局变量 ORDER_KEY，每张卡都用）
@@ -1910,13 +1918,13 @@
   function bubbleCfgOf(b) {
     var ok = function (k) { return typeof k === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(k) ? k : ''; }, o = { mine: '', them: {} };
     if (!b || typeof b !== 'object') return o;
-    o.mine = ok(b.mine);
+    o.mine = ok(b.mine); if (ok(b.all)) o.all = ok(b.all);
     if (b.them && typeof b.them === 'object' && !Array.isArray(b.them)) Object.keys(b.them).slice(0, 200).forEach(function (id) { var k = ok(b.them[id]), i = String(id).replace(/[^\w一-龥-]/g, '').slice(0, 40); if (k && i) o.them[i] = k; });
     return o;
   }
   function cfgDefaults() {
     return { apps: ['chat'], appsOff: [], chat: 'wechat', color: '', wall: '', wallet: { on: false, start: 0 }, watch: watchCfgOf(null), swipe: swipeCfgOf(null), bubble: bubbleCfgOf(null), tts: typeof ttsCfgOf === 'function' ? ttsCfgOf(null) : { them: {} },
-      notes: {}, iconPack: '', icons: {}, floorSkin: '', contacts: cleanPeople(BUILTIN_CONTACTS), extras: cleanPeople(BUILTIN_EXTRAS), groups: cleanGroups(BUILTIN_GROUPS), name: '', order: null };
+      notes: {}, iconPack: '', icons: {}, floorSkin: '', shell: '', contacts: cleanPeople(BUILTIN_CONTACTS), extras: cleanPeople(BUILTIN_EXTRAS), groups: cleanGroups(BUILTIN_GROUPS), name: '', order: null };
   }
   // ─── 作者给每个 app 写的一两句（1.10.0，Fan 12-03 同意；4a 的架构意见「作者最想控制但现在控制不了的」第 1 条）───
   //  例：「这张卡的论坛是军校内部匿名墙」。叠层字段 notes = { app id: 一两句（≤ APP_NOTE_MAX 字）}，和别的项一样：作者写进卡里、玩家能在自己那层改。
@@ -1975,10 +1983,22 @@
   // ─── 叠层 ───
   function hasPackKey(l) { return !!l && Object.prototype.hasOwnProperty.call(l, 'iconPack'); }
   function hasFlKey(l) { return !!l && Object.prototype.hasOwnProperty.call(l, 'floorSkin'); }
+  function hasBubKey(l) { return !!l && Object.prototype.hasOwnProperty.call(l, 'bubble'); }
+  function hasShKey(l) { return !!l && Object.prototype.hasOwnProperty.call(l, 'shell'); }
+  // 卡的作者自己画的那套图标包配着聊天气泡（ICON_PACKS 的 bubble）→ 他的卡上「我的气泡」和每个人的气泡（all）默认都是那套、不用买
+  function creatorBubbleOn(o) {
+    try {
+      var id = creatorPack(); if (!id) return;
+      var m = ICON_PACKS.filter(function (x) { return x.id === id; })[0], k = m && m.bubble;
+      if (k && typeof SKIN_BY === 'object' && SKIN_BY[k]) o.bubble = { mine: k, them: {}, all: k };
+    } catch (e) {}
+  }
   function baseCfg() {   // 玩家没改时的样子
     var l0 = pickCfg(legacyRaw(), true), l1 = pickCfg(cardRaw(), true), o = Object.assign(cfgDefaults(), l0, l1);
     if (!hasPackKey(l0) && !hasPackKey(l1)) o.iconPack = creatorPack();   // 卡里没写图标包：卡的作者自己画的那套（没有就是自带）
     if (!hasFlKey(l0) && !hasFlKey(l1)) o.floorSkin = creatorFloor();     // 卡里没写正文气泡：作者那套图标包配的（没有就是原版）
+    if (!hasBubKey(l0) && !hasBubKey(l1)) creatorBubbleOn(o);              // 卡里没写聊天气泡：作者那套图标包配的（12-07）
+    if (!hasShKey(l0) && !hasShKey(l1)) o.shell = creatorShell();          // 卡里没写外壳：作者那套图标包配的（没有就是核桃木）
     return o;
   }
   var _author = null;
@@ -1990,6 +2010,8 @@
     _author = Object.assign(cfgDefaults(), layers[0], layers[1], layers[2]);
     if (!layers.some(hasPackKey)) _author.iconPack = creatorPack();
     if (!layers.some(hasFlKey)) _author.floorSkin = creatorFloor();
+    if (!layers.some(hasBubKey)) creatorBubbleOn(_author);
+    if (!layers.some(hasShKey)) _author.shell = creatorShell();
     var hasOff = layers.some(function (l) { return Array.isArray(l.appsOff); }), hasApps = layers.some(function (l) { return Array.isArray(l.apps); });
     var offs = _author.appsOff || [], had = _author.apps || ['chat'];
     _author.apps = APP_ORDER.filter(function (id) {
@@ -2248,7 +2270,8 @@
   // 包里的图在公开仓库 icons/<包>/（pack.json 列着 app id → 文件，聊天 app 跟着聊天软件：chat-wechat / chat-whatsapp / chat-line），
   // jsDelivr 三个域名、跟着脚本的提交号（和塔罗、默认头像一样）；有包在用、或者打开小商城的「图标」才去拿 pack.json。
   // 每张图先在后台载好才换上：拿到之前、拿不到都是自带的 SVG（不出破图，大小也一样，不跳）。图只在手机里看，不进提示词、不进正文。
-  var ICON_PACKS = [{ id: 'heibaimao', name: '黑白猫', by: '张伟', n: 20, say: '手绘的黑白小猫，趴在每一个 app 上', floor: 'sketch' }];   // floor：这位画师自己的卡上，正文里的气泡用哪套样子（12-04）   // index.json 拿不到时也认得的几套
+  var ICON_PACKS = [{ id: 'heibaimao', name: '黑白猫', by: '张伟', n: 20, say: '手绘的黑白小猫，趴在每一个 app 上', floor: 'puppy', shell: 'puppy' },   // 12-07 Fan：老师的卡默认穿小狗壳、正文气泡换成蜡笔小狗（原来是 sketch），图标和聊天气泡不变
+    { id: 'puppy', name: '黑白蜡笔小狗', by: '张伟', n: 24, say: '蜡笔画的垂耳小狗，抱着每一个 app' }];   // 只在商城里卖；bubble（画师卡上聊天气泡默认穿哪套）这一项现在没有包在用，机制留着   // floor：这位画师自己的卡上，正文里的气泡用哪套样子（12-04）   // index.json 拿不到时也认得的几套
   var ICON_PACK_PRICE = 8, ICON_DATA_MAX = AVATAR_DATA_MAX, PACK_OWN_KEY = VAR_NS + '_skins';
   var ICON_IDS = APP_ORDER.concat(['settings', 'ball']);
   var ICON_SHAPE = 'M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z';   // 和自带图标同一个圆角方块
@@ -2346,14 +2369,40 @@
   function creatorPack() {
     try {
       var cd = getCharData('current'), who = String((cd && (cd.creator || (cd.data && cd.data.creator))) || '').trim(); if (!who) return '';
-      var pk = iconPackList().filter(function (x) { return x && String(x.by || '').trim() === who; })[0];
+      var mine = iconPackList().filter(function (x) { return x && String(x.by || '').trim() === who; }), pk = mine[0];   // 画了好几套：认第一套（12-07 Fan：张伟老师的卡上只换外壳和正文气泡，「其他的他的卡不要改」，图标照旧黑白猫）
       return pk ? icpId(pk.id) : '';
     } catch (e) { return ''; }
   }
   function packUsable(id) { return !!icpId(id) && (packOwned().indexOf(id) !== -1 || !walletOn() || packBaked(id)); }
   // 正文里的气泡：卡的作者自己画过图标包、那套图标包配着一套正文气泡（ICON_PACKS 里的 floor）→ 只在他自己的卡上用（12-04 Fan：张伟的房客卡，「正文气泡穿插适配她的美化，不突兀的，只给她这张卡」）
   // 手绘那套用张伟冰箱状态栏自己的字体 Tanugo-R-TTF（12-04 Fan：「不要用我们字体吧，看看她自己状态栏用的什么」）：和冰箱同一个地址，按字切片，页面上有哪些字才下哪些
-  var FLOOR_FONT = { sketch: 'https://fontsapi.zeoseven.com/143/main/result.css' };
+  var FLOOR_FONT = { sketch: 'https://fontsapi.zeoseven.com/143/main/result.css', puppy: 'https://fontsapi.zeoseven.com/143/main/result.css' };   // 小狗那套也用老师状态栏的字体
+  // 蜡笔小狗（12-07 张伟老师投稿）：聊天气泡和正文气泡共用——蜡笔描边是一张九宫格边框图（SVG 里噪声抠出颗粒、轻轻抖一下线），
+  //   两只小狗头从老师的图标里截（狸猫魔爪那只眯眼笑、爪子搭着；同城那只探头），爪印胶带、蜡笔尾巴、群里分人的小太阳和小心
+  var PUP_FX = '<filter id="c" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" seed="7" result="n"/>' +
+    '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.4 0 0 0 1.55" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in" result="s"/>' +
+    '<feDisplacementMap in="s" in2="n" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter>';
+  var PUP_EDGE = svgUrl('width="64" height="64" viewBox="0 0 64 64">' + PUP_FX + '<g filter="url(#c)" fill="none" stroke="#2b2b2b"><rect x="2.6" y="2.6" width="58.8" height="58.8" rx="17" stroke-width="2.6"/><rect x="3.2" y="3" width="57.8" height="58.2" rx="17.5" stroke-width="1" opacity=".5"/></g>');
+  var PUP_TAIL = svgUrl('width="16" height="14" viewBox="0 0 16 14">' + PUP_FX + '<path d="M0 0H12V3.2H0Z" fill="#eaeaea"/><path d="M1.6 0C3 6 7 10.4 14.6 12.6C11 8.6 10.2 4.6 10.6 0Z" fill="#eaeaea"/><path d="M1.6 .8C3 6 7 10.4 14.6 12.6C11 8.6 10.2 4.6 10.6 .8" fill="none" stroke="#2b2b2b" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" filter="url(#c)"/>');
+  var PUP_PAW = svgUrl('width="20" height="20" viewBox="0 0 20 20"><g fill="#3a3a3a"><ellipse cx="10" cy="13.6" rx="4.6" ry="3.8"/><circle cx="4.5" cy="8.7" r="2"/><circle cx="8" cy="5.6" r="2.1"/><circle cx="12" cy="5.6" r="2.1"/><circle cx="15.5" cy="8.7" r="2"/></g>');
+  var PUP_SUN = svgUrl('width="20" height="20" viewBox="0 0 20 20"><g fill="none" stroke="#3a3a3a" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/></g>');
+  var PUP_HEART = svgUrl('width="20" height="20" viewBox="0 0 20 20"><path d="M10 16.6C5.6 13.4 2.6 10.6 2.6 7.4 2.6 5.2 4.3 3.6 6.4 3.6c1.5 0 2.8.8 3.6 2.1.8-1.3 2.1-2.1 3.6-2.1 2.1 0 3.8 1.6 3.8 3.8 0 3.2-3 6-7.4 9.2Z" fill="none" stroke="#3a3a3a" stroke-width="1.7" stroke-linejoin="round"/>');
+  var PUP_A = 'url("data:image/webp;base64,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")';   // 眯眼笑、两只爪子搭着（老师「狸猫魔爪」图标的上半截），宽高比 1.81
+  var PUP_SHELL = svgUrl('width="128" height="128" viewBox="0 0 128 128">' + PUP_FX + '<g filter="url(#c)" fill="none" stroke="#2b2b2b"><rect x="3.5" y="3.5" width="121" height="121" rx="42" stroke-width="3.4"/><rect x="4.3" y="4" width="119.6" height="120.4" rx="42.6" stroke-width="1.2" opacity=".5"/><rect x="11" y="11" width="106" height="106" rx="35" stroke-width="1.6" opacity=".55"/></g>');
+  var PUP_B = 'url("data:image/webp;base64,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")';   // 探头（老师「同城」图标的上半截），宽高比 2.98
+  // 手机外壳「蜡笔小狗」（12-07）：浅灰白排线的壳、蜡笔外圈线 + 一道淡内圈（PUP_SHELL 九宫格）、顶上右边趴一只小狗、屏幕边和刘海换成炭黑；
+  //   手机屏幕上铺满时（.narrow）壳只剩一窄圈，小狗收起来
+  APP_CSS.push(
+    P + '.tk-shell-puppy{background:repeating-linear-gradient(115deg,rgba(0,0,0,.035) 0 1px,transparent 1px 3.4px),#f6f5f2;background-clip:padding-box;border:3px solid transparent;' +
+      'border-image:' + PUP_SHELL + ' 52/52px round;border-radius:46px;padding:9px 9px 10px;box-shadow:0 30px 60px -24px rgba(0,0,0,.28),0 12px 28px -12px rgba(0,0,0,.16)}',
+    P + '.tk-shell-puppy::after{display:none}',
+    P + '.tk-shell-puppy::before{content:"";position:absolute;left:auto;right:46px;top:-29px;bottom:auto;width:60px;height:33.2px;border-radius:0;background:' + PUP_A + ' center/contain no-repeat;z-index:3;pointer-events:none}',
+    P + '.tk-shell-puppy .tk-screen{border:2px solid #2b2b2b;border-radius:34px}',
+    P + '.tk-shell-puppy .tk-notch,' + P + '.tk-shell-puppy .tk-notch::after{background:#2b2b2b}',
+    P + '.tk-shell-puppy.narrow{border-radius:30px;padding:5px 5px 6px;border-image-width:40px}',
+    P + '.tk-shell-puppy.narrow::before{display:none}',
+    P + '.tk-shell-puppy.narrow .tk-screen{border-radius:24px}'
+  );
   function floorFontLoad(sk) {
     var u = FLOOR_FONT[sk]; if (!u) return;
     try { if (DOC.querySelector('link[data-tk-floorfont="' + sk + '"]')) return; var l = DOC.createElement('link'); l.rel = 'stylesheet'; l.href = u; l.setAttribute('data-tk-floorfont', sk); (DOC.head || DOC.documentElement).appendChild(l); } catch (e) {}
@@ -2374,6 +2423,30 @@
   function floorUsable(k) { return !!FLOOR_BY[k] && (floorOwned().indexOf(k) !== -1 || floorBaked().indexOf(k) !== -1); }
   // 正文里的气泡现在穿哪套：这张卡的设置 floorSkin（没设过 = 作者那套 / 原版）；买过、或者这张卡送的才算
   function floorSkin() { try { var k = authorCfg().floorSkin; return k && floorUsable(k) ? k : ''; } catch (e) { return ''; } }
+  function creatorShell() { try { var id = creatorPack(); if (!id) return ''; var m = ICON_PACKS.filter(function (x) { return x.id === id; })[0]; return m && m.shell && SHELL_BY[m.shell] ? String(m.shell) : ''; } catch (e) { return ''; } }
+  function shellOwned() { try { var v = getVariables({ type: 'global' }) || {}, o = v[PACK_OWN_KEY]; return o && Array.isArray(o.shells) ? o.shells.filter(function (x) { return !!SHELL_BY[x]; }) : []; } catch (e) { return []; } }
+  function shellAddOwned(k) {
+    return cfgWrite(function () {
+      return updateVariablesWith(function (v) {
+        var o = v[PACK_OWN_KEY] && typeof v[PACK_OWN_KEY] === 'object' && !Array.isArray(v[PACK_OWN_KEY]) ? v[PACK_OWN_KEY] : {};
+        var a = Array.isArray(o.shells) ? o.shells.filter(function (x) { return typeof x === 'string'; }) : [];
+        if (a.indexOf(k) === -1) a.push(k);
+        o.shells = a; v[PACK_OWN_KEY] = o; return v;
+      }, { type: 'global' });
+    });
+  }
+  function shellBaked() { var out = []; try { var c = creatorShell(), b = baseCfg().shell; if (c) out.push(c); if (b && out.indexOf(b) === -1) out.push(b); } catch (e) {} return out; }   // 这张卡上不用买的
+  function shellUsable(k) { return !!SHELL_BY[k] && (shellOwned().indexOf(k) !== -1 || shellBaked().indexOf(k) !== -1); }
+  function shellSkin() { try { var k = authorCfg().shell; return k && shellUsable(k) ? k : ''; } catch (e) { return ''; } }
+  // 挂到手机最外层（打开、换页、换卡、商城里换了都跑一下；没变就不动）
+  function shellApply() {
+    try {
+      var p = $('panel'); if (!p) return;
+      var k = shellSkin(), cur = (p.className.match(/(?:^|\s)tk-shell-([a-z0-9_]+)/) || [])[1] || '';
+      if (cur === k) return;
+      p.className = p.className.replace(/\s*tk-shell-[a-z0-9_]+/g, '') + (k ? ' tk-shell-' + k : '');
+    } catch (e) {}
+  }
   // 换了一套：正文里已经画好的气泡原地换衣服（不重画）
   function floorReskin() {
     var k = floorSkin(); if (k) floorFontLoad(k);
@@ -10167,7 +10240,8 @@
   //   别的都是有花样的，聊天页里挂 tk-skd，§4L 不去动它们的样子
   var SKINS = [
     ['unicorn', '独角兽', 36, '马卡龙三色渐变，带一颗会跳的小心心', '人气'],
-    ['comic', '漫画对白', 9, '粗黑描边加一道硬阴影，带小尾巴；和正文气泡的「漫画对白」是一套', '新款'],   // 12-05 Fan：「我们不是有个漫画气泡正文的美化吗，也做一套手机app 漫画气泡放在商城」
+    ['comic', '漫画对白', 9, '粗黑描边加一道硬阴影，带小尾巴；和正文气泡的「漫画对白」是一套', '新款'],
+    ['puppy', '蜡笔小狗', 12, '张伟老师画的黑白蜡笔小狗，趴在气泡上探头；和正文气泡的「蜡笔小狗」是一套', '新款'],   // 12-07 张伟老师投稿；老师自己的卡上默认穿（宿主 creatorBubbleOn）   // 12-05 Fan：「我们不是有个漫画气泡正文的美化吗，也做一套手机app 漫画气泡放在商城」
     ['frost', '糖霜玻璃', 18, '磨砂玻璃上一层糖霜，透一点点底色', '新款'],
     ['letter', '情书信笺', 16, '横格信纸、和纸胶带和一枚小火漆心', '新款'],
     ['pixel', '像素心动', 12, '八位机的像素边框，角上一颗像素心', '新款'],
@@ -10197,13 +10271,13 @@
   // 作者写进卡里的（玩家那层以下）用到的皮肤：这张卡上不用买
   function skinBaked() {
     var out = [];
-    try { var b = baseCfg().bubble || {}; if (b.mine) out.push(b.mine); Object.keys(b.them || {}).forEach(function (k) { out.push(b.them[k]); }); } catch (e) {}
+    try { var b = baseCfg().bubble || {}; if (b.mine) out.push(b.mine); if (b.all) out.push(b.all); Object.keys(b.them || {}).forEach(function (k) { out.push(b.them[k]); }); } catch (e) {}
     return out.filter(function (k, i, a) { return SKIN_BY[k] && a.indexOf(k) === i; });
   }
   function skinUsable(k) { return !!SKIN_BY[k] && (skinOwned().indexOf(k) !== -1 || skinBaked().indexOf(k) !== -1); }
   function skinCfg() { var b = authorCfg().bubble; return b && typeof b === 'object' ? b : { mine: '', them: {} }; }
   function skinMine() { var k = skinCfg().mine; return k && skinUsable(k) ? k : ''; }
-  function skinThem(cid) { var k = (skinCfg().them || {})[cid]; return k && skinUsable(k) ? k : ''; }
+  function skinThem(cid) { var c = skinCfg(), t = c.them || {}, k = Object.prototype.hasOwnProperty.call(t, cid) ? t[cid] : c.all; return k && skinUsable(k) ? k : ''; }
   // 宿主 msgHtml 用：普通文字气泡挂哪款（'' = 原版）；plainOnly = 语音、照片气泡，只穿素款（微信原版绿：语音也是绿的），有花样的照旧不挂
   function skinClassFor(me, sender, plainOnly) {
     var k = me ? skinMine() : skinThem(sender);
@@ -10212,8 +10286,9 @@
   }
   function skinSave(patch) {
     var b = skinCfg(), nb = { mine: b.mine || '', them: Object.assign({}, b.them || {}) };
+    if (b.all) nb.all = b.all;
     if ('mine' in patch) nb.mine = patch.mine || '';
-    if (patch.cid) { if (patch.k) nb.them[patch.cid] = patch.k; else delete nb.them[patch.cid]; }
+    if (patch.cid) { if (patch.k) nb.them[patch.cid] = patch.k; else if (nb.all) nb.them[patch.cid] = 'none'; else delete nb.them[patch.cid]; }   // 有 all 时挑「原版」要记下来，不然又穿回 all
     return savePlayerCfg({ bubble: nb });
   }
   function skinAddOwned(k) {
@@ -10296,12 +10371,13 @@
   function skRerender() { if (currentScreen === 'skins') { var l = $('skl'), y = l ? l.scrollTop : 0; skRender(); var l2 = $('skl'); if (l2) l2.scrollTop = y; } }
   function skRender() {
     var owned = skinOwned(), baked = skinBaked(), mine = skinMine(), on = walletOn(), hasIco = typeof iconPackList === 'function';
-    var tab = _skn.tab === 'ico' && !hasIco ? 'bub' : _skn.tab, tabs = [['bub', '聊天气泡'], ['flr', '正文气泡']].concat(hasIco ? [['ico', '图标']] : []);
+    var tab = _skn.tab === 'ico' && !hasIco ? 'bub' : _skn.tab, tabs = [['bub', '聊天气泡'], ['flr', '正文气泡']].concat(hasIco ? [['ico', '图标']] : []).concat([['shl', '外壳']]);
     var h = '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(SKN_APP) + '</h2>' + (on ? '<small class="tk-skbal">零钱 ' + fmtCNY(walletBalance()) + '</small>' : '') + '</div>' +
       '<div class="tk-list tk-skshop" id="' + NS + '-skl">' +
       '<div class="tk-sktabs" role="tablist">' + tabs.map(function (t) { return '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (tab === t[0]) + '"' + (tab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>'; }).join('') + '</div>';
     if (tab === 'ico') { skRenderIcons(h); return; }
     if (tab === 'flr') { skRenderFloor(h); return; }
+    if (tab === 'shl') { skRenderShell(h); return; }
     h += '<div class="tk-skhero">' + SK_SPARKS +
         '<div class="tk-skhero-t"><b>气泡衣橱</b><small>给聊天气泡换件衣服。买一次就是你的，每张卡都能穿。</small></div>' +
         '<div class="tk-skhero-me">' + skPrevHtml(mine, '你今天好好看', '是新气泡哦') + '<span>我的气泡 · ' + esc(mine ? SKIN_BY[mine][1] : '原版') + '</span></div>' +
@@ -10356,7 +10432,7 @@
     var n0 = iconPackList().map(function (p) { return p.id; }).join();
     icpIndex().then(function () { if (currentScreen === 'skins' && _skn.tab === 'ico' && iconPackList().map(function (p) { return p.id; }).join() !== n0) skRerender(); });
   }
-  function skOpen(from, tab) { _skn.note = null; _skn.back = from || null; _skn.tab = tab === 'ico' || tab === 'flr' ? tab : 'bub'; showScreen('skins'); }
+  function skOpen(from, tab) { _skn.note = null; _skn.back = from || null; _skn.tab = tab === 'ico' || tab === 'flr' || tab === 'shl' ? tab : 'bub'; showScreen('skins'); }
 
   // ─── 「正文气泡」页签（12-05）：预览就是一小段真的正文气泡（同一套 .tk-bubs 样式），两个人在群里 + 你回一句 ───
   function skFlPrev(k) {
@@ -10403,6 +10479,49 @@
         var k = b.getAttribute('data-fl'), act = b.getAttribute('data-fact');
         if (act === 'buy') skFloorBuy(k);
         else if (act === 'use') savePlayerCfg({ floorSkin: k }).then(function () { floorReskin(); phoneToast('success', '正文气泡换成「' + (k ? FLOOR_BY[k][1] : '原版') + '」了', SKN_APP); skRerender(); });
+      });
+    });
+  }
+
+  // ─── 「外壳」页签（12-07 Fan：「现在更新手机外框的代码吧」）：每款一个小手机预览；核桃木是原来那个、免费；买了就换上 ───
+  var SK_SH_PLAIN = ['', '核桃木', 0, '手机自带的那个：深色核桃木壳，暖光描一圈边', ''];
+  function skShPrev(k) { return '<div class="tk-shprev' + (k ? ' sh-' + k : '') + '"><i class="tk-shprev-s"></i></div>'; }
+  function skShellHtml() {
+    var on = walletOn(), now = shellSkin(), owned = shellOwned(), baked = shellBaked();
+    var h = '<div class="tk-skhero">' + SK_SPARKS +
+        '<div class="tk-skhero-t"><b>手机外壳</b><small>给整部手机换个壳。平板、电脑上看得最清楚；手机屏幕上狸猫机是铺满的，壳只剩一窄圈。买一次就是你的，每张卡都能用。</small></div>' +
+        '<div class="tk-skhero-me tk-skpk-now"><span>现在用的 · ' + esc(now ? SHELL_BY[now][1] : '核桃木') + '</span></div>' +
+      '</div>';
+    if (_skn.note) h += '<div class="tk-sknote' + (_skn.note.bad ? ' bad' : '') + '">' + esc(_skn.note.t) + '</div>';
+    h += '<div class="tk-sksec"><b>全部款式</b><small>' + (SHELL_SKINS.length + 1) + ' 款 · ' + (on ? '从零钱里扣' : '没开钱包，买了就有') + '</small></div><div class="tk-skpks">';
+    [SK_SH_PLAIN].concat(SHELL_SKINS).forEach(function (x) {
+      var k = x[0], own = !k || owned.indexOf(k) !== -1, bk = !!k && !own && baked.indexOf(k) !== -1, use = now === k, act = use ? 'on' : (own || bk ? 'use' : 'buy');
+      h += '<div class="tk-skcard tk-skshl' + (use ? ' on' : '') + '" data-sh="' + k + '"><div class="tk-skshl-prev">' + skShPrev(k) + '</div>' +
+        '<div class="tk-skmeta"><b>' + esc(x[1]) + '</b>' + (x[4] ? '<i class="tk-sktag">' + esc(x[4]) + '</i>' : '') + (bk ? '<i class="tk-sktag gift">卡里送的</i>' : '') + '<small>' + esc(x[3]) + '</small></div>' +
+        '<div class="tk-skfoot"><span class="tk-skprice">' + (use ? '使用中' : !k ? '免费' : own || bk ? '已拥有' : fmtCNY(x[2])) + '</span>' +
+          '<button class="tk-skbtn' + (use ? ' on' : act === 'use' ? ' use' : ' buy') + '" data-sact="' + act + '" data-sh="' + k + '">' + (use ? '使用中' : act === 'use' ? '换上' : '购买') + '</button></div></div>';
+    });
+    return h + '</div><p class="tk-skfine">只换手机的外壳，屏幕里的东西不变。作者给自己的卡配的那套，在他的卡上不用买。</p>';
+  }
+  async function skShellBuy(k) {
+    var x = SHELL_BY[k]; if (!x || shellOwned().indexOf(k) !== -1) return false;
+    var on = walletOn();
+    if (!phoneConfirm(on ? '买下「' + x[1] + '」外壳？\n' + fmtCNY(x[2]) + '，从零钱里扣。' : '买下「' + x[1] + '」外壳？\n（这台手机没开钱包，标价看看就好，买了就是你的）')) return false;
+    if (on && !walletDebit(x[2], '手机外壳 · ' + x[1])) { _skn.note = { t: '零钱不够，只剩 ' + fmtCNY(walletBalance()), bad: true }; skRerender(); return false; }
+    await shellAddOwned(k);
+    await savePlayerCfg({ shell: k }); shellApply();          // 买了就换上
+    phoneToast('success', '「' + x[1] + '」买好了，已经换上', SKN_APP);
+    _skn.note = null; skRerender();
+    return true;
+  }
+  function skRenderShell(head) {
+    body().innerHTML = head + skShellHtml() + '</div>';
+    skBindTop();
+    body().querySelectorAll('.tk-skbtn[data-sact]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.getAttribute('data-sh'), act = b.getAttribute('data-sact');
+        if (act === 'buy') skShellBuy(k);
+        else if (act === 'use') savePlayerCfg({ shell: k }).then(function () { shellApply(); phoneToast('success', '外壳换成「' + (k ? SHELL_BY[k][1] : '核桃木') + '」了', SKN_APP); skRerender(); });
       });
     });
   }
@@ -10564,6 +10683,15 @@
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-comic.tk-sk-comic{background:#fff7d1;margin-right:0;margin-left:11px}',
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-comic.tk-sk-comic::before{right:auto;left:-11.5px;border-width:7px 11px 7px 0;border-color:transparent #1d1b1a transparent transparent}',
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-comic.tk-sk-comic::after{right:auto;left:-7px;border-width:4.5px 7px 4.5px 0;border-color:transparent #fff7d1 transparent transparent}',
+    /* 蜡笔小狗（12-07 张伟老师投稿，和正文气泡那套一起）：黑白蜡笔描边（宿主 PUP_EDGE 九宫格）；你=铅笔灰排线、右上探一个小狗头、右下一条蜡笔尾巴；
+       TA=白底、左上趴一只眯眼笑的小狗，爪子搭在气泡边上，不带尾巴 */
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-puppy.tk-sk-puppy{background:repeating-linear-gradient(115deg,rgba(0,0,0,.05) 0 1px,transparent 1px 3.2px),#eaeaea;background-clip:padding-box;color:#1f1f1f;' +
+      'border:2.5px solid transparent;border-image:' + PUP_EDGE + ' 22/22px round;border-radius:19px;margin-top:21px;margin-bottom:12px}',
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-puppy.tk-sk-puppy::before{content:"";opacity:1;width:56px;height:18.8px;top:-19.6px;right:12px;background:' + PUP_B + ' center/contain no-repeat}',
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-puppy.tk-sk-puppy::after{content:"";opacity:1;width:15px;height:13px;right:13px;bottom:-12.6px;background:' + PUP_TAIL + ' center/contain no-repeat}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-puppy.tk-sk-puppy{background:#fff;background-clip:padding-box;margin-top:25px;margin-bottom:5px}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-puppy.tk-sk-puppy::before{width:50px;height:27.6px;top:-24.6px;right:auto;left:4px;z-index:1;background-image:' + PUP_A + '}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-puppy.tk-sk-puppy::after{content:none}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]{transition:transform .18s ease}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]:hover{transform:translateY(-1px)}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .tk-skz .tk-bub,' + P + ' .tk-skz .tk-bub::before,' + P + ' .tk-skz .tk-bub::after{animation:none!important;transition:none!important}}',
@@ -10606,6 +10734,7 @@
     // 1.14.0 页签（气泡 / 图标）和图标包的卡片：和气泡卡同一个样子，预览是一排 6 个图标；作者署名一行小灰字
     P + ' .tk-sktabs{display:flex;gap:4px;padding:3px;margin:0 2px;border-radius:999px;background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.9);box-shadow:0 2px 8px rgba(70,40,60,.08)}',
     P + ' .tk-sktabs button{flex:1;height:30px;border:0;border-radius:999px;background:transparent;font:600 12.5px/1 inherit;font-family:inherit;letter-spacing:.08em;color:#8b6a86;cursor:pointer}',
+    P + ' .tk-sktabs button{white-space:nowrap;letter-spacing:.02em;padding:0 2px;font-size:12.5px;font-weight:600}',   // 12-07 四个页签（加了外壳）：「聊天气泡」不能折成两行
     P + ' .tk-sktabs button.on{background:linear-gradient(135deg,#ff9cc4,#d29bf6);color:#fff;box-shadow:0 2px 6px rgba(220,120,180,.3);cursor:default}',
     P + ' .tk-sktabs button:focus-visible{outline:2px solid #d29bf6;outline-offset:1px}',
     P + ' .tk-skpk-now{padding:7px 10px}', P + ' .tk-skpk-now>span{margin:0}',
@@ -10613,6 +10742,13 @@
     /* 正文气泡页签：预览是一小段真的 .tk-bubs（样式在宿主 FLOOR_CSS），这里只管外面那块底 */
     P + ' .tk-skfl-prev{padding:6px 14px 4px;background:linear-gradient(180deg,rgba(246,241,233,.9),rgba(255,255,255,.75));border-bottom:1px solid var(--line);overflow:hidden}',
     P + ' .tk-skfl-prev .tk-bubs{margin:4px 0;font-size:12.5px;pointer-events:none}',
+    /* 外壳页签的小手机预览：核桃木照原来的壳画；别的款各写一条 .sh-<代号> */
+    P + ' .tk-skshl-prev{display:flex;justify-content:center;padding:22px 0 12px;background:linear-gradient(180deg,rgba(246,241,233,.9),rgba(255,255,255,.75));border-bottom:1px solid var(--line)}',
+    P + ' .tk-shprev{position:relative;width:62px;height:118px;box-sizing:border-box;padding:4px;border-radius:16px;background:linear-gradient(160deg,#6b5640,#4a3a2c 48%,#382a1f);box-shadow:0 0 0 1px rgba(48,32,20,.55),0 8px 14px -6px rgba(40,25,12,.4)}',
+    P + ' .tk-shprev-s{display:block;width:100%;height:100%;border-radius:12px;background:linear-gradient(160deg,#6FA3DC 0%,#9CC44A 28%,#F4F1E6 52%,#F2C7CC 76%,#C9C2DA 100%)}',
+    P + ' .tk-shprev.sh-puppy{background:#f6f5f2;background-clip:padding-box;border:1.5px solid transparent;border-image:' + PUP_SHELL + ' 52/20px round;border-radius:18px;padding:4px;box-shadow:0 8px 14px -6px rgba(0,0,0,.2)}',
+    P + ' .tk-shprev.sh-puppy .tk-shprev-s{border:1px solid #2b2b2b}',
+    P + ' .tk-shprev.sh-puppy::before{content:"";position:absolute;right:7px;top:-15px;width:30px;height:16.6px;background:' + PUP_A + ' center/contain no-repeat}',
     P + ' .tk-skpk-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:13px 12px 11px;background:linear-gradient(180deg,rgba(246,241,233,.9),rgba(255,255,255,.75));border-bottom:1px solid var(--line)}',
     P + ' .tk-skpk-grid>i{display:block;aspect-ratio:1/1;font-style:normal;min-width:0}',
     P + ' .tk-skpk-grid .tk-ic,' + P + ' .tk-skpk-grid .tk-icold{display:block;width:100%;height:100%;filter:drop-shadow(0 2px 3px rgba(58,22,60,.16))}',
@@ -24001,6 +24137,7 @@
   function body() { return $('body'); }
 
   function showScreen(name, id) {
+    shellApply();   // 换卡以后第一次换页时，外壳跟着这张卡走
     // 从作者向导点进去的一趟：在这一步用得到的那几页里怎么走都行；一走出去（回首页 / 桌面 / 别的页）就回到向导
     if (name === 'wizard' || name === 'wizsend') _wizTrip = null;
     else if (_wizTrip && _wizTrip.ok.indexOf(name) === -1) { _wizTrip = null; name = 'wizard'; id = null; }
@@ -27559,6 +27696,30 @@
     /* ── 商城里的正文气泡皮肤（12-05，FLOOR_SKINS）：每套在 .tk-fl-<代号> 上换一组颜色变量（.tk-bubs 和折叠条 .tk-bubs-fold 都挂这个 class），再改形状；
        --ft1…5 是群里分色那 5 个底色；.cont = 同一个人接着说，尾巴 / 胶带 / 引号只挂第一条 ── */
     '.tk-bubs-fold[class*=" tk-fl-"]>summary{background:var(--fpaper);color:var(--fink)}',
+    /* 蜡笔小狗（12-07 张伟老师投稿）：黑白蜡笔描边（PUP_EDGE 九宫格）；TA=白底，第一条的名字左边趴一只小狗、爪子搭在气泡边上；
+       你=铅笔灰排线，第一条右上贴一截爪印胶带、右下一条蜡笔尾巴（接着说的那几条是素的）；群里五个人右端各一样：小太阳、斜纹、圆点、格子、小心 */
+    '.tk-fl-puppy{--fink:#232323;--ffaint:#6b6b6b;--fpaper:#fff;--frose:#eaeaea;--frose-ink:#232323;--fline:#2b2b2b;--fsky:#4a4a4a;--ft1:#fff;--ft2:#fff;--ft3:#fff;--ft4:#fff;--ft5:#fff}',
+    '.tk-bubs.tk-fl-puppy{font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}',
+    '.tk-fl-puppy .bb,.tk-fl-puppy .br.me .bb{position:relative;border:2.5px solid transparent;border-radius:19px;background-clip:padding-box;border-image:' + PUP_EDGE + ' 22/22px round;padding:8px 14px}',
+    '.tk-fl-puppy .br.me .bb{background:repeating-linear-gradient(115deg,rgba(0,0,0,.05) 0 1px,transparent 1px 3.2px),#eaeaea;background-clip:padding-box}',
+    '.tk-fl-puppy .av,.tk-fl-puppy .br.me .av{border:2px solid #2b2b2b;border-radius:50%}',
+    '.tk-fl-puppy .bn{position:relative;z-index:2;color:#3a3a3a;font-size:11.5px;margin:0 4px 1px;min-height:21px;padding-left:46px;display:flex;align-items:flex-end}',
+    '.tk-fl-puppy .bn::before{content:"";position:absolute;left:2px;bottom:-4.5px;width:42px;height:23.2px;background:' + PUP_A + ' center/contain no-repeat;pointer-events:none}',
+    '.tk-fl-puppy .br.me:not(.cont){margin-top:15px}',
+    '.tk-fl-puppy .br.me:not(.cont) .bb::before{content:"";position:absolute;top:-11px;right:16px;width:40px;height:15px;transform:rotate(5deg);pointer-events:none;' +
+      'background:' + PUP_PAW + ' center/10px no-repeat,repeating-linear-gradient(90deg,rgba(255,255,255,.28) 0 2px,transparent 2px 5px),rgba(178,178,178,.8);box-shadow:0 1px 1px rgba(0,0,0,.08)}',
+    '.tk-fl-puppy .br.me:not(.cont) .bb::after{content:"";position:absolute;right:13px;bottom:-12.6px;width:15px;height:13px;background:' + PUP_TAIL + ' center/contain no-repeat;pointer-events:none}',
+    '.tk-fl-puppy .br.me:not(.cont){margin-bottom:12px}',
+    '.tk-fl-puppy .br[data-tt="1"] .bb,.tk-fl-puppy .br[data-tt="5"] .bb{padding-right:30px}',
+    '.tk-fl-puppy .br[data-tt="1"] .bb::after,.tk-fl-puppy .br[data-tt="5"] .bb::after{content:"";position:absolute;right:9px;top:50%;width:14px;height:14px;margin-top:-7px;pointer-events:none;background:' + PUP_SUN + ' center/contain no-repeat}',
+    '.tk-fl-puppy .br[data-tt="5"] .bb::after{background-image:' + PUP_HEART + '}',
+    '.tk-fl-puppy .br[data-tt="2"] .bb,.tk-fl-puppy .br[data-tt="3"] .bb,.tk-fl-puppy .br[data-tt="4"] .bb{padding-right:34px;background-clip:padding-box}',
+    '.tk-fl-puppy .br[data-tt="2"] .bb{background:linear-gradient(104deg,#fff calc(100% - 30px),transparent calc(100% - 29px)),repeating-linear-gradient(135deg,#8f8f8f 0 1.5px,#fff 1.5px 4.6px);background-clip:padding-box}',
+    '.tk-fl-puppy .br[data-tt="3"] .bb{background:linear-gradient(104deg,#fff calc(100% - 30px),transparent calc(100% - 29px)),radial-gradient(circle,#8a8a8a 1.3px,transparent 1.7px) 0 0/6px 6px,#fff;background-clip:padding-box}',
+    '.tk-fl-puppy .br[data-tt="4"] .bb{background:linear-gradient(104deg,#fff calc(100% - 30px),transparent calc(100% - 29px)),repeating-linear-gradient(0deg,rgba(0,0,0,.2) 0 2px,transparent 2px 6px),repeating-linear-gradient(90deg,rgba(0,0,0,.2) 0 2px,transparent 2px 6px),#fff;background-clip:padding-box}',
+    '.tk-fl-puppy .bd{color:#4a4a4a;font-size:11.5px;letter-spacing:.5px}',
+    '.tk-fl-puppy .bd::before,.tk-fl-puppy .bd::after{height:0;background:none;border-top:1.6px dashed rgba(43,43,43,.5)}',
+    '.tk-bubs-fold.tk-fl-puppy>summary{border:2px solid #2b2b2b;border-radius:16px;background:#fff;color:#232323;font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
     /* 漫画对白：粗黑描边 + 硬阴影 + 小尖尾巴 */
     '.tk-fl-comic{--fink:#1d1b1a;--ffaint:#57514b;--fpaper:#fff7d1;--frose:#ffb3c6;--frose-ink:#1d1b1a;--fline:#1d1b1a;--fsky:#1d1b1a;--ft1:#ffe48c;--ft2:#c4efcf;--ft3:#c6e2ff;--ft4:#e3d2ff;--ft5:#ffd1ad}',
     '.tk-fl-comic .br{gap:13px}', '.tk-fl-comic .bb,.tk-fl-comic .br.me .bb{position:relative;border:2.2px solid #1d1b1a;border-radius:18px;box-shadow:3px 3px 0 #1d1b1a;font-weight:500}',
@@ -27696,8 +27857,27 @@
   function startFloorObserver() {
     if (!DOC.getElementById(NS + '-floor-style')) { var fs = DOC.createElement('style'); fs.id = NS + '-floor-style'; fs.textContent = FLOOR_CSS; DOC.head.appendChild(fs); }
     try {
-      _bubObs = new MutationObserver(function () { streamHide(); clearTimeout(_bubTimer); _bubTimer = setTimeout(function () { _bubTimer = null; floorPass(); }, 260); });
-      _bubObs.observe(DOC.getElementById('chat') || DOC.body, { childList: true, subtree: true });
+      // 流式时酒馆每来一段字就整段重写这一楼的 innerHTML（关了流式淡入时），画好的气泡被原文盖回去；以前等 260 毫秒的巡检才重画 → 气泡和 [消息|…] 原文轮流闪、下面的旁白跟着上下跳
+      //   （12-07 张伟老师发来的补丁）：观察器回调在浏览器画之前跑，这一批变化涉及的那几楼当场画成气泡；文字节点原地改（characterData）也算。
+      //   我们自己画进去的气泡里的变化不算（ILB_SKIP），画完再触发一次回调时那一楼已经没有原文了，不会来回画。围栏、头像补齐、藏数据块还是等巡检
+      _bubObs = new MutationObserver(function (recs) {
+        var hit = [];
+        try {
+          recs.forEach(function (r) {
+            var nd = r.target, el = nd && (nd.nodeType === 1 ? nd : nd.parentElement), tx = el && el.closest && el.closest('#chat .mes .mes_text');
+            if (tx) { if (!el.closest(ILB_SKIP) && hit.indexOf(tx) === -1) hit.push(tx); return; }
+            for (var i = 0; i < r.addedNodes.length; i++) {
+              var a = r.addedNodes[i]; if (!a || a.nodeType !== 1) continue;
+              var bs = a.matches('#chat .mes .mes_text') ? [a] : a.querySelectorAll('#chat .mes .mes_text');
+              for (var j = 0; j < bs.length; j++) if (hit.indexOf(bs[j]) === -1) hit.push(bs[j]);
+            }
+          });
+        } catch (e) { hit = []; }
+        streamHide();
+        if (hit.length) inlineBubbles(hit);
+        clearTimeout(_bubTimer); _bubTimer = setTimeout(function () { _bubTimer = null; floorPass(); }, 260);
+      });
+      _bubObs.observe(DOC.getElementById('chat') || DOC.body, { childList: true, characterData: true, subtree: true });
     } catch (e) {}
     setTimeout(floorPass, 500);
   }
@@ -27725,18 +27905,21 @@
   var ILB_SKIP = 'pre,code,details,summary,script,style,textarea,iframe,.tk-bubs,.tk-bubs-fold,.tk-inbox-hid';
   var ILB_BLOCK = /^(P|DIV|UL|OL|LI|BLOCKQUOTE|TABLE|H[1-6]|HR|SECTION|ARTICLE)$/;
   var _ilbDraw = { key: null, v: false };
-  function inlineBubbles() {
+  // only：只画这几楼（楼层观察器当场画刚变的那几楼）；不给 = 整页巡检
+  function inlineBubbles(only) {
     if (phoneOff()) return 0;
     var k = ''; try { k = cardKey(); } catch (e) {}
     if (_ilbDraw.key !== k) _ilbDraw = { key: k, v: cardDrawsLines() };
     if (_ilbDraw.v) return 0;
     var n = 0;
     try {
-      var list = DOC.querySelectorAll('#chat .mes .mes_text');
+      // 以前按「字数:子节点数」记一下画过没有，酒馆改写成一样长的字时会被当成画过跳过去（张伟老师指出）→ 不记了：
+      //   画完的楼里没有 [消息|…] 原文，INL_HINT_RE 一试就过去；剩下的（写坏的、代码框里的）ilbFloor 读一遍不改东西
+      var list = only || DOC.querySelectorAll('#chat .mes .mes_text');
       for (var i = 0; i < list.length; i++) {
-        var tx = list[i], t = tx.textContent || '', sig = t.length + ':' + tx.childNodes.length;
-        if (tx._ilbSig === sig || !INL_HINT_RE.test(t)) continue;
-        n += ilbFloor(tx); tx._ilbSig = (tx.textContent || '').length + ':' + tx.childNodes.length;
+        var tx = list[i];
+        if (!tx || !tx.isConnected || !INL_HINT_RE.test(tx.textContent || '')) continue;
+        n += ilbFloor(tx);
       }
     } catch (e) { console.log('[狸猫机] 正文里画气泡出错', e); }
     return n;
@@ -29279,7 +29462,7 @@
   if (phElect('刚加载') !== INST) { phBtnShow(false); var _w = phLive(); console.log('[狸猫机] ' + phLabel(INST) + ' 先歇着：' + (_w ? phLabel(_w) + ' 已经在跑了' : '另一份在跑')); }
   // 测试台用：页面上事先放了 __phoneTestHook 才把几个内部函数递出去；真酒馆里没有这个钩子，这一行什么都不做
   try {
-    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, scrubPlanT: scrubPlan, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
+    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ shellSkinT: shellSkin, shellOwnedT: shellOwned, skinSaveT: typeof skinSave === 'function' ? skinSave : null, groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, scrubPlanT: scrubPlan, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
       catUrl: catUrl, safeUrl: safeUrl, cleanAvatar: cleanAvatar, cleanName: cleanName, cleanPeople: cleanPeople, cleanGroups: cleanGroups, slugId: slugId,
       baseCfg: baseCfg, authorCfg: function () { _author = null; return authorCfg(); }, cardKey: cardKey, scriptMode: scriptMode, fpMaterial: fpMaterial, fpPrompt: fpPrompt,
       contacts: function () { return CONTACTS; }, groups: function () { return GROUPS; }, extras: function () { return EXTRAS; },
