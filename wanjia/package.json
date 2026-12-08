@@ -1,0 +1,23 @@
+{
+  "name": "tanuki-phone-wanjia",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts test/*.test.mjs",
+    "test:browser": "node dev/smoke.mjs",
+    "dev": "node dev/server.mjs"
+  },
+  "dependencies": {
+    "@ai_wanjia/sdk": "1.0.10"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.65.2",
+    "typescript": "5.9.3"
+  }
+}

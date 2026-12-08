@@ -1,0 +1,400 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light;
+  --paper: #faf8f2;
+  --ink: #202d2b;
+  --muted: #5f6c65;
+  --line: #d7dace;
+  --green: #21584a;
+  font-family: 'DM Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  color: var(--ink);
+  background: #e5e9df;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: linear-gradient(140deg, #edece1, #dbe5db);
+}
+#phone {
+  max-width: 650px;
+  min-height: 100dvh;
+  margin: auto;
+  padding: clamp(20px, 5vw, 40px) clamp(16px, 4.5vw, 36px) 58px;
+  background: var(--paper);
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+header {
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 15px;
+}
+h1 {
+  font:
+    650 clamp(30px, 6vw, 44px)/1.24 'DM Sans',
+    'PingFang SC',
+    sans-serif;
+  letter-spacing: -0.035em;
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+h2 {
+  font-size: 18px;
+  margin: 18px 0 10px;
+}
+small,
+.hint,
+.scope,
+.label,
+.select,
+.eyebrow,
+.empty {
+  color: var(--muted);
+}
+.eyebrow,
+.scope,
+.label,
+.hint {
+  font-size: 13px;
+}
+.scope,
+.hint {
+  margin-bottom: 10px;
+}
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.seal,
+.avatar,
+.tile > span {
+  display: grid;
+  place-items: center;
+}
+.seal {
+  width: 50px;
+  height: 50px;
+  background: var(--green);
+  color: white;
+  border-radius: 50%;
+  font:
+    24px Georgia,
+    serif;
+}
+.identity strong,
+.identity small,
+.row small,
+.block {
+  display: block;
+}
+.identity strong {
+  font-size: 19px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 26px 0;
+}
+.tile {
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 5px 0;
+}
+.tile strong {
+  font-size: 13px;
+}
+.tile > span {
+  width: clamp(44px, 10vw, 62px);
+  aspect-ratio: 1;
+  border-radius: 17px;
+  background: #d6e8dc;
+  color: #245843;
+  font:
+    30px/1 Georgia,
+    serif;
+}
+.t-contacts > span {
+  background: #efe2c8;
+  color: #765423;
+}
+.t-peek > span {
+  background: #dce2ee;
+  color: #435675;
+}
+.t-feed > span {
+  background: #f1dcd5;
+  color: #904f42;
+}
+.t-voice > span {
+  background: #e6dff0;
+  color: #694a80;
+}
+button,
+textarea,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  color: var(--green);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 13px;
+  touch-action: manipulation;
+}
+button:disabled,
+textarea:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+button:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #aa7533;
+  outline-offset: 3px;
+}
+.back,
+.subtle {
+  border: 0;
+  background: transparent;
+  padding: 7px 2px;
+  font-size: 14px;
+}
+.back {
+  margin-bottom: 3px;
+}
+.primary,
+.pill {
+  border: 0;
+  font-weight: 600;
+}
+.primary {
+  color: white;
+  background: var(--green);
+  width: fit-content;
+  padding: 10px 16px;
+}
+.pill {
+  color: var(--green);
+  background: #e1ebe2;
+  font-size: 14px;
+}
+.list,
+.card,
+.empty,
+.composer,
+.invite {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+.empty {
+  padding: 19px 16px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  padding: 12px;
+}
+.row:last-child {
+  border: 0;
+}
+.avatar {
+  width: 37px;
+  height: 37px;
+  flex: none;
+  border-radius: 12px;
+  background: #e6ecdf;
+  color: var(--green);
+}
+.rowtext {
+  min-width: 0;
+}
+.rowtext strong,
+.rowtext small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowtext small {
+  font-size: 13px;
+  margin-top: 3px;
+}
+.arr {
+  margin-left: auto;
+  color: var(--muted);
+}
+.composer,
+.card,
+.invite {
+  padding: 15px;
+  margin: 10px 0;
+}
+.card h2 {
+  margin: 0 0 8px;
+}
+.card audio {
+  width: 100%;
+  margin-top: 10px;
+}
+.card > p,
+.comment {
+  margin: 8px 0;
+}
+.cards {
+  margin-top: 12px;
+}
+.actions,
+.byline,
+.invite {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.byline {
+  justify-content: space-between;
+}
+.byline small,
+.messages article > small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.messages article {
+  margin-bottom: 13px;
+}
+.messages article > small {
+  display: block;
+  text-align: center;
+  margin: 4px 0 8px;
+}
+.bubble,
+.body,
+.comment {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.bubble {
+  background: #e5eadf;
+  border-radius: 15px 15px 15px 3px;
+  padding: 11px 14px;
+  width: fit-content;
+  max-width: 90%;
+  margin: 6px 0;
+}
+.bubble.mine {
+  margin-left: auto;
+  background: #2d594d;
+  color: white;
+  border-radius: 15px 15px 3px 15px;
+}
+.select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.select select {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 8px;
+  padding: 6px 9px;
+  max-width: 62vw;
+  color: var(--ink);
+}
+.label {
+  display: block;
+  margin-bottom: 7px;
+}
+textarea {
+  display: block;
+  border: 1px solid var(--line);
+  padding: 10px;
+  color: var(--ink);
+  margin: 4px 0 10px;
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border-radius: 9px;
+}
+.comment {
+  font-size: 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
+#notice,
+.working {
+  padding: 10px 15px;
+  border-radius: 9px;
+  background: #25493f;
+  color: white;
+  position: fixed;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  z-index: 3;
+  font-size: 14px;
+  box-shadow: 0 2px 12px #0002;
+}
+.working {
+  background: #56665d;
+}
+.card h2,
+.card p,
+.identity strong,
+.select {
+  overflow-wrap: anywhere;
+}
+.invite {
+  gap: 8px;
+  justify-content: space-between;
+}
+@media (min-width: 680px) {
+  #phone {
+    margin: 24px auto;
+    min-height: calc(100dvh - 48px);
+    border: 1px solid #d6d8cd;
+    border-radius: 22px;
+  }
+}
+@media (max-width: 340px) {
+  .tiles {
+    gap: 3px;
+  }
+  .tile strong {
+    font-size: 12px;
+  }
+}
+
+.credit {
+  margin: 1.6rem 0 0.4rem;
+  color: var(--muted, #52625a);
+  font-size: 0.73rem;
+  line-height: 1.5;
+}

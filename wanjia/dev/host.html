@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>小手机 · 本地演示</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font: 14px system-ui;
+        color: #25493f;
+        background: #f7f7f2;
+      }
+      header {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 7px 12px;
+      }
+      button,
+      select,
+      textarea {
+        font: inherit;
+      }
+      label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      textarea {
+        width: min(200px, 54vw);
+      }
+      iframe {
+        width: 100%;
+        height: calc(100dvh - 82px);
+        border: 0;
+      }
+      small {
+        display: block;
+        margin: 0 12px 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b>本地演示</b
+      ><label
+        >会话<select id="scope">
+          <option value="1">林澈</option>
+          <option value="2">许岚</option>
+        </select></label
+      ><button id="refresh">重新打开</button
+      ><label>主聊草稿<textarea id="draft" rows="2"></textarea></label>
+    </header>
+    <small>模型响应为固定示例，录音页提供一秒测试音。</small
+    ><iframe title="角色小手机" id="panel" sandbox="allow-scripts"></iframe>
+    <script type="module" src="/host.js"></script>
+  </body>
+</html>
