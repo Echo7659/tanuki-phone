@@ -87,9 +87,6 @@
 - 📚 阅读里的书 —— 都是过了版权期的作品，文本大多来自维基文库；每本书的出处和为什么算公版，写在仓库的 books/来源.md
 - 🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器），狸猫机里是照 v2.0.0 放进手机的版本。想装到别的卡上：https://discord.com/channels/1134557553011998840/1558769823352102943
 
-## 授权
-
-可读可学，用了要署名，详见 [LICENSE](LICENSE)。代码原样公开、没有压缩混淆。作者把狸猫机放进自己的卡里一起发布是本来的用法，卡里注明「手机：狸猫机 Tanuki Phone（fannnnnnn）」即可。
 
 ---
 
@@ -109,4 +106,3 @@
 
 **Credits**: the ```` ```chat ```` story-fence approach and the chat date/time divider rule — UWU; the 88 stickers are provided with permission by 好大鱼, author of *霖州往事* (not covered by this licence). The voice engine is ported from 常夜灯's 《镜译》 (MirrorTranslate) and Yoren's 《通用通讯终端 V4》, and voice / video calls from 好大鱼's 《霖州》, all with their permission. The TOY·LINK app is by our friend and co-author jackkang (v2.0.0 adapted for the phone).
 
-**Licence**: free to read and learn from; credit "fannnnnnn" and link this repository when you publish something that uses it; no wholesale re-uploads or reskins. Embedding the phone in your own card is the intended use. The code is published as-is, not minified or obfuscated. See [LICENSE](LICENSE).
